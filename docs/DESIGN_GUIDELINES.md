@@ -78,18 +78,22 @@ Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `
 
 ---
 
-## 7. Today Workspace & Floating Rail Composition
+## 7. Today Workspace, Frameless Shell & Floating Rail Composition
 
-- **Floating Icon Rail (`CompactIconRail.tsx`):** `72px` wide, inset `14–16px` from edge (`--radius-nav`), `ME.` mark, 9 workspace ME Glyphs with right-placed tooltips and keyboard navigation, plus theme, reduced-motion, and settings utilities.
+- **Frameless Native Window (`WindowChromeStrip.tsx`):** `"decorations": false` removes the OS Windows title bar while keeping Win32 `WS_THICKFRAME` / `WS_MINIMIZEBOX` resize, snap, taskbar, and double-click maximize/restore behavior via scoped Tauri v2 capabilities (`core:window:allow-minimize`, `core:window:allow-close`, `core:window:allow-start-dragging`, `core:window:allow-toggle-maximize`). Exactly two transparent upper-right custom glyph controls are exposed: `Minimize` and `Close` (Vermilion hover highlight `#FF5934`).
+- **Floating Icon Rail (`CompactIconRail.tsx`):** `72px` wide, inset `14–16px` from edge (`--radius-nav`), `ME.` mark, 9 workspace ME Glyphs with right-placed tooltips and keyboard navigation, plus theme, reduced-motion, and settings popover (including opt-in Web Audio completion sound).
 - **Developer-Only Design System Access:** Hidden from normal application UI; accessible via **`Ctrl+Shift+D`** or **`?view=ds`**.
 - **Asymmetric Two-Column Today Layout (`TodayWorkspace.tsx`):**
-  - *Primary Column:* Electric Cobalt learning surface (time, course title, session count, remaining minutes, progress bar, circular play/pause glyph, expandable secondary detail strip) + clean unboxed `Today's schedule` list with discreet `+` expandable inline task creation.
-  - *Secondary Column:* Neutral `Daily progress` card with rounded-cap animated Vermilion ring (`0/0` safe), neutral `Focus` card with tabular `25:00` countdown and circular Vermilion control, and subtle Mineral Green `Next prayer` card (`Demo` labeled, non-punitive).
+  - *Primary Column:* Wide balanced canvas (`max-width: 1480px`), live local date (`Intl.DateTimeFormat`), honest `Sample schedule` / `Demo` context markers, Electric Cobalt learning surface, and unboxed `Today's schedule` list with an active/upcoming indicator dot and discreet `+` inline task creation (`N` / `Alt+T`).
+  - *Secondary Column:* Neutral `Daily progress` card (prominent count, percentage exposed on tooltip/hover rather than duplicated inline, one-time `All done` state), neutral `Focus` card (`Alt+F` toggle), and Mineral Green `Next prayer · Demo` card.
+- **XP Progression (`XpProgressionPill.tsx`) & Notifications (`NotificationSystem.tsx`):** Mineral Green (`#6F9D83`) foundation + `#8BC4A3` gain highlight, derived level progress track, animated counter, left-anchored temporary `+XP` delta badge, upper-right toast stack (`top: 116px, right: 24px`) that yields when the Bell-triggered Notification Centre (`Alt+N`) opens, and duplicate suppression.
 
 ---
 
 ## 8. Motion & Accessibility Requirements
 
+- **Launch Splash (`LaunchSplashOverlay.tsx`):** ~740ms mount-only masked `ME.` wordmark reveal; automatically bypassed under Reduced Motion.
+- **Canvas Particle System (`ParticleBurstLayer.tsx`):** Single DPR-aware `<canvas>` (`pointer-events: none`) emitting restrained geometric fragments (`#6F9D83`, `#8BC4A3`, `#F2EFE6`, `#D9BD86`) from completed commitments into the XP pill plus a one-time completion ring burst; cancels animation frames on idle and suppresses emission during active Focus/Learning playback or Reduced Motion.
 - **Timing (`motion/tokens.ts`):** `snap` (`150ms`), `icon` (`180ms`), `spatial` (`260ms`), `reveal` (`380ms`), `counter` (`480ms`).
 - **GPU Compositing:** Prioritize `transform` (`scale`, `scaleX`, `y`) and `opacity`; zero continuous decorative floating/glowing animations.
 - **Reduced Motion:** `MotionConfig` honors OS `prefers-reduced-motion` and app-level Reduced Motion toggle.

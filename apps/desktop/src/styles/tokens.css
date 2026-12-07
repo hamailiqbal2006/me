@@ -172,7 +172,7 @@
 .type-label {
   font-family: var(--font-sans);
   font-weight: 600;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   letter-spacing: 0.01em;
   line-height: 1.25;
 }
@@ -180,9 +180,9 @@
 .type-caption {
   font-family: var(--font-sans);
   font-weight: 500;
-  font-size: 0.8125rem;
+  font-size: 0.84rem;
   letter-spacing: 0;
-  line-height: 1.35;
+  line-height: 1.38;
 }
 
 .type-timer {

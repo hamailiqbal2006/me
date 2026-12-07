@@ -48,3 +48,13 @@
 4. **Spikes S03–S07 Pending Phase 05:** LAN sync, Windows focus enforcement modes, NSIS toast callbacks, local LLM benchmarks, and Android exact-alarm/UsageStats validation remain scheduled for Phase 05.
 5. **Phase 02 Progression Gate:** Exact XP formulas, deduction caps, tier artwork, and award balancing require explicit Phase 02 approval.
 6. **Mock-Only Today Data:** Today workspace uses `MockTodayService` in-memory seed data; persistence and real prayer calculation begin in Phase 05.
+
+---
+
+### Phase 01.3 — Native Window, Motion & Final Visual Polish (Completed — Pending Approval)
+
+- **Frameless Native Desktop Shell:** Disabled default OS decorations (`tauri.conf.json`) while preserving Win32 resize, snap, taskbar, and maximize/restore behavior (`ClientRect 1360x880`, zero OS caption bar). Scoped Tauri capabilities (`core:window:allow-minimize`, `core:window:allow-close`, `core:window:allow-start-dragging`, `core:window:allow-toggle-maximize`) power upper-right custom `Minimize` and Vermilion-hover `Close` controls (`WindowChromeStrip.tsx`).
+- **Animated XP Progression & Canvas Particles:** `XpProgressionPill.tsx` renders Mineral Green (`#6F9D83` / `#8BC4A3`) progress feedback, animated XP counter, derived level track, and a temporary left-anchored auto-fading `+XP` delta badge with duplicate-XP guard preserved. `ParticleBurstLayer.tsx` renders DPR-aware geometric particles with automatic RAF cleanup and suppression during active learning/focus sessions or Reduced Motion.
+- **Notification Stack & Notification Centre:** `UpperRightToastStack` (`top: 116px, right: 24px`) supports all 8 variants, expiration progress bar, duplicate suppression, persistent alerts, and automatic yielding while `NotificationCentrePanel` (`Alt+N` / Bell toggle) is open.
+- **Today Polish & Launch Reveal:** Added ~740ms mount-only `LaunchSplashOverlay.tsx`, live local date (`Intl.DateTimeFormat`), active/upcoming task indicator dot, tooltip-only Daily Progress percentage, one-time `All done` completion celebration, safe keyboard shortcuts (`N`/`Alt+T`, `Alt+N`, `Alt+F`, `Escape`, `Ctrl+Shift+D`), and an optional Web Audio completion sound toggle inside the Settings popover.
+- **Gate Status:** Verified in live `me-desktop.exe` across `1920x1080`, `1366x768`, `1280x800`, `960x640` and `100%`/`125%`/`150%` scaling with zero console/runtime exceptions. Phase 02 remains blocked pending explicit user approval of Phase 01.3.

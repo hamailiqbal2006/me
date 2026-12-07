@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import type { CalendarEvent, LevelState, PrayerRecord, Task } from '@me/contracts';
 import { MeIcon } from '../icons/MeIcon';
@@ -9,12 +9,25 @@ import {
   MaskedTypography,
   MeMotionProvider,
   ProgressiveReveal,
-  XpDeltaIndicator,
 } from '../motion/MotionPrimitives';
+import { ParticleBurstLayer, type ParticleBurstHandle } from '../motion/ParticleBurstLayer';
 import { ME_DURATION, ME_EASING, ME_TRANSITION } from '../motion/tokens';
 import { mockTodayService } from '../services/mockTodayService';
+import {
+  mockNotificationService,
+  NOTIFICATION_VARIANT_META,
+  type MeNotificationItem,
+  type MeNotificationVariant,
+} from '../services/mockNotificationService';
+import { soundFeedback } from '../services/soundFeedback';
 import { CompactIconRail, type RailRouteId } from '../components/shell/CompactIconRail';
-import { MeToastViewport, MeTooltip, type ToastMessage } from '../components/primitives/FeedbackAndOverlays';
+import { MeTooltip } from '../components/primitives/FeedbackAndOverlays';
+import {
+  NotificationCentrePanel,
+  UpperRightToastStack,
+  type ActiveToast,
+} from '../components/notifications/NotificationSystem';
+import { XpProgressionPill } from '../components/progression/XpProgressionPill';
 
 export interface TodayWorkspaceProps {
   theme: 'carbon' | 'ivory';
@@ -26,6 +39,14 @@ export interface TodayWorkspaceProps {
 function formatClock(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function formatTodayLocalDate(): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date());
 }
 
 export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
@@ -40,9 +61,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const [prayers, setPrayers] = useState<PrayerRecord[]>([]);
   const [levelState, setLevelState] = useState<LevelState>(() => mockTodayService.getLevelSnapshot());
 
-  // Subtle XP feedback
+  // XP progression & particle refs
   const [lastXpDelta, setLastXpDelta] = useState<number | null>(null);
   const [xpPulseId, setXpPulseId] = useState(0);
+  const xpPillRef = useRef<HTMLDivElement | null>(null);
+  const progressRingRef = useRef<HTMLDivElement | null>(null);
+  const particleRef = useRef<ParticleBurstHandle | null>(null);
+  const celebratedAllDoneRef = useRef(false);
 
   // Learning surface interactive play/pause + clean secondary expansion
   const [learningPlaying, setLearningPlaying] = useState(false);
@@ -57,19 +82,88 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const [focusSeconds, setFocusSeconds] = useState(25 * 60);
   const [focusRunning, setFocusRunning] = useState(false);
 
-  // Notification indicator
-  const [hasUnreadNotif, setHasUnreadNotif] = useState(true);
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  // Notifications & Notification Centre
+  const [toasts, setToasts] = useState<ActiveToast[]>([]);
+  const [centreOpen, setCentreOpen] = useState(false);
+  const [centreItems, setCentreItems] = useState<MeNotificationItem[]>(() =>
+    mockNotificationService.listCentreItems()
+  );
+
+  // Settings / Sound feedback popover
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
 
   const featured = mockTodayService.getFeaturedLearningSession();
+  const todayDateLabel = useMemo(() => formatTodayLocalDate(), []);
 
-  const pushToast = (tone: ToastMessage['tone'], title: string, detail?: string) => {
-    const id = `${Date.now()}-${Math.random()}`;
-    setToasts((prev) => [...prev, { id, tone, title, detail }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
-  };
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushNotification = useCallback(
+    (
+      variant: MeNotificationVariant,
+      title: string,
+      detail?: string,
+      options?: {
+        dedupeKey?: string;
+        persistent?: boolean;
+        durationMs?: number;
+        actionLabel?: string;
+        onAction?: () => void;
+        recordInCentre?: boolean;
+      }
+    ) => {
+      const meta = NOTIFICATION_VARIANT_META[variant];
+      const dedupeKey = options?.dedupeKey ?? `${variant}:${title}`;
+      const persistent = options?.persistent ?? meta.persistentDefault;
+      const durationMs = options?.durationMs ?? 3800;
+
+      setToasts((prev) => {
+        if (prev.some((t) => t.dedupeKey === dedupeKey)) {
+          return prev;
+        }
+        const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const next: ActiveToast = {
+          id,
+          dedupeKey,
+          variant,
+          title,
+          detail,
+          persistent,
+          durationMs,
+          actionLabel: options?.actionLabel,
+          onAction: options?.onAction,
+        };
+        if (!persistent) {
+          window.setTimeout(() => {
+            setToasts((curr) => curr.filter((t) => t.id !== id));
+          }, durationMs);
+        }
+        return [next, ...prev].slice(0, 3);
+      });
+
+      if (options?.recordInCentre) {
+        const now = new Date().toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        });
+        mockNotificationService.addHistoryEntry({
+          dedupeKey,
+          variant,
+          title,
+          detail,
+          timestampLabel: now,
+          persistent,
+          actionLabel: options?.actionLabel,
+          isMockDemo: true,
+        });
+        setCentreItems(mockNotificationService.listCentreItems());
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -94,29 +188,119 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     return () => window.clearInterval(id);
   }, [focusRunning, focusSeconds]);
 
+  // Keyboard shortcuts (non-conflicting with Windows OS shortcuts)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+
+      if (e.key === 'Escape') {
+        if (centreOpen) setCentreOpen(false);
+        if (settingsOpen) setSettingsOpen(false);
+        if (quickAddOpen) setQuickAddOpen(false);
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setSettingsOpen(false);
+        setCentreOpen((o) => !o);
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFocusRunning((r) => !r);
+        return;
+      }
+
+      if ((e.altKey && e.key.toLowerCase() === 't') || (!inEditable && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'n')) {
+        e.preventDefault();
+        setQuickAddOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [centreOpen, settingsOpen, quickAddOpen]);
+
   const totalCount = tasks.length;
   const completedCount = tasks.filter((t) => t.status === 'completed').length;
   const completionRatio = totalCount > 0 ? completedCount / totalCount : 0;
+  const allCompleted = totalCount > 0 && completedCount === totalCount;
 
-  // Circular ring metrics (100px diameter, rounded stroke caps)
-  const ringSize = 96;
+  // Identify current active / upcoming task cleanly
+  const highlightedTaskId = useMemo(() => {
+    const inProg = tasks.find((t) => t.status === 'in_progress');
+    if (inProg) return inProg.id;
+    return tasks.find((t) => t.status === 'scheduled')?.id ?? null;
+  }, [tasks]);
+
+  // One-time celebration when all daily commitments reach completion
+  useEffect(() => {
+    if (allCompleted && !celebratedAllDoneRef.current) {
+      celebratedAllDoneRef.current = true;
+      soundFeedback.playAllDoneChord(soundEnabled);
+      const ringRect = progressRingRef.current?.getBoundingClientRect();
+      if (ringRect) {
+        particleRef.current?.emitAllComplete({
+          x: ringRect.left + ringRect.width / 2,
+          y: ringRect.top + ringRect.height / 2,
+        });
+      }
+      pushNotification('success', 'All daily commitments completed', 'Sample day target reached.', {
+        dedupeKey: 'all-daily-complete',
+        recordInCentre: true,
+      });
+    } else if (!allCompleted) {
+      celebratedAllDoneRef.current = false;
+    }
+  }, [allCompleted, soundEnabled, pushNotification]);
+
+  // Circular ring metrics
+  const ringSize = 94;
   const ringStroke = 9;
   const ringRadius = (ringSize - ringStroke) / 2;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - completionRatio);
 
-  const handleToggleTask = async (task: Task) => {
+  const handleToggleTask = async (
+    task: Task,
+    event: React.MouseEvent<HTMLButtonElement>
+  ) => {
     const wasCompleted = task.status === 'completed';
+    const rowRect = event.currentTarget.getBoundingClientRect();
     const key = `today_complete_${task.id}`;
-    const res = await mockTodayService.completeTask(task.id, task.estimatedMinutes, key);
+    const prevXpSnapshot = mockTodayService.getLevelSnapshot().totalNetXp;
+    const resPromise = mockTodayService.completeTask(task.id, task.estimatedMinutes, key);
+    const nextLevel = mockTodayService.getLevelSnapshot();
+    const res = await resPromise;
     if (res.ok && res.data) {
       setTasks((prev) => prev.map((t) => (t.id === task.id ? res.data! : t)));
       if (!wasCompleted) {
-        const nextLevel = mockTodayService.getLevelSnapshot();
-        if (nextLevel.totalNetXp > levelState.totalNetXp) {
+        const delta = nextLevel.totalNetXp - prevXpSnapshot;
+        if (delta > 0) {
           setLevelState(nextLevel);
-          setLastXpDelta(35);
+          setLastXpDelta(delta);
           setXpPulseId((p) => p + 1);
+          soundFeedback.playCompletionChime(soundEnabled);
+
+          const xpRect = xpPillRef.current?.getBoundingClientRect();
+          if (xpRect) {
+            particleRef.current?.emitTaskToXp(
+              { x: rowRect.left + 72, y: rowRect.top + rowRect.height / 2 },
+              { x: xpRect.left + xpRect.width / 2, y: xpRect.top + xpRect.height / 2 }
+            );
+          }
+
+          pushNotification('xp_earned', `+${delta} XP earned`, task.title, {
+            dedupeKey: `xp:${task.id}`,
+            durationMs: 3200,
+          });
+        } else {
+          soundFeedback.playCompletionChime(soundEnabled);
         }
       }
     }
@@ -141,13 +325,21 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       }
       setNewTaskTitle('');
       setQuickAddOpen(false);
+      pushNotification('task_complete', 'Commitment added', `${res.data.title} (${newTaskMinutes}m)`, {
+        dedupeKey: `add:${res.data.id}`,
+      });
     }
   };
 
   const handleSelectRail = (route: RailRouteId) => {
     setActiveRoute(route);
     if (route !== 'today') {
-      pushToast('learn', `${route.charAt(0).toUpperCase() + route.slice(1)}`, 'Scheduled for Phase 03.');
+      pushNotification(
+        'learning_reminder',
+        `${route.charAt(0).toUpperCase() + route.slice(1)} workspace`,
+        'Scheduled for Phase 03.',
+        { dedupeKey: `nav:${route}`, persistent: false, durationMs: 3000 }
+      );
     }
   };
 
@@ -155,6 +347,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const focusMins = String(Math.floor(focusSeconds / 60)).padStart(2, '0');
   const focusSecs = String(focusSeconds % 60).padStart(2, '0');
   const focusModified = focusRunning || focusSeconds !== 25 * 60;
+  const unreadNotifCount = centreItems.filter((i) => !i.read).length;
 
   return (
     <MeMotionProvider forceReducedMotion={reducedMotion}>
@@ -163,6 +356,12 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         className="me-today-shell"
         style={{ background: 'var(--surface-canvas)', color: 'var(--ink-primary)' }}
       >
+        <ParticleBurstLayer
+          ref={particleRef}
+          reducedMotion={reducedMotion}
+          suppressed={focusRunning || learningPlaying}
+        />
+
         <CompactIconRail
           activeRoute={activeRoute}
           onSelectRoute={handleSelectRail}
@@ -170,15 +369,18 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           onToggleTheme={onToggleTheme}
           reducedMotion={reducedMotion}
           onToggleReducedMotion={onToggleReducedMotion}
-          onOpenSettings={() => pushToast('complete', 'Preferences', 'Settings workspace arrives in Phase 03.')}
+          onOpenSettings={() => {
+            setCentreOpen(false);
+            setSettingsOpen((o) => !o);
+          }}
         />
 
         <main className="me-today-canvas">
-          {/* REFINED HEADER: Date + TODAY. + Champagne Prestige Pill + Notifications */}
+          {/* REFINED HEADER: Live Local Date + TODAY. + Animated Mineral Green XP Pill + Bell */}
           <header className="me-today-header">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-                Monday, 7 Dec
+                {todayDateLabel} · Sample schedule
               </span>
               <MaskedTypography
                 text="TODAY."
@@ -191,46 +393,32 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <XpDeltaIndicator lastDelta={lastXpDelta} pulseId={xpPulseId} reduced={reducedMotion} />
+              <XpProgressionPill
+                pillRef={xpPillRef}
+                levelState={levelState}
+                lastDelta={lastXpDelta}
+                pulseId={xpPulseId}
+                reducedMotion={reducedMotion}
+              />
 
-              {/* Restrained Champagne Prestige Pill */}
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: '8px 14px',
-                  borderRadius: 'var(--radius-button)',
-                  background: 'var(--surface-champagne-soft)',
-                  color: 'var(--ink-primary)',
-                }}
-              >
-                <MeIcon name="xp" size={16} color="var(--accent-prestige)" label="XP" />
-                <span className="type-caption" style={{ fontWeight: 700, color: 'var(--accent-prestige)' }}>
-                  Level {levelState.currentLevel}
-                </span>
-                <span className="type-timer" style={{ fontSize: '0.875rem', color: 'var(--ink-primary)' }}>
-                  <AnimatedNumber value={levelState.totalNetXp} suffix=" XP" reduced={reducedMotion} />
-                </span>
-              </div>
-
-              {/* Essential Notification Control */}
-              <MeTooltip text="Reminders">
+              {/* Notification Centre Bell */}
+              <MeTooltip text="Notifications (Alt+N)">
                 <m.button
                   type="button"
                   aria-label="Notifications"
+                  aria-expanded={centreOpen}
                   whileTap={reducedMotion ? undefined : { scale: 0.93 }}
                   transition={ME_TRANSITION.snap}
                   onClick={() => {
-                    setHasUnreadNotif(false);
-                    pushToast('learn', 'Session reminder', 'LLM Fundamentals starts at 17:00.');
+                    setSettingsOpen(false);
+                    setCentreOpen((o) => !o);
                   }}
                   style={{
                     position: 'relative',
-                    width: 40,
-                    height: 40,
+                    width: 44,
+                    height: 44,
                     borderRadius: 'var(--radius-pill)',
-                    background: 'var(--surface-elevated)',
+                    background: centreOpen ? 'var(--surface-interactive)' : 'var(--surface-elevated)',
                     border: 'none',
                     color: 'var(--ink-primary)',
                     display: 'inline-flex',
@@ -239,16 +427,16 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                     cursor: 'pointer',
                   }}
                 >
-                  <MeIcon name="notifications" size={18} label="Notifications" />
-                  {hasUnreadNotif && (
+                  <MeIcon name="notifications" size={19} label="Notifications" />
+                  {unreadNotifCount > 0 && (
                     <span
                       aria-hidden="true"
                       style={{
                         position: 'absolute',
-                        top: 8,
-                        right: 9,
-                        width: 7,
-                        height: 7,
+                        top: 9,
+                        right: 10,
+                        width: 8,
+                        height: 8,
                         borderRadius: 'var(--radius-pill)',
                         background: 'var(--me-vermilion)',
                       }}
@@ -281,7 +469,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                     <span
                       className="type-caption"
                       style={{
-                        color: 'rgba(255, 255, 255, 0.88)',
+                        color: 'rgba(255, 255, 255, 0.9)',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '8px',
@@ -302,7 +490,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                           width: 34,
                           height: 34,
                           borderRadius: 'var(--radius-pill)',
-                          background: 'rgba(17, 17, 17, 0.2)',
+                          background: 'rgba(17, 17, 17, 0.22)',
                           color: '#FFFFFF',
                           border: 'none',
                           display: 'inline-flex',
@@ -323,20 +511,20 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                         style={{
                           margin: 0,
                           color: '#FFFFFF',
-                          fontSize: 'clamp(1.75rem, 2.7vw, 2.35rem)',
+                          fontSize: 'clamp(1.75rem, 2.6vw, 2.35rem)',
                         }}
                       >
                         {featured.courseTitle}
                       </h2>
                       <div
                         className="type-body"
-                        style={{ color: 'rgba(255, 255, 255, 0.86)', marginTop: '6px', fontSize: '0.9375rem' }}
+                        style={{ color: 'rgba(255, 255, 255, 0.88)', marginTop: '6px', fontSize: '0.9375rem' }}
                       >
                         {featured.sessionProgressLabel} · {featured.remainingLabel}
                       </div>
                     </div>
 
-                    {/* Prominent Circular Play/Resume Button */}
+                    {/* Prominent Circular Play/Pause Button */}
                     <MeTooltip text={learningPlaying ? 'Pause session' : 'Resume session'}>
                       <m.button
                         type="button"
@@ -347,9 +535,16 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                         onClick={() => {
                           const next = !learningPlaying;
                           setLearningPlaying(next);
-                          if (next) {
-                            pushToast('learn', 'Session active', `Resumed ${featured.courseTitle}`);
-                          }
+                          pushNotification(
+                            'learning_reminder',
+                            next ? 'Learning session active' : 'Learning session paused',
+                            `${featured.courseTitle} · ${featured.resumePositionLabel}`,
+                            {
+                              dedupeKey: `learn:${next ? 'play' : 'pause'}`,
+                              persistent: false,
+                              durationMs: 3200,
+                            }
+                          );
                         }}
                         style={{
                           width: 54,
@@ -414,14 +609,21 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                           <MeIcon name="time" size={15} color="#FFFFFF" />
                           Resume from {featured.resumePositionLabel}
                         </span>
-                        <span className="type-caption" style={{ color: 'rgba(255,255,255,0.85)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <span className="type-caption" style={{ color: 'rgba(255,255,255,0.88)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                           <MeIcon name="bookmark" size={15} color="#FFFFFF" />
                           {featured.notesAnchoredCount} saved notes
                         </span>
                       </div>
                       <button
                         type="button"
-                        onClick={() => pushToast('learn', 'Session workspace', 'Full YouTube player opens in Phase 03.')}
+                        onClick={() =>
+                          pushNotification(
+                            'learning_reminder',
+                            'Session workspace',
+                            'Full YouTube player arrives in Phase 03.',
+                            { dedupeKey: 'open-learn-workspace', persistent: false, durationMs: 3200 }
+                          )
+                        }
                         style={{
                           background: '#FFFFFF',
                           color: '#111111',
@@ -456,7 +658,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       Today's schedule
                     </h2>
 
-                    <MeTooltip text={quickAddOpen ? 'Close quick add' : 'Add task'}>
+                    <MeTooltip text={quickAddOpen ? 'Close quick add (Esc)' : 'Add task (N)'}>
                       <m.button
                         type="button"
                         aria-label={quickAddOpen ? 'Cancel adding task' : 'Add task'}
@@ -581,24 +783,25 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     {tasks.map((task, idx) => {
                       const done = task.status === 'completed';
+                      const isCurrent = !done && task.id === highlightedTaskId;
                       const ev = events[idx];
                       const timeLabel = ev ? formatClock(ev.startUtc) : 'Today';
                       return (
                         <m.button
                           key={task.id}
                           type="button"
-                          onClick={() => void handleToggleTask(task)}
+                          onClick={(e) => void handleToggleTask(task, e)}
                           whileTap={reducedMotion ? undefined : { scale: 0.992 }}
                           transition={ME_TRANSITION.snap}
                           aria-pressed={done}
                           style={{
                             display: 'grid',
-                            gridTemplateColumns: '52px 26px minmax(0, 1fr) auto',
+                            gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
                             alignItems: 'center',
                             gap: '12px',
-                            padding: '11px 10px',
+                            padding: '11px 12px',
                             borderRadius: 'var(--radius-secondary)',
-                            background: 'transparent',
+                            background: isCurrent ? 'var(--surface-interactive)' : 'transparent',
                             border: 'none',
                             textAlign: 'left',
                             cursor: 'pointer',
@@ -608,16 +811,40 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             e.currentTarget.style.background = 'var(--surface-interactive)';
                           }}
                           onMouseLeave={(e) => {
-                            e.currentTarget.style.background = 'transparent';
+                            e.currentTarget.style.background = isCurrent
+                              ? 'var(--surface-interactive)'
+                              : 'transparent';
                           }}
                         >
                           <span
                             className="type-timer"
                             style={{
-                              fontSize: '0.78rem',
-                              color: done ? 'var(--ink-muted)' : 'var(--ink-secondary)',
+                              fontSize: '0.8rem',
+                              color: isCurrent
+                                ? 'var(--accent-action)'
+                                : done
+                                ? 'var(--ink-muted)'
+                                : 'var(--ink-secondary)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
                             }}
                           >
+                            {isCurrent && (
+                              <span
+                                aria-label="Up next"
+                                style={{
+                                  width: 6,
+                                  height: 6,
+                                  borderRadius: 'var(--radius-pill)',
+                                  background:
+                                    task.status === 'in_progress'
+                                      ? 'var(--me-cobalt)'
+                                      : 'var(--me-vermilion)',
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
                             {timeLabel}
                           </span>
 
@@ -632,7 +859,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                               alignItems: 'center',
                               justifyContent: 'center',
                               background: done ? 'var(--me-mineral)' : 'transparent',
-                              border: `2px solid ${done ? 'var(--me-mineral)' : 'var(--border-strong)'}`,
+                              border: `2px solid ${
+                                done
+                                  ? 'var(--me-mineral)'
+                                  : isCurrent
+                                  ? 'var(--accent-action)'
+                                  : 'var(--border-strong)'
+                              }`,
                               color: '#111111',
                               transition: reducedMotion ? 'none' : 'all 180ms ease',
                             }}
@@ -654,7 +887,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             style={{
                               color: done ? 'var(--ink-muted)' : 'var(--ink-primary)',
                               textDecoration: done ? 'line-through' : 'none',
-                              fontWeight: done ? 400 : 500,
+                              fontWeight: isCurrent ? 600 : done ? 400 : 500,
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
@@ -675,7 +908,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
 
               {/* SECONDARY COLUMN: Daily Progress + Focus + Next Prayer */}
               <div className="me-today-secondary-col">
-                {/* DAILY PROGRESS — Neutral Rounded Surface + Restrained Vermilion Ring */}
+                {/* DAILY PROGRESS — Prominent count, non-duplicated on-demand % tooltip */}
                 <section
                   aria-label="Daily progress"
                   style={{
@@ -692,66 +925,90 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                     <span className="type-label" style={{ color: 'var(--ink-secondary)' }}>
                       Daily progress
                     </span>
-                    <div className="type-metric" style={{ fontSize: '2.35rem', color: 'var(--ink-primary)' }}>
+                    <div className="type-metric" style={{ fontSize: '2.45rem', color: 'var(--ink-primary)' }}>
                       <AnimatedNumber value={completedCount} reduced={reducedMotion} />
                       <span style={{ color: 'var(--ink-muted)', fontWeight: 700 }}>/{totalCount}</span>
                     </div>
-                    <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-                      {totalCount === 0 ? 'No tasks yet' : 'Completed'}
+                    <span
+                      className="type-caption"
+                      style={{
+                        color: allCompleted ? 'var(--accent-complete)' : 'var(--ink-muted)',
+                        fontWeight: allCompleted ? 600 : 500,
+                      }}
+                    >
+                      {totalCount === 0 ? 'No tasks yet' : allCompleted ? 'All done' : 'Completed'}
                     </span>
                   </div>
 
-                  {/* Animated Circular Progress Ring (Rounded Stroke Caps) */}
-                  <div
-                    role="progressbar"
-                    aria-label="Daily task completion"
-                    aria-valuenow={Math.round(completionRatio * 100)}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    style={{ position: 'relative', width: ringSize, height: ringSize, flexShrink: 0 }}
+                  {/* Animated Circular Ring (percentage shown on hover/focus without visual duplication) */}
+                  <MeTooltip
+                    text={
+                      totalCount === 0
+                        ? '0 scheduled tasks'
+                        : `${Math.round(completionRatio * 100)}% completed`
+                    }
                   >
-                    <svg width={ringSize} height={ringSize} style={{ transform: 'rotate(-90deg)' }}>
-                      <circle
-                        cx={ringSize / 2}
-                        cy={ringSize / 2}
-                        r={ringRadius}
-                        fill="none"
-                        stroke="var(--surface-interactive)"
-                        strokeWidth={ringStroke}
-                      />
-                      <m.circle
-                        cx={ringSize / 2}
-                        cy={ringSize / 2}
-                        r={ringRadius}
-                        fill="none"
-                        stroke="var(--me-vermilion)"
-                        strokeWidth={ringStroke}
-                        strokeLinecap="round"
-                        strokeDasharray={ringCircumference}
-                        initial={false}
-                        animate={{ strokeDashoffset: ringOffset }}
-                        transition={
-                          reducedMotion
-                            ? { duration: 0 }
-                            : { duration: ME_DURATION.counter, ease: ME_EASING.editorial }
-                        }
-                      />
-                    </svg>
                     <div
-                      className="type-timer"
+                      ref={progressRingRef}
+                      role="progressbar"
+                      tabIndex={0}
+                      aria-label="Daily task completion"
+                      aria-valuenow={Math.round(completionRatio * 100)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
                       style={{
-                        position: 'absolute',
-                        inset: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '0.95rem',
-                        color: 'var(--ink-primary)',
+                        position: 'relative',
+                        width: ringSize,
+                        height: ringSize,
+                        flexShrink: 0,
+                        borderRadius: 'var(--radius-pill)',
                       }}
                     >
-                      {totalCount === 0 ? '—' : `${Math.round(completionRatio * 100)}%`}
+                      <svg width={ringSize} height={ringSize} style={{ transform: 'rotate(-90deg)' }}>
+                        <circle
+                          cx={ringSize / 2}
+                          cy={ringSize / 2}
+                          r={ringRadius}
+                          fill="none"
+                          stroke="var(--surface-interactive)"
+                          strokeWidth={ringStroke}
+                        />
+                        <m.circle
+                          cx={ringSize / 2}
+                          cy={ringSize / 2}
+                          r={ringRadius}
+                          fill="none"
+                          stroke={allCompleted ? 'var(--me-mineral)' : 'var(--me-vermilion)'}
+                          strokeWidth={ringStroke}
+                          strokeLinecap="round"
+                          strokeDasharray={ringCircumference}
+                          initial={false}
+                          animate={{ strokeDashoffset: ringOffset }}
+                          transition={
+                            reducedMotion
+                              ? { duration: 0 }
+                              : { duration: ME_DURATION.counter, ease: ME_EASING.editorial }
+                          }
+                        />
+                      </svg>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <MeIcon
+                          name={allCompleted ? 'complete' : 'today'}
+                          size={22}
+                          color={allCompleted ? 'var(--accent-complete)' : 'var(--ink-muted)'}
+                          label={`${Math.round(completionRatio * 100)}% completed`}
+                        />
+                      </div>
                     </div>
-                  </div>
+                  </MeTooltip>
                 </section>
 
                 {/* FOCUS — Compact Independent Neutral Surface + Restrained Vermilion Action */}
@@ -815,14 +1072,23 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                         </MeTooltip>
                       )}
 
-                      <MeTooltip text={focusRunning ? 'Pause focus' : 'Start focus'}>
+                      <MeTooltip text={focusRunning ? 'Pause focus (Alt+F)' : 'Start focus (Alt+F)'}>
                         <m.button
                           type="button"
                           aria-label={focusRunning ? 'Pause focus timer' : 'Start focus timer'}
                           whileHover={reducedMotion ? undefined : { scale: 1.04 }}
                           whileTap={reducedMotion ? undefined : { scale: 0.94 }}
                           transition={ME_TRANSITION.snap}
-                          onClick={() => setFocusRunning((r) => !r)}
+                          onClick={() => {
+                            const next = !focusRunning;
+                            setFocusRunning(next);
+                            pushNotification(
+                              'focus_status',
+                              next ? 'Focus session started' : 'Focus session paused',
+                              `${focusMins}:${focusSecs} remaining`,
+                              { dedupeKey: `focus:${next ? 'run' : 'pause'}`, durationMs: 2800 }
+                            );
+                          }}
                           style={{
                             width: 46,
                             height: 46,
@@ -848,7 +1114,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                   </div>
                 </section>
 
-                {/* NEXT PRAYER — Compact Mineral-Tinted Surface (Non-Punitive) */}
+                {/* NEXT PRAYER — Compact Mineral-Tinted Surface (Non-Punitive, Demo Labeled) */}
                 {nextPrayer && (
                   <section
                     aria-label="Next prayer"
@@ -932,10 +1198,113 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           </ProgressiveReveal>
         </main>
 
-        <MeToastViewport
-          toasts={toasts}
-          onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        {/* Upper-Right Toast Stack & Notification Centre */}
+        <UpperRightToastStack
+          toasts={centreOpen ? [] : toasts}
+          onDismiss={dismissToast}
+          reducedMotion={reducedMotion}
         />
+
+        <NotificationCentrePanel
+          open={centreOpen}
+          items={centreItems}
+          onClose={() => setCentreOpen(false)}
+          onMarkRead={(id) => setCentreItems(mockNotificationService.markRead(id))}
+          onMarkAllRead={() => setCentreItems(mockNotificationService.markAllRead())}
+          onDismissItem={(id) => setCentreItems(mockNotificationService.dismissItem(id))}
+          onClearAll={() => setCentreItems(mockNotificationService.clearDismissedAndAll())}
+          reducedMotion={reducedMotion}
+        />
+
+        {/* Compact Preferences / Sound Feedback Popover */}
+        <AnimatePresence>
+          {settingsOpen && (
+            <m.section
+              role="dialog"
+              aria-label="Quick preferences"
+              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98 }}
+              transition={reducedMotion ? { duration: 0.08 } : ME_TRANSITION.spatial}
+              style={{
+                position: 'fixed',
+                left: 102,
+                bottom: 18,
+                width: 280,
+                background: 'var(--surface-elevated)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 'var(--radius-major)',
+                padding: '18px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+                zIndex: 65,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="type-section" style={{ fontSize: '0.95rem' }}>
+                  Preferences
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close preferences"
+                  onClick={() => setSettingsOpen(false)}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: '8px',
+                    background: 'var(--surface-interactive)',
+                    border: 'none',
+                    color: 'var(--ink-secondary)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <MeIcon name="close" size={13} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={soundEnabled}
+                onClick={() => setSoundEnabled((s) => !s)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-secondary)',
+                  background: 'var(--surface-interactive)',
+                  border: 'none',
+                  cursor: 'pointer',
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                  <MeIcon name="volume" size={16} color={soundEnabled ? 'var(--accent-complete)' : 'var(--ink-muted)'} />
+                  <span className="type-caption" style={{ fontWeight: 600 }}>
+                    Completion sound
+                  </span>
+                </span>
+                <span
+                  className="type-timer"
+                  style={{
+                    fontSize: '0.72rem',
+                    color: soundEnabled ? 'var(--accent-complete)' : 'var(--ink-muted)',
+                  }}
+                >
+                  {soundEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+
+              <div className="type-caption" style={{ color: 'var(--ink-muted)', fontSize: '0.75rem' }}>
+                Shortcuts: N add task · Alt+N alerts · Alt+F focus
+              </div>
+            </m.section>
+          )}
+        </AnimatePresence>
       </div>
     </MeMotionProvider>
   );

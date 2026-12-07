@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { LaunchSplashOverlay } from './components/shell/LaunchSplashOverlay';
+import { WindowChromeStrip } from './components/shell/WindowChromeStrip';
 import { DesignSystemPreview } from './preview/DesignSystemPreview';
 import { TodayWorkspace } from './today/TodayWorkspace';
 
@@ -24,41 +26,48 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  if (viewMode === 'ds') {
-    return (
-      <div style={{ position: 'relative' }}>
-        <button
-          type="button"
-          onClick={() => setViewMode('today')}
-          className="type-caption"
-          style={{
-            position: 'fixed',
-            top: 14,
-            right: 24,
-            zIndex: 90,
-            background: '#FF5934',
-            color: '#111111',
-            border: 'none',
-            borderRadius: 'var(--radius-button)',
-            padding: '8px 14px',
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
-          ← Return to Today
-        </button>
-        <DesignSystemPreview />
-      </div>
-    );
-  }
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
   return (
-    <TodayWorkspace
-      theme={theme}
-      onToggleTheme={() => setTheme((t) => (t === 'carbon' ? 'ivory' : 'carbon'))}
-      reducedMotion={reducedMotion}
-      onToggleReducedMotion={() => setReducedMotion((r) => !r)}
-    />
+    <>
+      <WindowChromeStrip reducedMotion={reducedMotion} />
+      <LaunchSplashOverlay reducedMotion={reducedMotion} />
+
+      {viewMode === 'ds' ? (
+        <div style={{ position: 'relative', paddingTop: 32 }}>
+          <button
+            type="button"
+            onClick={() => setViewMode('today')}
+            className="type-caption"
+            style={{
+              position: 'fixed',
+              top: 46,
+              right: 24,
+              zIndex: 90,
+              background: '#FF5934',
+              color: '#111111',
+              border: 'none',
+              borderRadius: 'var(--radius-button)',
+              padding: '8px 14px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            ← Return to Today
+          </button>
+          <DesignSystemPreview />
+        </div>
+      ) : (
+        <TodayWorkspace
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === 'carbon' ? 'ivory' : 'carbon'))}
+          reducedMotion={reducedMotion}
+          onToggleReducedMotion={() => setReducedMotion((r) => !r)}
+        />
+      )}
+    </>
   );
 }
 

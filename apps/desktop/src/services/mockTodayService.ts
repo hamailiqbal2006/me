@@ -342,10 +342,20 @@ export class MockTodayService implements IChronosService {
 
     if (nextDone && !this.processedKeys.has(idempotencyKey)) {
       this.processedKeys.add(idempotencyKey);
+      const nextTotal = this.levelState.totalNetXp + 35;
+      let nextInto = this.levelState.xpIntoCurrentLevel + 35;
+      let nextLevel = this.levelState.currentLevel;
+      const req = this.levelState.xpRequiredForNextLevel;
+      if (nextInto >= req) {
+        nextInto -= req;
+        nextLevel += 1;
+      }
       this.levelState = {
         ...this.levelState,
-        totalNetXp: this.levelState.totalNetXp + 35,
-        xpIntoCurrentLevel: (this.levelState.xpIntoCurrentLevel + 35) % this.levelState.xpRequiredForNextLevel,
+        currentLevel: nextLevel,
+        highestLevelReached: Math.max(this.levelState.highestLevelReached, nextLevel),
+        totalNetXp: nextTotal,
+        xpIntoCurrentLevel: nextInto,
       };
     }
 

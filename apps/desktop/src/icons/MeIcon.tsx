@@ -35,6 +35,7 @@ export type MeIconName =
   | 'calendar'
   | 'time'
   | 'privacy'
+  | 'minimize'
   // Compatibility aliases & technical spike glyphs
   | 'check'
   | 'skipBack'
@@ -93,6 +94,7 @@ const DEFAULT_LABELS: Record<MeIconName, string> = {
   calendar: 'Calendar',
   time: 'Time',
   privacy: 'Privacy',
+  minimize: 'Minimize',
   check: 'Complete',
   skipBack: 'Rewind',
   skipForward: 'Forward',
@@ -265,6 +267,9 @@ function renderGlyph(name: MeIconName): React.ReactNode {
           d="M5.47 5.47a1.2 1.2 0 0 1 1.7 0L12 10.3l4.83-4.83a1.2 1.2 0 1 1 1.7 1.7L13.7 12l4.83 4.83a1.2 1.2 0 1 1-1.7 1.7L12 13.7l-4.83 4.83a1.2 1.2 0 0 1-1.7-1.7L10.3 12 5.47 7.17a1.2 1.2 0 0 1 0-1.7Z"
         />
       );
+
+    case 'minimize':
+      return <rect x="5" y="11" width="14" height="2.4" rx="1.2" fill="currentColor" />;
 
     case 'search':
       return (
