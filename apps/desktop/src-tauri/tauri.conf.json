@@ -15,8 +15,8 @@
         "title": "ME. — Become who you intend to be.",
         "width": 1360,
         "height": 880,
-        "minWidth": 960,
-        "minHeight": 640,
+        "minWidth": 480,
+        "minHeight": 520,
         "resizable": true,
         "decorations": false,
         "backgroundColor": "#151515"

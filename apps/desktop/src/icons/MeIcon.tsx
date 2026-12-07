@@ -36,6 +36,10 @@ export type MeIconName =
   | 'time'
   | 'privacy'
   | 'minimize'
+  | 'maximize'
+  | 'restore'
+  | 'snapLeft'
+  | 'snapRight'
   // Compatibility aliases & technical spike glyphs
   | 'check'
   | 'skipBack'
@@ -95,6 +99,10 @@ const DEFAULT_LABELS: Record<MeIconName, string> = {
   time: 'Time',
   privacy: 'Privacy',
   minimize: 'Minimize',
+  maximize: 'Maximize',
+  restore: 'Restore window',
+  snapLeft: 'Snap left half',
+  snapRight: 'Snap right half',
   check: 'Complete',
   skipBack: 'Rewind',
   skipForward: 'Forward',
@@ -270,6 +278,50 @@ function renderGlyph(name: MeIconName): React.ReactNode {
 
     case 'minimize':
       return <rect x="5" y="11" width="14" height="2.4" rx="1.2" fill="currentColor" />;
+
+    case 'maximize':
+      return (
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M6.75 4.5A2.25 2.25 0 0 0 4.5 6.75v10.5a2.25 2.25 0 0 0 2.25 2.25h10.5a2.25 2.25 0 0 0 2.25-2.25V6.75a2.25 2.25 0 0 0-2.25-2.25H6.75ZM6.9 6.9h10.2v10.2H6.9V6.9Z"
+        />
+      );
+
+    case 'restore':
+      return (
+        <g fill="currentColor">
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M5.75 8A2.25 2.25 0 0 0 3.5 10.25v8A2.25 2.25 0 0 0 5.75 20.5h8A2.25 2.25 0 0 0 16 18.25v-8A2.25 2.25 0 0 0 13.75 8h-8Zm.15 2.35h7.7v7.7H5.9v-7.7Z"
+          />
+          <path d="M9.2 4.5A1.2 1.2 0 0 0 8 5.7v1.1h2.3V6.8h6.9v6.9h-.1V16h1.2A2.2 2.2 0 0 0 20.5 13.8V6.7A2.2 2.2 0 0 0 18.3 4.5H9.2Z" />
+        </g>
+      );
+
+    case 'snapLeft':
+      return (
+        <g fill="currentColor">
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M5.5 4.5A2.5 2.5 0 0 0 3 7v10a2.5 2.5 0 0 0 2.5 2.5h13A2.5 2.5 0 0 0 21 17V7a2.5 2.5 0 0 0-2.5-2.5h-13Zm6.5 2.4h6.6v10.2H12V6.9Z"
+          />
+        </g>
+      );
+
+    case 'snapRight':
+      return (
+        <g fill="currentColor">
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M5.5 4.5A2.5 2.5 0 0 0 3 7v10a2.5 2.5 0 0 0 2.5 2.5h13A2.5 2.5 0 0 0 21 17V7a2.5 2.5 0 0 0-2.5-2.5h-13Zm0 2.4H12v10.2H5.4V6.9Z"
+          />
+        </g>
+      );
 
     case 'search':
       return (

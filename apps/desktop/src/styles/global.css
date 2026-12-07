@@ -107,20 +107,21 @@ textarea {
 }
 
 .me-today-canvas {
-  padding: clamp(42px, 3.8vw, 54px) clamp(20px, 2.5vw, 36px) 44px;
+  padding: clamp(44px, 3.8vw, 54px) clamp(18px, 2.5vw, 36px) 44px;
   display: flex;
   flex-direction: column;
-  gap: clamp(20px, 2.2vw, 28px);
+  gap: clamp(18px, 2.2vw, 28px);
   max-width: 1480px;
   width: 100%;
   margin: 0 auto;
+  min-width: 0;
 }
 
 .me-today-header {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px 20px;
   flex-wrap: wrap;
 }
 
@@ -139,11 +140,25 @@ textarea {
   min-width: 0;
 }
 
-@media (max-width: 880px) {
-  .me-today-shell {
-    grid-template-columns: 80px minmax(0, 1fr);
-  }
+/* Stack columns cleanly on half-screen snapped & narrow laptop windows */
+@media (max-width: 1040px) {
   .me-today-columns {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .me-today-shell {
+    grid-template-columns: 74px minmax(0, 1fr);
+  }
+  .me-compact-rail {
+    max-width: 58px !important;
+  }
+  .me-today-canvas {
+    padding: 46px 14px 36px;
+    gap: 18px;
+  }
+  .me-today-header {
+    align-items: flex-start;
   }
 }

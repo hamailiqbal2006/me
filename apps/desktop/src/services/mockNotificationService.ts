@@ -8,7 +8,9 @@ export type MeNotificationVariant =
   | 'success'
   | 'error'
   | 'warning'
-  | 'recovery';
+  | 'recovery'
+  | 'achievement'
+  | 'general';
 
 export interface MeNotificationItem {
   id: string;
@@ -26,16 +28,78 @@ export interface MeNotificationItem {
 
 export const NOTIFICATION_VARIANT_META: Record<
   MeNotificationVariant,
-  { icon: MeIconName; accent: string; persistentDefault: boolean }
+  { icon: MeIconName; accent: string; badgeBg: string; badgeInk: string; persistentDefault: boolean }
 > = {
-  task_complete: { icon: 'complete', accent: 'var(--me-mineral)', persistentDefault: false },
-  xp_earned: { icon: 'xp', accent: '#8BC4A3', persistentDefault: false },
-  learning_reminder: { icon: 'learn', accent: 'var(--me-cobalt)', persistentDefault: true },
-  focus_status: { icon: 'focus', accent: 'var(--me-vermilion)', persistentDefault: false },
-  success: { icon: 'complete', accent: 'var(--me-mineral)', persistentDefault: false },
-  error: { icon: 'alert', accent: 'var(--me-vermilion)', persistentDefault: true },
-  warning: { icon: 'alert', accent: 'var(--me-champagne)', persistentDefault: true },
-  recovery: { icon: 'recover', accent: 'var(--me-mineral)', persistentDefault: true },
+  task_complete: {
+    icon: 'complete',
+    accent: 'var(--me-mineral)',
+    badgeBg: 'rgba(111, 157, 131, 0.18)',
+    badgeInk: 'var(--accent-complete)',
+    persistentDefault: false,
+  },
+  xp_earned: {
+    icon: 'xp',
+    accent: '#8BC4A3',
+    badgeBg: 'rgba(111, 157, 131, 0.2)',
+    badgeInk: 'var(--accent-complete)',
+    persistentDefault: false,
+  },
+  learning_reminder: {
+    icon: 'learn',
+    accent: 'var(--me-cobalt)',
+    badgeBg: 'rgba(66, 99, 235, 0.2)',
+    badgeInk: 'var(--accent-learn)',
+    persistentDefault: true,
+  },
+  focus_status: {
+    icon: 'focus',
+    accent: 'var(--me-vermilion)',
+    badgeBg: 'rgba(255, 89, 52, 0.18)',
+    badgeInk: 'var(--accent-action)',
+    persistentDefault: false,
+  },
+  success: {
+    icon: 'complete',
+    accent: 'var(--me-mineral)',
+    badgeBg: 'rgba(111, 157, 131, 0.2)',
+    badgeInk: 'var(--accent-complete)',
+    persistentDefault: false,
+  },
+  error: {
+    icon: 'alert',
+    accent: 'var(--me-vermilion)',
+    badgeBg: 'rgba(255, 89, 52, 0.2)',
+    badgeInk: 'var(--accent-action)',
+    persistentDefault: true,
+  },
+  warning: {
+    icon: 'alert',
+    accent: 'var(--me-vermilion)',
+    badgeBg: 'rgba(255, 89, 52, 0.16)',
+    badgeInk: 'var(--accent-action)',
+    persistentDefault: true,
+  },
+  recovery: {
+    icon: 'recover',
+    accent: 'var(--me-mineral)',
+    badgeBg: 'rgba(111, 157, 131, 0.18)',
+    badgeInk: 'var(--accent-complete)',
+    persistentDefault: true,
+  },
+  achievement: {
+    icon: 'hallOfFame',
+    accent: 'var(--me-champagne)',
+    badgeBg: 'rgba(217, 189, 134, 0.2)',
+    badgeInk: 'var(--accent-prestige)',
+    persistentDefault: false,
+  },
+  general: {
+    icon: 'notifications',
+    accent: 'var(--ink-secondary)',
+    badgeBg: 'var(--surface-interactive)',
+    badgeInk: 'var(--ink-secondary)',
+    persistentDefault: false,
+  },
 };
 
 const SEED_NOTIFICATIONS: MeNotificationItem[] = [
@@ -43,35 +107,33 @@ const SEED_NOTIFICATIONS: MeNotificationItem[] = [
     id: 'notif-demo-1',
     dedupeKey: 'demo-learn-1700',
     variant: 'learning_reminder',
-    title: 'LLM Fundamentals starts at 17:00',
-    detail: 'Session 04 of 12 · 10 min lead (Demo)',
-    timestampLabel: '16:50',
+    title: 'Time to learn.',
+    detail: 'LLM Fundamentals · 17:00',
+    timestampLabel: '10m',
     read: false,
     dismissed: false,
     persistent: true,
-    actionLabel: 'Open',
     isMockDemo: true,
   },
   {
     id: 'notif-demo-2',
     dedupeKey: 'demo-recovery-1',
     variant: 'recovery',
-    title: 'Adaptive recovery ready',
-    detail: '1 deferred block balanced into tomorrow (Demo)',
-    timestampLabel: '14:10',
+    title: 'Schedule adjusted.',
+    detail: 'Recovery plan ready',
+    timestampLabel: '2h',
     read: false,
     dismissed: false,
     persistent: true,
-    actionLabel: 'Review',
     isMockDemo: true,
   },
   {
     id: 'notif-demo-3',
     dedupeKey: 'demo-xp-morning',
     variant: 'xp_earned',
-    title: 'Morning commitments verified',
-    detail: '+70 XP added to provisional ledger (Demo)',
-    timestampLabel: '11:35',
+    title: '+70 XP',
+    detail: 'Morning commitments completed',
+    timestampLabel: '5h',
     read: true,
     dismissed: false,
     persistent: false,
@@ -93,10 +155,9 @@ export class MockNotificationService {
       read: false,
       dismissed: false,
     };
-    // Suppress duplicate entry with same dedupeKey if already unread
     const existing = this.items.find((i) => !i.dismissed && !i.read && i.dedupeKey === entry.dedupeKey);
     if (existing) return existing;
-    this.items = [entry, ...this.items].slice(0, 20);
+    this.items = [entry, ...this.items].slice(0, 24);
     return entry;
   }
 
@@ -112,6 +173,11 @@ export class MockNotificationService {
 
   dismissItem(id: string): MeNotificationItem[] {
     this.items = this.items.map((i) => (i.id === id ? { ...i, dismissed: true, read: true } : i));
+    return this.listCentreItems();
+  }
+
+  clearRead(): MeNotificationItem[] {
+    this.items = this.items.map((i) => (i.read ? { ...i, dismissed: true } : i));
     return this.listCentreItems();
   }
 

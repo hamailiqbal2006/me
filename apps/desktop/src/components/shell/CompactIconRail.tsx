@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { m } from 'motion/react';
 import { MeIcon, type MeIconName } from '../../icons/MeIcon';
 import { ME_TRANSITION } from '../../motion/tokens';
@@ -14,6 +14,8 @@ export type RailRouteId =
   | 'recover'
   | 'growth'
   | 'hallOfFame';
+
+export const IMPLEMENTED_RAIL_ROUTES: ReadonlySet<RailRouteId> = new Set(['today']);
 
 interface RailDestination {
   id: RailRouteId;
@@ -54,15 +56,30 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
 }) => {
   const isIvory = theme === 'ivory';
   const inactiveInk = isIvory ? '#66625A' : '#8E8A80';
+  const [nudgeRoute, setNudgeRoute] = useState<RailRouteId | null>(null);
+
+  const safeActiveRoute: RailRouteId = IMPLEMENTED_RAIL_ROUTES.has(activeRoute) ? activeRoute : 'today';
+
+  const handlePressDestination = (dest: RailDestination) => {
+    if (!IMPLEMENTED_RAIL_ROUTES.has(dest.id)) {
+      if (!reducedMotion) {
+        setNudgeRoute(dest.id);
+        window.setTimeout(() => setNudgeRoute((curr) => (curr === dest.id ? null : curr)), 240);
+      }
+    }
+    onSelectRoute(dest.id);
+  };
 
   return (
     <aside
       aria-label="Primary ME. navigation"
+      className="me-compact-rail"
       style={{
-        width: 72,
-        margin: '14px 0 14px 16px',
-        height: 'calc(100vh - 28px)',
-        maxHeight: 'calc(100vh - 28px)',
+        width: '100%',
+        maxWidth: 68,
+        margin: '12px auto',
+        height: 'calc(100vh - 24px)',
+        maxHeight: 'calc(100vh - 24px)',
         background: 'var(--surface-rail)',
         borderRadius: 'var(--radius-nav)',
         display: 'flex',
@@ -71,7 +88,7 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
         justifyContent: 'space-between',
         padding: '12px 0',
         position: 'sticky',
-        top: 14,
+        top: 12,
         flexShrink: 0,
         overflowY: 'auto',
         scrollbarWidth: 'none',
@@ -80,7 +97,7 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
     >
       {/* Locked ME. Wordmark Badge */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', width: '100%' }}>
-        <MeTooltip text="ME. — Become who you intend to be." placement="right">
+        <MeTooltip text="ME. — Become who you intend to be." placement="right" reducedMotion={reducedMotion}>
           <div
             style={{
               width: 44,
@@ -111,16 +128,25 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
           }}
         >
           {RAIL_DESTINATIONS.map((dest) => {
-            const active = dest.id === activeRoute;
+            const implemented = IMPLEMENTED_RAIL_ROUTES.has(dest.id);
+            const active = dest.id === safeActiveRoute;
+            const isNudging = nudgeRoute === dest.id;
             return (
-              <MeTooltip key={dest.id} text={dest.label} placement="right">
+              <MeTooltip
+                key={dest.id}
+                text={implemented ? dest.label : `${dest.label} · Soon`}
+                placement="right"
+                reducedMotion={reducedMotion}
+              >
                 <m.button
                   type="button"
                   aria-label={dest.label}
                   aria-current={active ? 'page' : undefined}
+                  aria-disabled={!implemented || undefined}
+                  animate={isNudging ? { x: [0, -3, 3, -1.5, 0] } : { x: 0 }}
                   whileTap={reducedMotion ? undefined : { scale: 0.94 }}
                   transition={ME_TRANSITION.snap}
-                  onClick={() => onSelectRoute(dest.id)}
+                  onClick={() => handlePressDestination(dest)}
                   style={{
                     position: 'relative',
                     width: 44,
@@ -131,9 +157,10 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
                     justifyContent: 'center',
                     background: 'transparent',
                     color: active ? '#111111' : inactiveInk,
+                    opacity: implemented ? 1 : 0.78,
                     border: 'none',
                     cursor: 'pointer',
-                    transition: reducedMotion ? 'none' : 'color 160ms ease',
+                    transition: reducedMotion ? 'none' : 'color 160ms ease, opacity 160ms ease',
                   }}
                 >
                   {active && (
@@ -151,7 +178,7 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
                     />
                   )}
                   <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex' }}>
-                    <MeIcon name={dest.icon} size={24} label={dest.label} />
+                    <MeIcon name={dest.icon} size={23} label={dest.label} />
                   </span>
                 </m.button>
               </MeTooltip>
@@ -170,7 +197,11 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
           width: '100%',
         }}
       >
-        <MeTooltip text={isIvory ? 'Carbon appearance' : 'Warm Ivory appearance'} placement="right">
+        <MeTooltip
+          text={isIvory ? 'Carbon theme' : 'Warm Ivory theme'}
+          placement="right"
+          reducedMotion={reducedMotion}
+        >
           <m.button
             type="button"
             aria-label="Toggle colour theme"
@@ -194,7 +225,11 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
           </m.button>
         </MeTooltip>
 
-        <MeTooltip text={reducedMotion ? 'Reduced motion on' : 'Reduced motion off'} placement="right">
+        <MeTooltip
+          text={reducedMotion ? 'Reduced motion on' : 'Reduced motion off'}
+          placement="right"
+          reducedMotion={reducedMotion}
+        >
           <m.button
             type="button"
             aria-label="Toggle reduced motion"
@@ -218,7 +253,7 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
           </m.button>
         </MeTooltip>
 
-        <MeTooltip text="Settings" placement="right">
+        <MeTooltip text="Settings" placement="right" reducedMotion={reducedMotion}>
           <m.button
             type="button"
             aria-label="Settings"

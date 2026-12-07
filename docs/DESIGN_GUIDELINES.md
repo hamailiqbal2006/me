@@ -74,27 +74,31 @@ Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `
 - **Language:** Bold geometric solid and selectively filled silhouettes on an integer `24×24` viewBox with slightly rounded corners and balanced negative space (`currentColor`).
 - **Sizing:** `24–28px` for workspace navigation glyphs; `16–22px` for inline action and status glyphs.
 - **Restraint:** Inactive rail icons stay monochromatic; only the active destination pill (`Vermilion`) and contextual accents receive chromatic fills.
-- **Covered Glyphs:** `today`, `learn`, `plan`, `focus`, `faith`, `habits`, `recover`, `growth`, `hallOfFame`, `settings`, `notifications`, `play`, `pause`, `resume`, `stop`, `add`, `close`, `search`, `complete`, `bookmark`, `volume`, `previous`, `next`, `expand`, `collapse`, `themeLight`, `themeDark`, `xp`, `levels`, `calendar`, `time`, `privacy`.
+- **Covered Glyphs:** `today`, `learn`, `plan`, `focus`, `faith`, `habits`, `recover`, `growth`, `hallOfFame`, `settings`, `notifications`, `play`, `pause`, `resume`, `stop`, `add`, `close`, `search`, `complete`, `bookmark`, `volume`, `previous`, `next`, `expand`, `collapse`, `themeLight`, `themeDark`, `xp`, `levels`, `calendar`, `time`, `privacy`, `minimize`, `maximize`, `restore`, `snapLeft`, `snapRight`.
 
 ---
 
-## 7. Today Workspace, Frameless Shell & Floating Rail Composition
+## 7. Today Workspace, Frameless Shell & Notification Design System
 
-- **Frameless Native Window (`WindowChromeStrip.tsx`):** `"decorations": false` removes the OS Windows title bar while keeping Win32 `WS_THICKFRAME` / `WS_MINIMIZEBOX` resize, snap, taskbar, and double-click maximize/restore behavior via scoped Tauri v2 capabilities (`core:window:allow-minimize`, `core:window:allow-close`, `core:window:allow-start-dragging`, `core:window:allow-toggle-maximize`). Exactly two transparent upper-right custom glyph controls are exposed: `Minimize` and `Close` (Vermilion hover highlight `#FF5934`).
-- **Floating Icon Rail (`CompactIconRail.tsx`):** `72px` wide, inset `14–16px` from edge (`--radius-nav`), `ME.` mark, 9 workspace ME Glyphs with right-placed tooltips and keyboard navigation, plus theme, reduced-motion, and settings popover (including opt-in Web Audio completion sound).
+- **Frameless Native Window (`WindowChromeStrip.tsx`):** `"decorations": false` removes the OS Windows title bar while keeping Win32 `WS_THICKFRAME` / `WS_MINIMIZEBOX` / `WS_MAXIMIZEBOX` resize, taskbar, double-click maximize/restore, and lowered `minWidth: 480, minHeight: 520` half-screen constraints. Upper-right hosts three transparent custom glyph controls (`Minimize`, `Maximize` / `Restore` synced live with `isMaximized()`, and Vermilion-hover `Close`). Because Windows 11 DWM OS Snap Layout flyouts do not fire directly over frameless WebView2 DOM controls, an accessible custom **Snap Layout Menu** (`Left half`, `Right half`, `Maximize`/`Restore`, `Restore size` via right-click / dwell / `Shift+F10`) provides full snapping with exact `innerSize` restoration.
+- **Navigation Active-State Integrity (`CompactIconRail.tsx`):** Active pill state (`Vermilion` + `layoutId`) binds strictly to `IMPLEMENTED_RAIL_ROUTES`; unimplemented destinations give restrained feedback without highlighting an inactive route. Responsive layout stacks columns cleanly at `<= 1040px` and tightens rail width below `720px` for 50% snapped windows.
+- **Theme-Aware Tooltips (`MeTooltip`):**
+  - *Carbon dark theme:* `#FF5934` background, `#111111` ink.
+  - *Warm Ivory light theme:* `#111111` background, `#F2EFE6` ink.
+  - Rendered via viewport-clamped portal (`150ms` hover delay, `:focus-visible` support, auto-flip pointer caret, immediate hide on pointer leave / activation / `Escape`).
+- **ME Inbox (`NotificationCentrePanel`) & Floating Notifications (`UpperRightToastStack`):**
+  - *Inbox:* Unified rounded (`22px`) floating panel anchored dynamically to the Bell button (`transformOrigin: 'top right'`), displaying bold Archivo `Inbox` heading, unread count, `Mark all as read`, `Clear read`, and borderless icon rows (`12px` functional badges: Cobalt learning, Mineral Green completion/XP, Vermilion urgency, Champagne achievement) + subtle `Sample feed` footer.
+  - *Floating Status Messages:* Compact (`16px`) native status pills with masked reveal, glyph scale-in, slim expiration bar, combined `Done. / +35 XP earned` events, suppression during active learning/focus sessions, and persistent reminder preservation when Inbox opens.
 - **Developer-Only Design System Access:** Hidden from normal application UI; accessible via **`Ctrl+Shift+D`** or **`?view=ds`**.
-- **Asymmetric Two-Column Today Layout (`TodayWorkspace.tsx`):**
-  - *Primary Column:* Wide balanced canvas (`max-width: 1480px`), live local date (`Intl.DateTimeFormat`), honest `Sample schedule` / `Demo` context markers, Electric Cobalt learning surface, and unboxed `Today's schedule` list with an active/upcoming indicator dot and discreet `+` inline task creation (`N` / `Alt+T`).
-  - *Secondary Column:* Neutral `Daily progress` card (prominent count, percentage exposed on tooltip/hover rather than duplicated inline, one-time `All done` state), neutral `Focus` card (`Alt+F` toggle), and Mineral Green `Next prayer · Demo` card.
-- **XP Progression (`XpProgressionPill.tsx`) & Notifications (`NotificationSystem.tsx`):** Mineral Green (`#6F9D83`) foundation + `#8BC4A3` gain highlight, derived level progress track, animated counter, left-anchored temporary `+XP` delta badge, upper-right toast stack (`top: 116px, right: 24px`) that yields when the Bell-triggered Notification Centre (`Alt+N`) opens, and duplicate suppression.
 
 ---
 
-## 8. Motion & Accessibility Requirements
+## 8. ME Completion Choreography, Motion & Accessibility Requirements
 
-- **Launch Splash (`LaunchSplashOverlay.tsx`):** ~740ms mount-only masked `ME.` wordmark reveal; automatically bypassed under Reduced Motion.
-- **Canvas Particle System (`ParticleBurstLayer.tsx`):** Single DPR-aware `<canvas>` (`pointer-events: none`) emitting restrained geometric fragments (`#6F9D83`, `#8BC4A3`, `#F2EFE6`, `#D9BD86`) from completed commitments into the XP pill plus a one-time completion ring burst; cancels animation frames on idle and suppresses emission during active Focus/Learning playback or Reduced Motion.
-- **Timing (`motion/tokens.ts`):** `snap` (`150ms`), `icon` (`180ms`), `spatial` (`260ms`), `reveal` (`380ms`), `counter` (`480ms`).
-- **GPU Compositing:** Prioritize `transform` (`scale`, `scaleX`, `y`) and `opacity`; zero continuous decorative floating/glowing animations.
-- **Reduced Motion:** `MotionConfig` honors OS `prefers-reduced-motion` and app-level Reduced Motion toggle.
+- **ME Completion Choreography (Stages A–E, 0–1500ms overlapping):** Immediate authoritative state & tactile press (`0–120ms`) -> animated SVG checkmark stroke draw + brief Mineral Green row wash + micro-sparks (`120–320ms`) -> curved quadratic Bézier geometric shards & tapered directional trails toward `XpProgressionPill` (`250–850ms`) -> synchronized XP arrival pulse + monotonic counter + Mineral Green track + left-anchored `+XP` delta (`600–1100ms`) -> RAF stop at 0 particles & single `Done.` notification (`900–1500ms`).
+- **Daily Completion Sequence (`5/5`):** Smooth Mineral Green ring closure, animated center checkmark, soft card surface pulse, one-time orbital burst, and `All done.` confirmation guarded against zero-task days and re-toggling.
+- **Canvas Particle System (`ParticleBurstLayer.tsx`):** DPR-scaled `<canvas>` (`pointer-events: none`) with bounded trails, staggered emission, idle RAF termination, and automatic pause/clear when `document.hidden`, minimized, or suppressed.
+- **Launch Splash (`LaunchSplashOverlay.tsx`):** ~740ms mount-only masked `ME.` wordmark reveal; bypassed cleanly under Reduced Motion.
+- **Timing & Choreography Tokens (`motion/tokens.ts`):** `snap` (`150ms`), `icon` (`180ms`), `spatial` (`260ms`), `reveal` (`380ms`), `counter` (`480ms`), `tooltip` (`170ms`), `inbox` (`260ms`), and `ME_CHOREOGRAPHY` shared timings.
+- **Accessibility Controls:** Honors OS & app-level Reduced Motion plus independent Preferences switches for **Enhanced animations**, **Particle effects**, and **Completion sound**.
 - **Progression Boundary:** Final tier names, sculptural rank artwork, XP thresholds, and Hall of Fame design remain deferred until Phase 02 approval.

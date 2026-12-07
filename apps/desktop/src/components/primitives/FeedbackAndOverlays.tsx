@@ -1,54 +1,245 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, m } from 'motion/react';
 import { MeIcon } from '../../icons/MeIcon';
-import { DialogMotionSurface } from '../../motion/MotionPrimitives';
+import { DialogMotionSurface, useEffectiveReducedMotion } from '../../motion/MotionPrimitives';
+import { ME_CHOREOGRAPHY, ME_EASING } from '../../motion/tokens';
 import { MeButton, MeIconButton } from './BrandAndButtons';
 
+export type MeTooltipPlacement = 'top' | 'bottom' | 'left' | 'right';
+
 export const MeTooltip: React.FC<{
-  text: string;
-  placement?: 'top' | 'right';
+  text?: string;
+  placement?: MeTooltipPlacement;
+  reducedMotion?: boolean;
   children: React.ReactNode;
-}> = ({ text, placement = 'top', children }) => {
+}> = ({ text, placement = 'top', reducedMotion, children }) => {
+  const isReduced = useEffectiveReducedMotion(reducedMotion);
+  const tooltipId = useId();
+  const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const tipRef = useRef<HTMLDivElement | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
+
   const [visible, setVisible] = useState(false);
-  const posStyle: React.CSSProperties =
-    placement === 'right'
-      ? {
-          left: 'calc(100% + 10px)',
-          top: '50%',
-          transform: 'translateY(-50%)',
-        }
-      : {
-          bottom: 'calc(100% + 6px)',
-          left: '50%',
-          transform: 'translateX(-50%)',
-        };
+  const [coords, setCoords] = useState<{
+    left: number;
+    top: number;
+    resolvedPlacement: MeTooltipPlacement;
+    arrowOffsetX: number;
+    arrowOffsetY: number;
+  }>({
+    left: -9999,
+    top: -9999,
+    resolvedPlacement: placement,
+    arrowOffsetX: 0,
+    arrowOffsetY: 0,
+  });
+
+  const clearHoverTimer = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
+
+  const hideNow = useCallback(() => {
+    clearHoverTimer();
+    setVisible(false);
+  }, [clearHoverTimer]);
+
+  const scheduleShow = useCallback(() => {
+    if (!text) return;
+    clearHoverTimer();
+    hoverTimerRef.current = window.setTimeout(() => {
+      setVisible(true);
+    }, ME_CHOREOGRAPHY.tooltipHoverDelayMs);
+  }, [clearHoverTimer, text]);
+
+  const computePosition = useCallback(() => {
+    const triggerEl = triggerRef.current;
+    const tipEl = tipRef.current;
+    if (!triggerEl || !tipEl) return;
+
+    const tr = triggerEl.getBoundingClientRect();
+    const tipRect = tipEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const gap = 10;
+    const margin = 8;
+
+    let resolved: MeTooltipPlacement = placement;
+    if (placement === 'top' && tr.top - tipRect.height - gap < margin) {
+      resolved = 'bottom';
+    } else if (placement === 'bottom' && tr.bottom + tipRect.height + gap > vh - margin) {
+      resolved = 'top';
+    } else if (placement === 'right' && tr.right + tipRect.width + gap > vw - margin) {
+      resolved = 'left';
+    } else if (placement === 'left' && tr.left - tipRect.width - gap < margin) {
+      resolved = 'right';
+    }
+
+    let left = 0;
+    let top = 0;
+    const cx = tr.left + tr.width / 2;
+    const cy = tr.top + tr.height / 2;
+
+    if (resolved === 'right') {
+      left = tr.right + gap;
+      top = cy - tipRect.height / 2;
+    } else if (resolved === 'left') {
+      left = tr.left - tipRect.width - gap;
+      top = cy - tipRect.height / 2;
+    } else if (resolved === 'bottom') {
+      left = cx - tipRect.width / 2;
+      top = tr.bottom + gap;
+    } else {
+      left = cx - tipRect.width / 2;
+      top = tr.top - tipRect.height - gap;
+    }
+
+    const clampedLeft = Math.max(margin, Math.min(vw - tipRect.width - margin, left));
+    const clampedTop = Math.max(margin, Math.min(vh - tipRect.height - margin, top));
+
+    const arrowOffsetX = Math.max(10, Math.min(tipRect.width - 10, cx - clampedLeft));
+    const arrowOffsetY = Math.max(10, Math.min(tipRect.height - 10, cy - clampedTop));
+
+    setCoords({
+      left: Math.round(clampedLeft),
+      top: Math.round(clampedTop),
+      resolvedPlacement: resolved,
+      arrowOffsetX: Math.round(arrowOffsetX),
+      arrowOffsetY: Math.round(arrowOffsetY),
+    });
+  }, [placement]);
+
+  useLayoutEffect(() => {
+    if (!visible) return;
+    computePosition();
+  }, [visible, text, computePosition]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') hideNow();
+    };
+    window.addEventListener('resize', computePosition);
+    window.addEventListener('scroll', computePosition, true);
+    window.addEventListener('keydown', onEscape);
+    return () => {
+      window.removeEventListener('resize', computePosition);
+      window.removeEventListener('scroll', computePosition, true);
+      window.removeEventListener('keydown', onEscape);
+    };
+  }, [visible, computePosition, hideNow]);
+
+  useEffect(() => {
+    if (!text) hideNow();
+  }, [text, hideNow]);
+
+  useEffect(() => () => clearHoverTimer(), [clearHoverTimer]);
+
+  const enterOffset =
+    coords.resolvedPlacement === 'right'
+      ? { x: -5, y: 0 }
+      : coords.resolvedPlacement === 'left'
+      ? { x: 5, y: 0 }
+      : coords.resolvedPlacement === 'bottom'
+      ? { x: 0, y: -5 }
+      : { x: 0, y: 5 };
+
+  const pointerStyle: React.CSSProperties =
+    coords.resolvedPlacement === 'right'
+      ? { left: -4, top: coords.arrowOffsetY - 4 }
+      : coords.resolvedPlacement === 'left'
+      ? { right: -4, top: coords.arrowOffsetY - 4 }
+      : coords.resolvedPlacement === 'bottom'
+      ? { top: -4, left: coords.arrowOffsetX - 4 }
+      : { bottom: -4, left: coords.arrowOffsetX - 4 };
+
   return (
     <span
+      ref={triggerRef}
       style={{ position: 'relative', display: 'inline-flex' }}
-      onMouseEnter={() => setVisible(true)}
-      onMouseLeave={() => setVisible(false)}
-      onFocus={() => setVisible(true)}
-      onBlur={() => setVisible(false)}
+      aria-describedby={visible && text ? tooltipId : undefined}
+      onMouseEnter={scheduleShow}
+      onMouseLeave={hideNow}
+      onFocus={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (text && target?.matches?.(':focus-visible')) {
+          clearHoverTimer();
+          setVisible(true);
+        }
+      }}
+      onBlur={hideNow}
+      onPointerDownCapture={hideNow}
+      onClickCapture={hideNow}
     >
       {children}
-      {visible && (
-        <span
-          role="tooltip"
-          className="type-caption"
-          style={{
-            position: 'absolute',
-            ...posStyle,
-            whiteSpace: 'nowrap',
-            padding: '5px 9px',
-            background: 'var(--me-logo-bg)',
-            color: 'var(--me-ivory)',
-            border: '1px solid var(--border-strong)',
-            zIndex: 'var(--z-popover)',
-            pointerEvents: 'none',
-          }}
-        >
-          {text}
-        </span>
-      )}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {visible && text && (
+              <m.div
+                ref={tipRef}
+                id={tooltipId}
+                role="tooltip"
+                initial={
+                  isReduced
+                    ? { opacity: 1 }
+                    : { opacity: 0, x: enterOffset.x, y: enterOffset.y, scale: 0.96 }
+                }
+                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                exit={
+                  isReduced
+                    ? { opacity: 0 }
+                    : {
+                        opacity: 0,
+                        x: enterOffset.x * 0.6,
+                        y: enterOffset.y * 0.6,
+                        scale: 0.97,
+                        transition: { duration: 0.13, ease: ME_EASING.exit },
+                      }
+                }
+                transition={
+                  isReduced
+                    ? { duration: 0.08 }
+                    : { duration: 0.18, ease: ME_EASING.editorial }
+                }
+                className="type-caption"
+                style={{
+                  position: 'fixed',
+                  left: coords.left,
+                  top: coords.top,
+                  whiteSpace: 'nowrap',
+                  padding: '6px 11px',
+                  borderRadius: '10px',
+                  background: 'var(--tooltip-bg)',
+                  color: 'var(--tooltip-ink)',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  letterSpacing: '-0.005em',
+                  zIndex: 96,
+                  pointerEvents: 'none',
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    width: 8,
+                    height: 8,
+                    transform: 'rotate(45deg)',
+                    borderRadius: '2px',
+                    background: 'var(--tooltip-bg)',
+                    ...pointerStyle,
+                  }}
+                />
+                <span style={{ position: 'relative', zIndex: 1 }}>{text}</span>
+              </m.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </span>
   );
 };

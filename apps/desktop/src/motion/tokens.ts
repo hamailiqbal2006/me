@@ -20,7 +20,7 @@ export const ME_DURATION = {
   ceremony: 1.4,  // Reserved for rare accomplishments in later phases
 };
 
-export const ME_TRANSITION: Record<'snap' | 'spatial' | 'reveal' | 'modal', Transition> = {
+export const ME_TRANSITION: Record<'snap' | 'spatial' | 'reveal' | 'modal' | 'tooltip' | 'inbox', Transition> = {
   snap: {
     duration: ME_DURATION.snap,
     ease: ME_EASING.snap,
@@ -37,4 +37,22 @@ export const ME_TRANSITION: Record<'snap' | 'spatial' | 'reveal' | 'modal', Tran
     duration: 0.22,
     ease: ME_EASING.editorial,
   },
+  tooltip: {
+    duration: 0.17,
+    ease: ME_EASING.editorial,
+  },
+  inbox: {
+    duration: 0.26,
+    ease: ME_EASING.editorial,
+  },
+};
+
+export const ME_CHOREOGRAPHY = {
+  tooltipHoverDelayMs: 150,
+  completionResponseMs: 90,
+  completionCheckDrawSec: 0.24,
+  particleTransferMs: 620,
+  xpArrivalDelayMs: 420,
+  xpDeltaLingerMs: 2100,
+  inboxStaggerSec: 0.032,
 };

@@ -86,6 +86,11 @@
   --accent-learn-fill: var(--me-cobalt);
   --accent-complete: var(--me-mineral);
   --accent-prestige: var(--me-champagne);
+
+  --tooltip-bg: #FF5934;
+  --tooltip-ink: #111111;
+  --surface-toast: #222220;
+  --surface-wash-complete: rgba(111, 157, 131, 0.14);
 }
 
 /* ============================================================================
@@ -115,6 +120,11 @@
   --accent-learn-fill: var(--me-cobalt);
   --accent-complete: #3D7357;
   --accent-prestige: #7D5E23;
+
+  --tooltip-bg: #111111;
+  --tooltip-ink: #F2EFE6;
+  --surface-toast: #FAF7F0;
+  --surface-wash-complete: rgba(61, 115, 87, 0.14);
 }
 
 /* ============================================================================

@@ -72,7 +72,7 @@ export const SpatialSurface: React.FC<{
   </m.div>
 );
 
-/** 3. Numerical Counter (tabular-nums interpolation) */
+/** 3. Numerical Counter (tabular-nums interpolation, monotonic under rapid updates) */
 export const AnimatedNumber: React.FC<{
   value: number;
   suffix?: string;
@@ -82,13 +82,15 @@ export const AnimatedNumber: React.FC<{
 }> = ({ value, suffix = '', prefix = '', reduced, className }) => {
   const isReduced = useEffectiveReducedMotion(reduced);
   const [display, setDisplay] = useState(value);
+  const displayRef = React.useRef(value);
+  displayRef.current = display;
 
   useEffect(() => {
     if (isReduced) {
       setDisplay(value);
       return;
     }
-    const start = display;
+    const start = displayRef.current;
     const diff = value - start;
     if (diff === 0) return;
 
@@ -99,7 +101,8 @@ export const AnimatedNumber: React.FC<{
     const tick = (now: number) => {
       const progress = Math.min(1, (now - startTs) / durationMs);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplay(Math.round(start + diff * eased));
+      const nextVal = Math.round(start + diff * eased);
+      setDisplay(nextVal);
       if (progress < 1) {
         rafId = requestAnimationFrame(tick);
       }

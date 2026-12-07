@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { LaunchSplashOverlay } from './components/shell/LaunchSplashOverlay';
 import { WindowChromeStrip } from './components/shell/WindowChromeStrip';
+import { MeMotionProvider } from './motion/MotionPrimitives';
 import { DesignSystemPreview } from './preview/DesignSystemPreview';
 import { TodayWorkspace } from './today/TodayWorkspace';
 
@@ -31,7 +32,7 @@ export function App() {
   }, [theme]);
 
   return (
-    <>
+    <MeMotionProvider forceReducedMotion={reducedMotion}>
       <WindowChromeStrip reducedMotion={reducedMotion} />
       <LaunchSplashOverlay reducedMotion={reducedMotion} />
 
@@ -67,7 +68,7 @@ export function App() {
           onToggleReducedMotion={() => setReducedMotion((r) => !r)}
         />
       )}
-    </>
+    </MeMotionProvider>
   );
 }
 
