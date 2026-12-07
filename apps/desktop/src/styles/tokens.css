@@ -89,8 +89,14 @@
 
   --tooltip-bg: #FF5934;
   --tooltip-ink: #111111;
-  --surface-toast: #222220;
+  --surface-toast: #1E1E1C;
+  --surface-drawer: #191917;
+  --drawer-scrim: rgba(10, 10, 10, 0.48);
   --surface-wash-complete: rgba(111, 157, 131, 0.14);
+  --notif-tint-mineral: #1B241F;
+  --notif-tint-cobalt: #1B2032;
+  --notif-tint-vermilion: #291D1A;
+  --notif-tint-champagne: #26221A;
 }
 
 /* ============================================================================
@@ -124,7 +130,13 @@
   --tooltip-bg: #111111;
   --tooltip-ink: #F2EFE6;
   --surface-toast: #FAF7F0;
+  --surface-drawer: #FAF7F0;
+  --drawer-scrim: rgba(21, 21, 21, 0.24);
   --surface-wash-complete: rgba(61, 115, 87, 0.14);
+  --notif-tint-mineral: #EDF3EF;
+  --notif-tint-cobalt: #ECEFFB;
+  --notif-tint-vermilion: #FBECE8;
+  --notif-tint-champagne: #F6F0E4;
 }
 
 /* ============================================================================

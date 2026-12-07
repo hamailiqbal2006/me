@@ -9,7 +9,7 @@
 ## Project Status
 
 - **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 01.4 — Native Experience, Notification Redesign & Premium Motion` *(Completed, awaiting visual & UX approval)*
+- **Current Phase:** `Phase 01.5 — Notification Experience Redesign` *(Completed, awaiting visual & UX approval)*
 - **Next Permitted Phase:** `Phase 02 — Progression Spec & Sculptural Assets Approval` *(awaiting explicit user approval)*
 
 ---

@@ -1,0 +1,137 @@
+{
+  "consoleErrors": [],
+  "exceptions": [],
+  "floatingCapsule": {
+    "placement": {
+      "visible": true,
+      "text": "Commitment completed. | +35 XP",
+      "top": 46,
+      "width": 352,
+      "height": 65,
+      "centerDeltaPx": 0,
+      "belowWindowControls": true,
+      "overlapsTodayHeading": false,
+      "overlapsBell": false,
+      "overlapsCloseBtn": false,
+      "overlapsPlayLearning": false,
+      "onlyOneRenderedAtATime": true
+    },
+    "queueBehavior": {
+      "singleWhileQueued": true,
+      "secondEnteredText": "Commitment completed. | +35 XP",
+      "dismissedCleanly": true
+    },
+    "suppressedDuringFocus": true
+  },
+  "inboxDrawer": {
+    "carbonMetrics": {
+      "open": true,
+      "hasHeadingINBOX": true,
+      "hasTodayAndEarlierGroups": true,
+      "bellAriaExpanded": true,
+      "width": 404,
+      "height": 708,
+      "top": 48,
+      "belowWindowControls": true,
+      "anchoredRight": true
+    },
+    "functional": {
+      "unreadTabSelected": true,
+      "closedOnEscape": true,
+      "focusReturnedToBell": true,
+      "persistedUnreadTab": true,
+      "afterClearRead": {
+        "keepsPersistentReminder": true,
+        "removedNonPersistentRead": true
+      },
+      "emptyCaughtUpState": true
+    },
+    "halfScreen": {
+      "winW": 960,
+      "drawerW": 404,
+      "leftMargin": 544,
+      "fitsViewport": true,
+      "overflowX": false
+    }
+  },
+  "responsiveMatrix": {
+    "1920x1080": {
+      "overflowX": false,
+      "capsuleVisible": true,
+      "centerDeltaPx": 0,
+      "overlapsTodayHeading": false
+    },
+    "1366x768": {
+      "overflowX": false,
+      "capsuleVisible": true,
+      "centerDeltaPx": 0,
+      "overlapsTodayHeading": false
+    },
+    "1280x800": {
+      "overflowX": false,
+      "capsuleVisible": true,
+      "centerDeltaPx": 0,
+      "overlapsTodayHeading": false
+    },
+    "960x640": {
+      "overflowX": false,
+      "capsuleVisible": true,
+      "centerDeltaPx": 0,
+      "overlapsTodayHeading": false
+    },
+    "683x768_half1366": {
+      "overflowX": false,
+      "capsuleVisible": true,
+      "centerDeltaPx": 1,
+      "overlapsTodayHeading": false
+    },
+    "640x800_half1280": {
+      "overflowX": false,
+      "capsuleVisible": true,
+      "centerDeltaPx": 0,
+      "overlapsTodayHeading": false
+    },
+    "480x520_min": {
+      "overflowX": false,
+      "capsuleVisible": true,
+      "centerDeltaPx": 0,
+      "overlapsTodayHeading": false
+    }
+  },
+  "scalingMatrix": {
+    "scale_100pct": {
+      "overflowX": false
+    },
+    "scale_125pct": {
+      "overflowX": false
+    },
+    "scale_150pct": {
+      "overflowX": false
+    }
+  },
+  "regressions": {
+    "xpTotal1525Preserved": true,
+    "allDonePreserved": true,
+    "todayRemainsActive": true,
+    "hallOfFameNotActive": true,
+    "reducedMotionActive": true
+  },
+  "recordings": {
+    "floating": {
+      "frameCount": 102,
+      "mp4Path": "d:\\ME\\docs\\qa\\phase-01.5\\p015_rec_floating.mp4",
+      "gifPath": "d:\\ME\\docs\\qa\\phase-01.5\\p015_rec_floating.gif"
+    },
+    "inbox": {
+      "frameCount": 94,
+      "mp4Path": "d:\\ME\\docs\\qa\\phase-01.5\\p015_rec_inbox.mp4",
+      "gifPath": "d:\\ME\\docs\\qa\\phase-01.5\\p015_rec_inbox.gif"
+    }
+  },
+  "screenshots": [
+    "d:\\ME\\docs\\qa\\phase-01.5\\p015_01_floating_top_centre.png",
+    "d:\\ME\\docs\\qa\\phase-01.5\\p015_02_inbox_carbon.png",
+    "d:\\ME\\docs\\qa\\phase-01.5\\p015_03_inbox_ivory.png",
+    "d:\\ME\\docs\\qa\\phase-01.5\\p015_04_inbox_half_screen.png"
+  ]
+}

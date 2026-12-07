@@ -19,6 +19,7 @@ export interface MeNotificationItem {
   title: string;
   detail?: string;
   timestampLabel: string;
+  group?: 'today' | 'earlier';
   read: boolean;
   dismissed: boolean;
   persistent: boolean;
@@ -28,20 +29,29 @@ export interface MeNotificationItem {
 
 export const NOTIFICATION_VARIANT_META: Record<
   MeNotificationVariant,
-  { icon: MeIconName; accent: string; badgeBg: string; badgeInk: string; persistentDefault: boolean }
+  {
+    icon: MeIconName;
+    accent: string;
+    badgeBg: string;
+    badgeInk: string;
+    surfaceTint: string;
+    persistentDefault: boolean;
+  }
 > = {
   task_complete: {
     icon: 'complete',
     accent: 'var(--me-mineral)',
-    badgeBg: 'rgba(111, 157, 131, 0.18)',
+    badgeBg: 'rgba(111, 157, 131, 0.2)',
     badgeInk: 'var(--accent-complete)',
+    surfaceTint: 'var(--notif-tint-mineral)',
     persistentDefault: false,
   },
   xp_earned: {
-    icon: 'xp',
+    icon: 'complete',
     accent: '#8BC4A3',
-    badgeBg: 'rgba(111, 157, 131, 0.2)',
+    badgeBg: 'rgba(111, 157, 131, 0.22)',
     badgeInk: 'var(--accent-complete)',
+    surfaceTint: 'var(--notif-tint-mineral)',
     persistentDefault: false,
   },
   learning_reminder: {
@@ -49,48 +59,55 @@ export const NOTIFICATION_VARIANT_META: Record<
     accent: 'var(--me-cobalt)',
     badgeBg: 'rgba(66, 99, 235, 0.2)',
     badgeInk: 'var(--accent-learn)',
+    surfaceTint: 'var(--notif-tint-cobalt)',
     persistentDefault: true,
   },
   focus_status: {
     icon: 'focus',
     accent: 'var(--me-vermilion)',
-    badgeBg: 'rgba(255, 89, 52, 0.18)',
+    badgeBg: 'rgba(255, 89, 52, 0.2)',
     badgeInk: 'var(--accent-action)',
+    surfaceTint: 'var(--notif-tint-vermilion)',
     persistentDefault: false,
   },
   success: {
     icon: 'complete',
     accent: 'var(--me-mineral)',
-    badgeBg: 'rgba(111, 157, 131, 0.2)',
+    badgeBg: 'rgba(111, 157, 131, 0.22)',
     badgeInk: 'var(--accent-complete)',
+    surfaceTint: 'var(--notif-tint-mineral)',
     persistentDefault: false,
   },
   error: {
     icon: 'alert',
     accent: 'var(--me-vermilion)',
-    badgeBg: 'rgba(255, 89, 52, 0.2)',
+    badgeBg: 'rgba(255, 89, 52, 0.22)',
     badgeInk: 'var(--accent-action)',
+    surfaceTint: 'var(--notif-tint-vermilion)',
     persistentDefault: true,
   },
   warning: {
     icon: 'alert',
     accent: 'var(--me-vermilion)',
-    badgeBg: 'rgba(255, 89, 52, 0.16)',
+    badgeBg: 'rgba(255, 89, 52, 0.18)',
     badgeInk: 'var(--accent-action)',
+    surfaceTint: 'var(--notif-tint-vermilion)',
     persistentDefault: true,
   },
   recovery: {
     icon: 'recover',
     accent: 'var(--me-mineral)',
-    badgeBg: 'rgba(111, 157, 131, 0.18)',
+    badgeBg: 'rgba(111, 157, 131, 0.2)',
     badgeInk: 'var(--accent-complete)',
+    surfaceTint: 'var(--notif-tint-mineral)',
     persistentDefault: true,
   },
   achievement: {
     icon: 'hallOfFame',
     accent: 'var(--me-champagne)',
-    badgeBg: 'rgba(217, 189, 134, 0.2)',
+    badgeBg: 'rgba(217, 189, 134, 0.22)',
     badgeInk: 'var(--accent-prestige)',
+    surfaceTint: 'var(--notif-tint-champagne)',
     persistentDefault: false,
   },
   general: {
@@ -98,6 +115,7 @@ export const NOTIFICATION_VARIANT_META: Record<
     accent: 'var(--ink-secondary)',
     badgeBg: 'var(--surface-interactive)',
     badgeInk: 'var(--ink-secondary)',
+    surfaceTint: 'var(--surface-toast)',
     persistentDefault: false,
   },
 };
@@ -110,6 +128,7 @@ const SEED_NOTIFICATIONS: MeNotificationItem[] = [
     title: 'Time to learn.',
     detail: 'LLM Fundamentals · 17:00',
     timestampLabel: '10m',
+    group: 'today',
     read: false,
     dismissed: false,
     persistent: true,
@@ -122,6 +141,7 @@ const SEED_NOTIFICATIONS: MeNotificationItem[] = [
     title: 'Schedule adjusted.',
     detail: 'Recovery plan ready',
     timestampLabel: '2h',
+    group: 'today',
     read: false,
     dismissed: false,
     persistent: true,
@@ -134,6 +154,20 @@ const SEED_NOTIFICATIONS: MeNotificationItem[] = [
     title: '+70 XP',
     detail: 'Morning commitments completed',
     timestampLabel: '5h',
+    group: 'today',
+    read: true,
+    dismissed: false,
+    persistent: false,
+    isMockDemo: true,
+  },
+  {
+    id: 'notif-demo-4',
+    dedupeKey: 'demo-streak-earlier',
+    variant: 'achievement',
+    title: 'Consistency milestone.',
+    detail: '7 consecutive daily blocks finished',
+    timestampLabel: 'Yesterday',
+    group: 'earlier',
     read: true,
     dismissed: false,
     persistent: false,
@@ -151,6 +185,7 @@ export class MockNotificationService {
   addHistoryEntry(item: Omit<MeNotificationItem, 'id' | 'read' | 'dismissed'>): MeNotificationItem {
     const entry: MeNotificationItem = {
       ...item,
+      group: item.group ?? 'today',
       id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       read: false,
       dismissed: false,
@@ -177,13 +212,14 @@ export class MockNotificationService {
   }
 
   clearRead(): MeNotificationItem[] {
-    this.items = this.items.map((i) => (i.read ? { ...i, dismissed: true } : i));
+    // Only remove eligible read non-persistent notifications; preserve unread & persistent reminders
+    this.items = this.items.map((i) => (i.read && !i.persistent ? { ...i, dismissed: true } : i));
     return this.listCentreItems();
   }
 
   clearDismissedAndAll(): MeNotificationItem[] {
-    this.items = this.items.map((i) => ({ ...i, dismissed: true, read: true }));
-    return [];
+    this.items = this.items.map((i) => (i.persistent ? i : { ...i, dismissed: true, read: true }));
+    return this.listCentreItems();
   }
 }
 

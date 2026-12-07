@@ -26,9 +26,10 @@ import {
 } from '../components/shell/CompactIconRail';
 import { MeTooltip } from '../components/primitives/FeedbackAndOverlays';
 import {
+  FloatingNotificationRegion,
   NotificationCentrePanel,
-  UpperRightToastStack,
   type ActiveToast,
+  type InboxFilter,
 } from '../components/notifications/NotificationSystem';
 import { XpProgressionPill } from '../components/progression/XpProgressionPill';
 
@@ -85,6 +86,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
 
   const xpPillRef = useRef<HTMLDivElement | null>(null);
   const bellButtonRef = useRef<HTMLButtonElement | null>(null);
+  const workspaceRef = useRef<HTMLElement | null>(null);
   const progressRingRef = useRef<HTMLDivElement | null>(null);
   const particleRef = useRef<ParticleBurstHandle | null>(null);
   const celebratedTotalRef = useRef<number>(0);
@@ -102,9 +104,10 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const [focusSeconds, setFocusSeconds] = useState(25 * 60);
   const [focusRunning, setFocusRunning] = useState(false);
 
-  // Notifications & ME Inbox
-  const [toasts, setToasts] = useState<ActiveToast[]>([]);
+  // Notifications Queue & ME INBOX. Drawer
+  const [toastQueue, setToastQueue] = useState<ActiveToast[]>([]);
   const [centreOpen, setCentreOpen] = useState(false);
+  const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
   const [centreItems, setCentreItems] = useState<MeNotificationItem[]>(() =>
     mockNotificationService.listCentreItems()
   );
@@ -120,9 +123,20 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const activeEnhanced = !reducedMotion && enhancedAnimations;
   const activeParticles = !reducedMotion && enhancedAnimations && particlesEnabled;
 
+  const activeFloatingNotification = centreOpen ? null : (toastQueue[0] ?? null);
+
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToastQueue((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  // Auto-expire strictly the active visible floating notification when non-persistent
+  useEffect(() => {
+    if (!activeFloatingNotification || activeFloatingNotification.persistent) return;
+    const timer = window.setTimeout(() => {
+      dismissToast(activeFloatingNotification.id);
+    }, activeFloatingNotification.durationMs);
+    return () => window.clearTimeout(timer);
+  }, [activeFloatingNotification, dismissToast]);
 
   const pushNotification = useCallback(
     (
@@ -132,6 +146,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       options?: {
         dedupeKey?: string;
         persistent?: boolean;
+        priority?: 'urgent' | 'normal';
         durationMs?: number;
         actionLabel?: string;
         onAction?: () => void;
@@ -144,9 +159,14 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       const meta = NOTIFICATION_VARIANT_META[variant];
       const dedupeKey = options?.dedupeKey ?? `${variant}:${title}`;
       const persistent = options?.persistent ?? meta.persistentDefault;
+      const priority =
+        options?.priority ??
+        (variant === 'error' || variant === 'warning' || variant === 'learning_reminder'
+          ? 'urgent'
+          : 'normal');
       const durationMs = options?.durationMs ?? 3800;
 
-      // Record into Inbox regardless of floating suppression when requested
+      // Record into INBOX. regardless of floating suppression when requested
       if (options?.recordInCentre) {
         mockNotificationService.addHistoryEntry({
           dedupeKey,
@@ -154,6 +174,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           title: options.centreTitle ?? title,
           detail: options.centreDetail ?? detail,
           timestampLabel: 'Just now',
+          group: 'today',
           persistent,
           actionLabel: options?.actionLabel,
           isMockDemo: true,
@@ -161,13 +182,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         setCentreItems(mockNotificationService.listCentreItems());
       }
 
-      // Suppress nonessential floating toasts during active learning or focus sessions
+      // Suppress nonessential floating capsules during active learning or focus sessions
       const sessionActive = focusRunning || learningPlaying;
       if (sessionActive && !persistent && !options?.allowDuringFocus) {
         return;
       }
 
-      setToasts((prev) => {
+      setToastQueue((prev) => {
         if (prev.some((t) => t.dedupeKey === dedupeKey)) {
           return prev;
         }
@@ -179,16 +200,20 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           title,
           detail,
           persistent,
+          priority,
           durationMs,
           actionLabel: options?.actionLabel,
           onAction: options?.onAction,
         };
-        if (!persistent) {
-          window.setTimeout(() => {
-            setToasts((curr) => curr.filter((t) => t.id !== id));
-          }, durationMs);
+        // Prioritize urgent notifications cleanly without losing normal queued items
+        if (priority === 'urgent') {
+          const idx = prev.findIndex((t) => t.priority !== 'urgent');
+          if (idx === -1) return [...prev, next].slice(0, 6);
+          const copy = [...prev];
+          copy.splice(idx, 0, next);
+          return copy.slice(0, 6);
         }
-        return [next, ...prev].slice(0, 3);
+        return [...prev, next].slice(0, 6);
       });
     },
     [focusRunning, learningPlaying]
@@ -227,7 +252,6 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         target?.isContentEditable;
 
       if (e.key === 'Escape') {
-        if (centreOpen) setCentreOpen(false);
         if (settingsOpen) setSettingsOpen(false);
         if (quickAddOpen) setQuickAddOpen(false);
         return;
@@ -357,10 +381,10 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
             activeParticles ? ME_CHOREOGRAPHY.xpArrivalDelayMs : 0
           );
 
-          // Stage E (900–1500ms): unified clean status message
-          pushNotification('xp_earned', 'Done.', `+${delta} XP earned`, {
+          // Stage E (900–1500ms): unified clean status capsule & Inbox record
+          pushNotification('xp_earned', 'Commitment completed.', `+${delta} XP`, {
             dedupeKey: `xp:${task.id}`,
-            durationMs: 3200,
+            durationMs: 3600,
             recordInCentre: true,
             centreTitle: `+${delta} XP`,
             centreDetail: task.title,
@@ -444,7 +468,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         }}
       />
 
-      <main className="me-today-canvas">
+      <main ref={workspaceRef} className="me-today-canvas">
         {/* REFINED HEADER: Live Local Date + TODAY. + Mineral Green XP Pill + Inbox Bell */}
         <header className="me-today-header">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -478,6 +502,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                 type="button"
                 aria-label="Notifications"
                 aria-expanded={centreOpen}
+                whileHover={!activeEnhanced ? undefined : { scale: 1.04 }}
                 whileTap={!activeEnhanced ? undefined : { scale: 0.91 }}
                 transition={{ duration: 0.12, ease: ME_EASING.snap }}
                 onClick={() => {
@@ -489,14 +514,22 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                   width: 44,
                   height: 44,
                   borderRadius: 'var(--radius-pill)',
-                  background: centreOpen ? 'var(--surface-interactive)' : 'var(--surface-elevated)',
-                  border: '1px solid var(--border-hairline)',
-                  color: 'var(--ink-primary)',
+                  background: centreOpen
+                    ? theme === 'ivory'
+                      ? 'var(--ink-primary)'
+                      : 'var(--me-vermilion)'
+                    : 'var(--surface-elevated)',
+                  border: centreOpen ? 'none' : '1px solid var(--border-hairline)',
+                  color: centreOpen
+                    ? theme === 'ivory'
+                      ? 'var(--ink-inverse)'
+                      : '#111111'
+                    : 'var(--ink-primary)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  transition: reducedMotion ? 'none' : 'background-color 140ms ease',
+                  transition: reducedMotion ? 'none' : 'background-color 150ms ease, color 150ms ease',
                 }}
               >
                 <MeIcon name="notifications" size={19} label="Notifications" />
@@ -514,7 +547,11 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       width: 8,
                       height: 8,
                       borderRadius: 'var(--radius-pill)',
-                      background: 'var(--me-vermilion)',
+                      background: centreOpen
+                        ? theme === 'ivory'
+                          ? 'var(--me-vermilion)'
+                          : '#111111'
+                        : 'var(--me-vermilion)',
                     }}
                   />
                 )}
@@ -613,12 +650,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                           setLearningPlaying(next);
                           pushNotification(
                             'learning_reminder',
-                            next ? 'Learning session active' : 'Learning session paused',
+                            next ? 'Time to learn.' : 'Session paused.',
                             `${featured.courseTitle} · ${featured.resumePositionLabel}`,
                             {
                               dedupeKey: `learn:${next ? 'play' : 'pause'}`,
                               persistent: false,
                               durationMs: 3200,
+                              allowDuringFocus: true,
                             }
                           );
                         }}
@@ -1230,9 +1268,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             setFocusRunning(next);
                             pushNotification(
                               'focus_status',
-                              next ? 'Focus session started' : 'Focus session paused',
-                              `${focusMins}:${focusSecs} remaining`,
-                              { dedupeKey: `focus:${next ? 'run' : 'pause'}`, durationMs: 2800 }
+                              next ? 'Focus started.' : 'Focus paused.',
+                              `${Math.ceil(focusSeconds / 60)} minutes`,
+                              {
+                                dedupeKey: `focus:${next ? 'run' : 'pause'}`,
+                                durationMs: 3000,
+                                allowDuringFocus: true,
+                              }
                             );
                           }}
                           style={{
@@ -1344,9 +1386,10 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           </ProgressiveReveal>
         </main>
 
-        {/* Upper-Right Floating Notifications & Anchored ME Inbox */}
-        <UpperRightToastStack
-          toasts={centreOpen ? [] : toasts}
+        {/* Top-Centre Floating Notification Capsule & Right-Side INBOX. Drawer */}
+        <FloatingNotificationRegion
+          activeNotification={activeFloatingNotification}
+          workspaceRef={workspaceRef}
           onDismiss={dismissToast}
           reducedMotion={reducedMotion}
           enhancedAnimations={enhancedAnimations}
@@ -1356,6 +1399,9 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           open={centreOpen}
           anchorRef={bellButtonRef}
           items={centreItems}
+          filter={inboxFilter}
+          theme={theme}
+          onChangeFilter={setInboxFilter}
           onClose={() => setCentreOpen(false)}
           onMarkRead={(id) => setCentreItems(mockNotificationService.markRead(id))}
           onMarkAllRead={() => setCentreItems(mockNotificationService.markAllRead())}

@@ -140,8 +140,12 @@ textarea {
   min-width: 0;
 }
 
-/* Stack columns cleanly on half-screen snapped & narrow laptop windows */
+/* Stack columns cleanly on half-screen snapped & narrow laptop windows;
+   reserve steady top clearance for the centered floating status capsule */
 @media (max-width: 1040px) {
+  .me-today-canvas {
+    padding-top: 108px;
+  }
   .me-today-columns {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -155,7 +159,7 @@ textarea {
     max-width: 58px !important;
   }
   .me-today-canvas {
-    padding: 46px 14px 36px;
+    padding: 108px 14px 36px;
     gap: 18px;
   }
   .me-today-header {
