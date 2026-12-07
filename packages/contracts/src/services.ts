@@ -24,7 +24,7 @@ import type {
   UtcIsoString,
   UuidV7,
   XpTransaction,
-} from './models.js';
+} from './models.ts';
 
 export interface ServiceError {
   code: string;

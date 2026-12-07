@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { RANK_PRESENTATION_ORDER } from '../tokens/rankIdentity';
 import {
   MeButton,
   MeIconButton,
@@ -98,6 +99,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'controls', label: 'Primitives & States', icon: 'settings', badge: '24' },
   { id: 'motion', label: 'Motion & Telemetry', icon: 'xp', badge: '12' },
   { id: 'spikes', label: 'S01 / S02 Spikes', icon: 'youtube', badge: 'LAB' },
+  { id: 'ranks', label: 'Rank Identity', icon: 'hallOfFame', badge: '06' },
 ];
 
 export const DesignSystemPreview: React.FC = () => {
@@ -805,6 +807,211 @@ export const DesignSystemPreview: React.FC = () => {
                     S02 — Live Official YouTube IFrame Player Lab (WebView2)
                   </h2>
                   <YouTubeSpikeLab reduced={reducedMotion} />
+                </div>
+              </section>
+            </ProgressiveReveal>
+          )}
+
+          {/* SECTION 07: VIBRANT RANK IDENTITY PALETTE (PHASE 02.1) */}
+          {activeSection === 'ranks' && (
+            <ProgressiveReveal reduced={reducedMotion}>
+              <section style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                <div
+                  style={{
+                    padding: '20px 24px',
+                    background: 'var(--surface-elevated)',
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: 'var(--radius-major)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
+                    <div>
+                      <div className="type-caption" style={{ color: 'var(--ink-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                        Phase 02.1 — Dev-Only Token Reference
+                      </div>
+                      <h2 className="type-section" style={{ margin: '4px 0 0' }}>
+                        Vibrant Six-Tier Rank Identity ({theme === 'ivory' ? 'Warm Ivory' : 'Carbon'})
+                      </h2>
+                    </div>
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '8px 14px',
+                        borderRadius: 'var(--radius-pill)',
+                        background: 'var(--surface-wash-complete)',
+                        border: '1px solid var(--accent-complete)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: '9999px',
+                          background: 'var(--accent-complete)',
+                        }}
+                      />
+                      <span className="type-caption" style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>
+                        Ordinary XP Track Remains Mineral Green
+                      </span>
+                    </div>
+                  </div>
+                  <p className="type-body" style={{ margin: 0, color: 'var(--ink-secondary)' }}>
+                    Rank colours remain isolated in <code>apps/desktop/src/tokens/rankIdentity.ts</code> for
+                    rank badges, future 3D sculptural emblems (Phase 02.2), and tier-transition celebrations.
+                    Ordinary workspace containers and active green XP progress tracks remain unchanged.
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                    gap: '16px',
+                  }}
+                >
+                  {RANK_PRESENTATION_ORDER.map((tier) => {
+                    const appearance = theme === 'ivory' ? tier.ivory : tier.carbon;
+                    return (
+                      <article
+                        key={tier.id}
+                        style={{
+                          background: `linear-gradient(155deg, ${appearance.surfaceTint}, var(--surface-elevated))`,
+                          border: `1px solid ${appearance.borderAccent}`,
+                          borderRadius: 'var(--radius-major)',
+                          padding: '20px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '14px',
+                          boxShadow: `0 12px 28px -18px ${appearance.glow}`,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                width: 42,
+                                height: 42,
+                                borderRadius: '13px',
+                                background: `linear-gradient(135deg, ${appearance.emblemHighlight} 0%, ${appearance.emblemRim} 48%, ${appearance.emblemCore} 100%)`,
+                                border: `1px solid ${appearance.emblemHighlight}`,
+                                boxShadow: `0 6px 16px -4px ${appearance.glow}`,
+                                flexShrink: 0,
+                              }}
+                            />
+                            <div>
+                              <div
+                                style={{
+                                  fontFamily: 'var(--font-display)',
+                                  fontWeight: 800,
+                                  fontSize: '1.125rem',
+                                  letterSpacing: '-0.02em',
+                                  color: appearance.titleInk,
+                                }}
+                              >
+                                {tier.tierIndex}. {tier.name}
+                              </div>
+                              <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+                                {tier.archetype}
+                              </div>
+                            </div>
+                          </div>
+
+                          <span
+                            style={{
+                              padding: '5px 10px',
+                              borderRadius: 'var(--radius-pill)',
+                              background: appearance.badgeBg,
+                              color: appearance.badgeInk,
+                              fontFamily: 'var(--font-mono)',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {tier.levelRangeLabel}
+                          </span>
+                        </div>
+
+                        <div className="type-caption" style={{ color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+                          <div>
+                            <strong style={{ color: 'var(--ink-primary)' }}>Hue:</strong> {tier.hueFamily}
+                          </div>
+                          <div>
+                            <strong style={{ color: 'var(--ink-primary)' }}>Material:</strong> {tier.materialFinish}
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(4, 1fr)',
+                            gap: '8px',
+                          }}
+                        >
+                          {[
+                            { label: 'Core', color: appearance.emblemCore },
+                            { label: 'Rim', color: appearance.emblemRim },
+                            { label: 'Spec', color: appearance.emblemHighlight },
+                            { label: 'Badge', color: appearance.badgeInk },
+                          ].map((chip) => (
+                            <div
+                              key={chip.label}
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '4px',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  height: 18,
+                                  borderRadius: '6px',
+                                  background: chip.color,
+                                  border: '1px solid var(--border-hairline)',
+                                }}
+                              />
+                              <span
+                                style={{
+                                  fontFamily: 'var(--font-mono)',
+                                  fontSize: '0.64rem',
+                                  color: 'var(--ink-secondary)',
+                                }}
+                              >
+                                {chip.label} {chip.color}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '6px', borderTop: '1px solid var(--border-hairline)' }}>
+                          <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+                            Particle Accent Set
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            {tier.particlePalette.map((hex, idx) => (
+                              <span
+                                key={`${tier.id}-p-${idx}`}
+                                title={hex}
+                                style={{
+                                  width: 14,
+                                  height: 14,
+                                  borderRadius: '9999px',
+                                  background: hex,
+                                  border: '1px solid var(--border-strong)',
+                                }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               </section>
             </ProgressiveReveal>

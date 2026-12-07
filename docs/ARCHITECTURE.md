@@ -141,7 +141,7 @@ Verified Domain Action (Task / Study Segment / Assessment / Focus / Recovery)
            (Small / Medium / Major / Rare Awards — IMMUTABLE, never deleted)
 ```
 
-- **Pending Approval Gate:** Exact XP award formulas, daily/per-event deduction caps, demotion hysteresis thresholds, tier names, and award balancing rules will be proposed in a dedicated progression spec and require **explicit user approval** before implementation.
+- **Status (Phase 02.1):** Authoritative XP curve (\(T(L) = 100(L-1) + 20(L-1)^2\)), 6 tiers, reward/penalty caps, anti-farming enforcement, append-only ledger (`ProgressionLedger`), exhaustive validation (`0..205,920`), and 10,500-profile synthetic simulation are specified in [PROGRESSION_SPEC.md](./PROGRESSION_SPEC.md) and implemented inside pure zero-UI package [`packages/progression/`](../packages/progression/). Sculptural rank artwork, live celebration UI, and Hall of Fame exhibition remain gated until explicit approval of Phases 02.2 / 02.3.
 
 ---
 
@@ -154,10 +154,11 @@ d:\ME\
 ├── README.md
 ├── docs\                        # Authoritative Phase 00+ documentation
 ├── packages\
-│   └── contracts\               # Canonical TypeScript/JSON Schema contracts & fixtures (Phase 01+)
+│   ├── contracts\               # Canonical TypeScript/JSON Schema contracts & fixtures (Phase 01+)
+│   └── progression\             # Pure isolated deterministic progression domain engine (Phase 02.1+)
 ├── apps\
 │   ├── desktop\                 # Tauri v2 + React + TypeScript + Rust core (Phase 01+)
-│   │   ├── src\                 # Kinetic Editorial UI + typed mock/real service adapters
+│   │   ├── src\                 # Kinetic Editorial UI + isolated rankIdentity tokens + mock adapters
 │   │   └── src-tauri\           # Rust modular monolith core + SQLCipher + Win32 bridges
 │   └── android\                 # Native Kotlin + Jetpack Compose companion (Phase 02/05+)
 └── .gitignore

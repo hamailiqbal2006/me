@@ -2,8 +2,8 @@
 
 **Last Updated:** 2026-12-07  
 **Canonical Project Root:** `d:\ME`  
-**Current Phase:** `Phase 01.2 — Premium UI Refinement & Custom ME Glyphs (Completed, awaiting visual approval)`  
-**Next Permitted Phase:** `Phase 02 — Progression Spec & Sculptural Assets Approval` *(BLOCKED until explicit visual approval of Phase 01.2)*  
+**Current Phase:** `Phase 02.1 — Progression Mathematics, Domain Engine & Vibrant Rank Identity (Completed — Pending Approval)`  
+**Next Permitted Phase:** `Phase 02.2 — Sculptural Rank Artwork & Badge Identity` *(do not start until explicit approval)*  
 
 ---
 
@@ -77,4 +77,14 @@
 - **Top-Centre Floating Status Capsule & Priority Queue:** Removed upper-right floating toast placement and replaced it with `FloatingNotificationRegion` in [NotificationSystem.tsx](file:///d:/ME/apps/desktop/src/components/notifications/NotificationSystem.tsx), dynamically centred inside `main.me-today-canvas` (excluding the compact icon rail) below `WindowChromeStrip` with static safe top clearance below `1040px`. Displays one compact `18px`-radius capsule at a time (`38px` coloured glyph container, Archivo bold title, Inter detail, slim expiration track), queuing subsequent messages in priority order, combining completion + XP (`Commitment completed. · +35 XP`), deduplicating repeats, and suppressing nonessential alerts during active Focus/Learning sessions.
 - **Dedicated `INBOX.` Right-Side Drawer:** Replaced the bell dropdown with a full right-docked drawer (`width: min(404px, calc(100vw - 84px))`, `22px` outer radius, restrained dim scrim without heavy blur), typographic `INBOX.` header (`Archivo 900`, glyph-only `Mark all as read` + `Close`), animated `All` / `Unread` filter switch (persisting selection & read state across reopen), flush `Today.` / `Earlier.` chronological rows (`42px` glyph containers), `Clear read notifications` footer (`mockNotificationService.clearRead()` preserving unread and persistent reminders), `All caught up.` empty state, Carbon & Warm Ivory palettes, and `Escape` focus restoration to the Bell trigger.
 - **Verification & QA Artifacts:** Verified in live `me-desktop.exe` across `1920x1080`, `1366x768`, `1280x800`, `960x640`, half-screen (`683x768`, `640x800`, `960x1200`), `480x520` min, and `100%`/`125%`/`150%` scaling with zero horizontal overflow, `0–1px` workspace center alignment, zero control overlaps, `0` console/runtime errors, screenshots (`p015_01`–`p015_04`), and continuous `.mp4`/`.gif` recordings stored inside `docs/qa/phase-01.5/`.
-- **Gate Status:** Phase 02 remains blocked pending explicit user approval of Phase 01.5.
+- **Gate Status:** Phase 02.2 (sculptural rank artwork) remains blocked pending explicit user approval of Phase 02.1.
+
+---
+
+### Phase 02.1 — Progression Mathematics, Domain Engine & Vibrant Rank Identity (Completed — Pending Approval)
+
+- **Contracts (`packages/contracts/src/progression.ts`):** Added authoritative progression types, event taxonomy, reward/penalty inputs, protected window rules, standing snapshot, and `IProgressionLedgerRepository`.
+- **Pure Domain Engine (`packages/progression/`):** Implemented `thresholdForLevel` (\(T(L) = 100(L-1) + 20(L-1)^2\)) across Levels `1–100` (`0..205,920` active XP), 6 rank tiers (`Origin`, `Motion`, `Discipline`, `Ascent`, `Mastery`, `Legacy`), max-level safety (`L100` `nextLevelMinXp: null`), reward/anti-farming evaluators (`10` XP task max 5/d + fingerprint blocking; `1` XP/min shared `120` XP/d time cap with `20` XP/d revision sub-cap, UTC-day-indexed overlap removal, pause/idle/ad/skip exclusion, segment replay protection; `20`/`30` non-stacking graded assessment with upgrade deltas max 2/d; `100` XP one-time course completion; custom challenge hook; `250` XP/day ordinary cap), penalty evaluators (`-10` missed commitment after 24h grace max `30`/d, `-50` explicit abandonment, `0/40/60` inactivity streak, non-stacking `max(missed, inactivity)`, `60`/d & rolling 7-day `250` caps, `0` XP floor, Faith/PrivateHabit/ProtectedWindow/Pre-tracking immunity), append-only `ProgressionLedger` with idempotency, DST-safe civil dates, demotion/reclaim separation, and task completion reversal + capped restoration.
+- **Exhaustive Math & 10,500-Profile Synthetic Simulation:** Verified all `205,921` active XP states (`0` discrepancies) and simulated `10,500` synthetic user histories across `1,825` days (`12` archetypes, `500` full ledger parity audits with `0` mismatches).
+- **Vibrant Rank Presentation Tokens & Dev Preview:** Created isolated `apps/desktop/src/tokens/rankIdentity.ts` and added developer-only `06 · Rank Identity` preview tab in `DesignSystemPreview.tsx` (`?view=ds&section=ranks`), visually verified in Carbon & Warm Ivory (`docs/qa/phase-02.1/`) while leaving `TodayWorkspace.tsx` and Mineral Green workspace XP tracks untouched.
+- **Documentation:** Authored [`docs/PROGRESSION_SPEC.md`](./PROGRESSION_SPEC.md) and updated `DESIGN_GUIDELINES.md`, `DATA_CONTRACTS.md`, `ARCHITECTURE.md`, `DECISION_LOG.md`, `DEVELOPMENT_ROADMAP.md`, and `README.md`.

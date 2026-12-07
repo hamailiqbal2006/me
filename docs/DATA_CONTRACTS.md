@@ -226,3 +226,14 @@ export interface IPrivacyVaultService {
   wipeAllLocalData(confirmationToken: string): Promise<ServiceResult<void>>;
 }
 ```
+
+---
+
+## 5. Phase 02.1 Authoritative Progression Engine Contracts (`packages/contracts/src/progression.ts`)
+
+Added pure domain contracts consumed by `@me/progression` and future Phase 02.2 / Phase 05 adapters:
+
+- **Standing & Classification:** `RankTierId` (`'origin' | 'motion' | 'discipline' | 'ascent' | 'mastery' | 'legacy'`), `ProgressionPolicyVersion` (`'2026.02.1'`), `RankTierSpec`, `LevelThresholdEntry`, `AuthoritativeLevelSnapshot`.
+- **Append-Only Ledger & Events:** `ProgressionTransactionRecord` (`appliedXp`, `eligibleXp`, `requestedXp`, `eligibilityResult`, `capOrRejectionReason`, `reversedTransactionId`), `ProgressionDomainEvent` (`XP_EARNED`, `XP_DEDUCTED`, `XP_REVERSED`, `REWARD_CAPPED`, `REWARD_REJECTED`, `LEVEL_PROMOTED`, `LEVEL_DEMOTED`, `LEVEL_RECLAIMED`, `TIER_PROMOTED`, `TIER_DEMOTED`, `TIER_RECLAIMED`, `MAX_LEVEL_REACHED`), `ProgressionStandingSnapshot`.
+- **Policy Evaluation Inputs:** `StandaloneTaskRewardInput`, `TimeActivityRewardInput`, `AssessmentRewardInput`, `CourseCompletionRewardInput`, `CustomChallengeRewardInput`, `MissedCommitmentPenaltyInput`, `CourseAbandonmentPenaltyInput`, `InactivityDayEvaluationInput`, `ProtectedWindowRule`.
+- **Persistence Port:** `IProgressionLedgerRepository` (`loadTransactions`, `appendTransaction`, `loadProtectedWindows`, `saveProtectedWindow`).

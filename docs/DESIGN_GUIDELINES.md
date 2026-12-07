@@ -101,4 +101,17 @@ Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `
 - **Launch Splash (`LaunchSplashOverlay.tsx`):** ~740ms mount-only masked `ME.` wordmark reveal; bypassed cleanly under Reduced Motion.
 - **Timing & Choreography Tokens (`motion/tokens.ts`):** `snap` (`150ms`), `icon` (`180ms`), `spatial` (`260ms`), `reveal` (`380ms`), `counter` (`480ms`), `tooltip` (`170ms`), `inbox` (`260ms`), and `ME_CHOREOGRAPHY` shared timings.
 - **Accessibility Controls:** Honors OS & app-level Reduced Motion plus independent Preferences switches for **Enhanced animations**, **Particle effects**, and **Completion sound**.
-- **Progression Boundary:** Final tier names, sculptural rank artwork, XP thresholds, and Hall of Fame design remain deferred until Phase 02 approval.
+- **Progression Boundary:** Phase 02.1 defines the six vibrant rank hues & accessible presentation tokens strictly for future rank artwork and tier celebrations. Sculptural rank emblems, celebration overlays, and Hall of Fame exhibition screens remain deferred until Phase 02.2 / 02.3 approval.
+
+---
+
+## 9. Vibrant Six-Tier Rank Colour Identity (`apps/desktop/src/tokens/rankIdentity.ts`)
+
+- **Purpose & Strict Restraint:** While ordinary workspaces (`Today.`, navigation rail, cards, and active workspace XP tracks using Mineral Green `--accent-complete`) keep their approved neutral + Mineral Green/Cobalt/Vermilion balance, **Active Rank Identity** defines six unmistakable, high-contrast metallic/gem hues reserved exclusively for rank badges, upcoming Phase 02.2 sculptural rank emblems, and tier-transition celebrations:
+  1. `origin` (*Levels 01–09*): Graphite Slate & Amber Spark (Carbon `#FCD34D` / Ivory `#78350F` badge ink)
+  2. `motion` (*Levels 10–19*): Electric Cobalt (Carbon `#93C5FD` / Ivory `#1E3A8A`)
+  3. `discipline` (*Levels 20–34*): Viridian Emerald (Carbon `#6EE7B7` / Ivory `#064E3B`)
+  4. `ascent` (*Levels 35–49*): Signal Vermilion Flame (Carbon `#FF9E84` / Ivory `#7F1D0E`)
+  5. `mastery` (*Levels 50–74*): Royal Amethyst (Carbon `#D8B4FE` / Ivory `#4C1D95`)
+  6. `legacy` (*Levels 75–100*): Sovereign Solar Gold (Carbon `#FDE047` / Ivory `#613906`)
+- **Presentation Separation:** Rank tokens key off `RankTierId` without duplicating XP thresholds or formulas, and are previewed solely inside the developer-only Design System Preview (`06 · Rank Identity`, `?view=ds&section=ranks`).

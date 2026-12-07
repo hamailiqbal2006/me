@@ -9,15 +9,16 @@
 ## Project Status
 
 - **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 01.5 — Notification Experience Redesign` *(Completed, awaiting visual & UX approval)*
-- **Next Permitted Phase:** `Phase 02 — Progression Spec & Sculptural Assets Approval` *(awaiting explicit user approval)*
+- **Current Phase:** `Phase 02.1 — Progression Mathematics, Domain Engine & Vibrant Rank Identity` *(Completed, awaiting approval; Phases 00–01.5 approved)*
+- **Next Permitted Phase:** `Phase 02.2 — Sculptural Rank Artwork & Badge Identity` *(awaiting explicit user approval)*
 
 ---
 
 ## Workspace Structure
 
-- `packages/contracts/` — Canonical TypeScript domain models (22 entities) & typed service interfaces (`@me/contracts`).
-- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring the refined **Today** workspace (default) and developer-only Design System Preview (`Ctrl+Shift+D` or `?view=ds`).
+- `packages/contracts/` — Canonical TypeScript domain models (22 entities + Phase 02.1 progression contracts) & typed service interfaces (`@me/contracts`).
+- `packages/progression/` — Pure isolated deterministic progression engine (`@me/progression`): XP math curve, reward/penalty policy evaluators, append-only ledger, exhaustive validator, and 10,500-profile synthetic simulator.
+- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring the refined **Today** workspace (default), isolated Vibrant Rank Identity tokens (`src/tokens/rankIdentity.ts`), and developer-only Design System Preview (`Ctrl+Shift+D` or `?view=ds`).
 - `docs/` — Authoritative project specifications.
 
 ---
@@ -34,4 +35,5 @@ All Phase 00 specifications live in [`docs/`](./docs/):
 6. [Platform Feasibility](./docs/FEASIBILITY.md) — Windows, Android, YouTube, Local AI & LAN sync capability matrix + validation spikes.
 7. [Development Roadmap](./docs/DEVELOPMENT_ROADMAP.md) — Phases 00–09 and explicit approval gates.
 8. [Project State](./docs/PROJECT_STATE.md) — Current phase, completed/pending work, known limitations, unresolved decisions.
-9. [Decision Log](./docs/DECISION_LOG.md) — Architectural Decision Records (`ADR-001` through `ADR-010`).
+9. [Decision Log](./docs/DECISION_LOG.md) — Architectural Decision Records (`ADR-001` through `ADR-019`).
+10. [Progression Specification](./docs/PROGRESSION_SPEC.md) — Authoritative Phase 02.1 XP curve (`T(L) = 100(L-1) + 20(L-1)^2`), 6-tier rank identity, 100-level table, reward/penalty policies, anti-farming rules, and 10,500-profile simulation calibration.

@@ -8,8 +8,10 @@
   ],
   "scripts": {
     "typecheck:contracts": "npm --workspace @me/contracts run typecheck",
+    "typecheck:progression": "npm --workspace @me/progression run typecheck",
     "typecheck:desktop": "npm --workspace @me/desktop run typecheck",
-    "typecheck": "npm run typecheck:contracts && npm run typecheck:desktop",
+    "typecheck": "npm run typecheck:contracts && npm run typecheck:progression && npm run typecheck:desktop",
+    "test:progression": "npm --workspace @me/progression run test",
     "desktop:dev": "npm --workspace @me/desktop run tauri dev",
     "desktop:build": "npm --workspace @me/desktop run build"
   }
