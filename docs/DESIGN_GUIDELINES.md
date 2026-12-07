@@ -129,3 +129,11 @@ Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `
   5. **Stage 5 — Transition into `Today` (`1920–2600 ms`):** Phase 5A (`1920–2110 ms`) dissolves tagline, rule, and center wordmark completely on the opaque plane (eliminating cross-fade text ghosting across `TODAY.` / `Today's schedule`), after which Phase 5B (`2110–2580 ms`) dissolves `#111111` cleanly into Carbon `#151515`—or through a warm charcoal `#2B2823` tone into Warm Ivory `#F2EFE6` without white flash—releasing `TODAY.`'s masked reveal synchronously.
 - **Shared Particle Infrastructure (`ParticleBurstLayer.tsx`):** Reuses the sole DPR-aware `<canvas>` particle engine (`emitFormationSequence`, `emitFormationPeriodAccent`, `clearAll()`), terminating all `requestAnimationFrame` loops immediately on settle/skip/hide (`0` idle pixels).
 - **Preferences, Readiness & Accessibility:** Never blocks initialization; supports click (below `WindowChromeStrip`) or `Escape`/`Space`/`Enter` skip; persists **Startup animation** (`Cinematic 2.6S` / `Short 0.5S` / `Off`) inside `localStorage` (`me.startup.mode`) via `Preferences`; under Reduced Motion disables particles/spatial travel for a `~420ms` opacity dissolve; silent by default with zero automatic startup audio.
+
+---
+
+## 11. Character Progression Collectibles & Dev Preview (`Phase 02.2A` — `CHARACTER LAB.`)
+
+- **Direction Transition:** Replaces abstract geometric rank trophies with stylized 3D-cartoon animated character collectibles spanning Levels `1–100` across the locked 6 rank tiers (full spec in [`CHARACTER_PROGRESSION_SPEC.md`](./CHARACTER_PROGRESSION_SPEC.md)).
+- **Visual-First Collectibles Stage:** Dominant viewport (`>70%` area) on Carbon `#111111` or Warm Ivory `#F2EFE6`, pairing bold `Archivo 900` character headers and minimal tier/level pills with 6 bottom prototype cards (`Daredevil`, `Spider-Man`, `Iron Man`, `Thor`, `Scarlet Witch`, `Galactus`), orbit drag controls, replay/skip/static toggles, Reduced Motion static hero settle, and collapsible WebGL2 diagnostics & provenance inspection inside `DesignSystemPreview.tsx` (`?view=ds&section=characters`).
+- **Workspace Restraint Preserved:** `Today` (`TodayWorkspace.tsx`), Mineral Green workspace XP bars, and Navigation Rail remain untouched, and Three.js is lazy-loaded (`0 KB` overhead on default workspace launch).

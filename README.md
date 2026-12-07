@@ -9,16 +9,17 @@
 ## Project Status
 
 - **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 02.1.2 — Cinematic Application Startup Experience` *(Completed, awaiting visual approval; Phases 00–01.5 approved)*
-- **Next Permitted Phase:** `Phase 02.2 — Sculptural Rank Artwork & Badge Identity` *(awaiting explicit user approval)*
+- **Current Phase:** `Phase 02.2A — Character Progression Universe & Stylized 3D Prototypes` *(Completed, awaiting visual & creative approval; Phases 00–01.5 approved)*
+- **Next Permitted Phase:** `Phase 02.2B — Expanded Character Pack & Progression Integration` *(awaiting explicit user approval)*
 
 ---
 
 ## Workspace Structure
 
-- `packages/contracts/` — Canonical TypeScript domain models (22 entities + Phase 02.1 progression contracts) & typed service interfaces (`@me/contracts`).
+- `packages/contracts/` — Canonical TypeScript domain models (22 entities + Phase 02.1 progression + Phase 02.2A character contracts) & typed service interfaces (`@me/contracts`).
 - `packages/progression/` — Pure isolated deterministic progression engine (`@me/progression`): XP math curve, reward/penalty policy evaluators, append-only ledger, exhaustive validator, and 10,500-profile synthetic simulator.
-- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring the refined **Today** workspace (default), isolated Vibrant Rank Identity tokens (`src/tokens/rankIdentity.ts`), and developer-only Design System Preview (`Ctrl+Shift+D` or `?view=ds`).
+- `packages/characters/` — Modular 100-level Marvel progression character pack (`@me/characters`): catalogue definitions (`1–100`), pure projection state resolvers, offline budget metrics, and 100-entry asset provenance registry.
+- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring the refined **Today** workspace (default), isolated Vibrant Rank Identity tokens (`src/tokens/rankIdentity.ts`), and developer-only Design System Preview (`Ctrl+Shift+D` or `?view=ds`, including lazy-loaded `CHARACTER LAB.`).
 - `docs/` — Authoritative project specifications.
 
 ---
@@ -35,5 +36,6 @@ All Phase 00 specifications live in [`docs/`](./docs/):
 6. [Platform Feasibility](./docs/FEASIBILITY.md) — Windows, Android, YouTube, Local AI & LAN sync capability matrix + validation spikes.
 7. [Development Roadmap](./docs/DEVELOPMENT_ROADMAP.md) — Phases 00–09 and explicit approval gates.
 8. [Project State](./docs/PROJECT_STATE.md) — Current phase, completed/pending work, known limitations, unresolved decisions.
-9. [Decision Log](./docs/DECISION_LOG.md) — Architectural Decision Records (`ADR-001` through `ADR-019`).
+9. [Decision Log](./docs/DECISION_LOG.md) — Architectural Decision Records (`ADR-001` through `ADR-022`).
 10. [Progression Specification](./docs/PROGRESSION_SPEC.md) — Authoritative Phase 02.1 XP curve (`T(L) = 100(L-1) + 20(L-1)^2`), 6-tier rank identity, 100-level table, reward/penalty policies, anti-farming rules, and 10,500-profile simulation calibration.
+11. [Character Progression Specification](./docs/CHARACTER_PROGRESSION_SPEC.md) — Authoritative Phase 02.2A 100-level Marvel character universe, pure unlock/reclaim/demotion projection rules, empirical WebGL2 architecture spike, 6 stylized animated 3D collectible prototypes, and asset provenance/licensing registry.

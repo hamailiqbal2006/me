@@ -237,3 +237,14 @@ Added pure domain contracts consumed by `@me/progression` and future Phase 02.2 
 - **Append-Only Ledger & Events:** `ProgressionTransactionRecord` (`appliedXp`, `eligibleXp`, `requestedXp`, `eligibilityResult`, `capOrRejectionReason`, `reversedTransactionId`), `ProgressionDomainEvent` (`XP_EARNED`, `XP_DEDUCTED`, `XP_REVERSED`, `REWARD_CAPPED`, `REWARD_REJECTED`, `LEVEL_PROMOTED`, `LEVEL_DEMOTED`, `LEVEL_RECLAIMED`, `TIER_PROMOTED`, `TIER_DEMOTED`, `TIER_RECLAIMED`, `MAX_LEVEL_REACHED`), `ProgressionStandingSnapshot`.
 - **Policy Evaluation Inputs:** `StandaloneTaskRewardInput`, `TimeActivityRewardInput`, `AssessmentRewardInput`, `CourseCompletionRewardInput`, `CustomChallengeRewardInput`, `MissedCommitmentPenaltyInput`, `CourseAbandonmentPenaltyInput`, `InactivityDayEvaluationInput`, `ProtectedWindowRule`.
 - **Persistence Port:** `IProgressionLedgerRepository` (`loadTransactions`, `appendTransaction`, `loadProtectedWindows`, `saveProtectedWindow`).
+
+---
+
+## 6. Phase 02.2A Character Progression Universe Contracts (`packages/contracts/src/characters.ts`)
+
+Added modular character catalogue, projection, and asset-provenance interfaces consumed by `@me/characters` and lazy-loaded desktop showcase views:
+
+- **Taxonomy & Identity:** `CharacterId`, `CharacterCategory`, `CharacterAlignment`, `PowerClassification`, `AnimationFamily`, `CeremonyIntensity`, `PerformanceTierClass`, `CharacterDefinition`.
+- **Animation & Asset Linking:** `CharacterAssetReference` (`prototypeKey`, `hasInteractive3dPrototype`, `fallbackMode`, `lazyModulePath`), `CharacterAnimationProfile` (`entranceKey`, `idleKey`, `promotionKey`, `demotionKey`, `recoveryKey`, `reducedMotionMode`), `CharacterAccentColors`.
+- **Lifecycle Projections:** `CharacterUnlockRecord` (`firstUnlockedAtUtc`, `unlockCount`, `lastReclaimedAtUtc`), `CharacterTransitionDirective` (`none | first_unlock | reclaim | demotion_transition`, `skippable: true`), `CharacterProgressionProjection`.
+- **Governance & Provenance:** `AssetLicenseStatus` (`procedural_prototype_only_unlicensed_ip`), `AssetProvenanceEntry`, `CharacterThemePackManifest`.

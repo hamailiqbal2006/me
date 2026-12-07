@@ -199,3 +199,10 @@ Executed via `runSyntheticProgressionSimulation(10_500, 2026021)` across `12` re
 - **Engine & Policy Suite (`packages/progression/tests/engine.test.ts`):** `9/9` passing — core reward/penalty/immunity/reversal rules plus `150` seeded 60-day randomized property checks.
 - **Synthetic Cohort Suite (`packages/progression/tests/simulation.test.ts`):** `1/1` passing — `10,500` profiles × `1,825` days, `500` ledger parity audits (`0` mismatches), exact `farmingAudit` conservation (`acceptedExploitationXp = 0`).
 - **Live Native Tauri App Verification (`docs/qa/phase-02.1.1/`):** Captured in running `me-desktop.exe` (`1360×880`, WebView2 CDP, `0` console/page errors, `overflowX: false`) across untouched `Today`, Carbon Rank Identity, and Warm Ivory Rank Identity.
+
+---
+
+## 10. Downstream Character Progression Projection (`Phase 02.2A`)
+
+- Phase `02.2A` introduces `@me/characters` ([`CHARACTER_PROGRESSION_SPEC.md`](./CHARACTER_PROGRESSION_SPEC.md)) mapping Levels `1–100` cleanly onto a 100-character progression collectible roster strictly aligned to `Origin (1–9)`, `Motion (10–19)`, `Discipline (20–34)`, `Ascent (35–49)`, `Mastery (50–74)`, and `Legacy (75–100)`.
+- `@me/characters` operates purely downstream of `ProgressionStandingSnapshot` and `ProgressionDomainEvent[]`: zero formulas, XP caps, penalty rules, or `RANK_TIERS` definitions were altered.

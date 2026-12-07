@@ -155,10 +155,11 @@ d:\ME\
 ├── docs\                        # Authoritative Phase 00+ documentation
 ├── packages\
 │   ├── contracts\               # Canonical TypeScript/JSON Schema contracts & fixtures (Phase 01+)
-│   └── progression\             # Pure isolated deterministic progression domain engine (Phase 02.1+)
+│   ├── progression\             # Pure isolated deterministic progression domain engine (Phase 02.1+)
+│   └── characters\              # Modular character catalogue, provenance & pure progression projections (Phase 02.2A+)
 ├── apps\
 │   ├── desktop\                 # Tauri v2 + React + TypeScript + Rust core (Phase 01+)
-│   │   ├── src\                 # Kinetic Editorial UI + isolated rankIdentity tokens + mock adapters
+│   │   ├── src\                 # Kinetic Editorial UI, isolated rankIdentity tokens, lazy 3D Character Lab
 │   │   └── src-tauri\           # Rust modular monolith core + SQLCipher + Win32 bridges
 │   └── android\                 # Native Kotlin + Jetpack Compose companion (Phase 02/05+)
 └── .gitignore

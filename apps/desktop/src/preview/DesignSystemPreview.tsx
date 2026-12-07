@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { RANK_PRESENTATION_ORDER } from '../tokens/rankIdentity';
+
+const LazyCharacterLabPanel = React.lazy(() =>
+  import('../characters/CharacterLabPanel').then((m) => ({ default: m.CharacterLabPanel }))
+);
 import {
   MeButton,
   MeIconButton,
@@ -100,6 +104,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'motion', label: 'Motion & Telemetry', icon: 'xp', badge: '12' },
   { id: 'spikes', label: 'S01 / S02 Spikes', icon: 'youtube', badge: 'LAB' },
   { id: 'ranks', label: 'Rank Identity', icon: 'hallOfFame', badge: '06' },
+  { id: 'characters', label: 'Character Lab', icon: 'hallOfFame', badge: '100' },
 ];
 
 export const DesignSystemPreview: React.FC = () => {
@@ -115,6 +120,27 @@ export const DesignSystemPreview: React.FC = () => {
   React.useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  React.useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        setActiveSection('characters');
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setTheme((prev) => {
+          const next = prev === 'carbon' ? 'ivory' : 'carbon';
+          document.documentElement.setAttribute('data-theme', next);
+          return next;
+        });
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setReducedMotion((r) => !r);
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, []);
 
   // Interactive control states
   const [searchQuery, setSearchQuery] = useState('');
@@ -1068,6 +1094,18 @@ export const DesignSystemPreview: React.FC = () => {
                 </div>
               </section>
             </ProgressiveReveal>
+          )}
+
+          {activeSection === 'characters' && (
+            <section style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <Suspense fallback={<MeLoadingState label="Initializing 3D Character Lab chunk..." />}>
+                <LazyCharacterLabPanel
+                  theme={theme}
+                  reducedMotion={reducedMotion}
+                  onToggleReducedMotion={setReducedMotion}
+                />
+              </Suspense>
+            </section>
           )}
         </main>
 
