@@ -38,7 +38,9 @@ import {
   evaluateMissedCommitmentPenaltyEligibility,
   evaluateStandaloneTaskEligibility,
   evaluateTimeActivityEligibility,
+  isValidLocalDate,
   PROGRESSION_POLICY_LIMITS,
+  verifyRewardLocalDateMatchesUtc,
 } from './policy.ts';
 
 interface DailyBucket {
@@ -87,6 +89,8 @@ export class ProgressionLedger {
   private readonly rewardedAssessmentIdsByDay = new Map<string, Set<string>>();
   private readonly assessmentAwardedById = new Map<string, number>();
   private readonly rewardedCourseKeys = new Set<string>();
+  private readonly rewardedChallengeIds = new Set<string>();
+  private readonly penalizedIdentities = new Set<string>();
   private readonly inactivityEvaluatedDates = new Set<LocalDateString>();
 
   // Standing state
@@ -174,6 +178,29 @@ export class ProgressionLedger {
     const existing = this.checkDuplicate(input.idempotencyKey, input.sourceEventId);
     if (existing) return existing;
 
+    const dateCheck = verifyRewardLocalDateMatchesUtc(
+      input.effectiveActivityUtc,
+      input.localDate,
+      input.timezoneId
+    );
+    if (!dateCheck.valid) {
+      return this.commitRejectedReward({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity: `task:${input.taskId}`,
+        category: 'task_complete',
+        requestedXp: PROGRESSION_POLICY_LIMITS.taskRewardXp,
+        effectiveActivityUtc: input.effectiveActivityUtc,
+        processedAtUtc: input.processedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Reward timestamp/timezone/localDate consistency check failed',
+        eligibilityResult: 'rejected_ineligible',
+        capOrRejectionReason: dateCheck.reason,
+        associatedTaskId: input.taskId,
+      });
+    }
+
     const sourceIdentity = `task:${input.taskId}`;
 
     // Check if reversing/restoring existing completion for same taskId
@@ -185,6 +212,7 @@ export class ProgressionLedger {
           sourceEventId: input.sourceEventId,
           effectiveActivityUtc: input.effectiveActivityUtc,
           processedAtUtc: input.processedAtUtc,
+          localDate: input.localDate,
           timezoneId: input.timezoneId,
         });
       }
@@ -206,10 +234,8 @@ export class ProgressionLedger {
     }
 
     // Check deleted-and-recreated task accomplishment fingerprint
-    if (
-      input.accomplishmentFingerprint &&
-      this.rewardedTaskFingerprints.has(input.accomplishmentFingerprint)
-    ) {
+    const normalizedFingerprint = input.accomplishmentFingerprint?.trim();
+    if (normalizedFingerprint && this.rewardedTaskFingerprints.has(normalizedFingerprint)) {
       return this.commitRejectedReward({
         idempotencyKey: input.idempotencyKey,
         sourceEventId: input.sourceEventId,
@@ -280,8 +306,8 @@ export class ProgressionLedger {
       associatedTaskId: input.taskId,
       onGranted: (applied) => {
         bucket.taskCount += 1;
-        if (input.accomplishmentFingerprint) {
-          this.rewardedTaskFingerprints.add(input.accomplishmentFingerprint);
+        if (normalizedFingerprint) {
+          this.rewardedTaskFingerprints.add(normalizedFingerprint);
         }
         this.rewardIdentities.set(sourceIdentity, {
           originalTxId: '',
@@ -388,6 +414,31 @@ export class ProgressionLedger {
     if (existing) return existing;
 
     const sourceIdentity = `${input.stream}:${input.sessionId}:${input.intervalStartUtc}:${input.intervalEndUtc}`;
+    const dateCheck = verifyRewardLocalDateMatchesUtc(
+      input.intervalEndUtc,
+      input.localDate,
+      input.timezoneId,
+      input.intervalStartUtc
+    );
+    if (!dateCheck.valid) {
+      return this.commitRejectedReward({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: input.stream,
+        requestedXp: 0,
+        effectiveActivityUtc: input.intervalEndUtc,
+        processedAtUtc: input.processedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Time activity timestamp/timezone/localDate consistency check failed',
+        eligibilityResult: 'rejected_ineligible',
+        capOrRejectionReason: dateCheck.reason,
+        associatedCourseId: input.courseId,
+        associatedSessionId: input.sessionId,
+      });
+    }
+
     const candidateIntervals = this.getCandidateIntervals(input.intervalStartUtc, input.intervalEndUtc);
     const elig = evaluateTimeActivityEligibility(
       input,
@@ -471,8 +522,9 @@ export class ProgressionLedger {
           bucket.revisionXp += applied;
         }
         this.indexAwardedInterval(intervalBounds);
-        if (input.segmentIdentity) {
-          this.rewardedSegmentIdentities.add(input.segmentIdentity);
+        const normalizedSeg = input.segmentIdentity?.trim();
+        if (normalizedSeg) {
+          this.rewardedSegmentIdentities.add(normalizedSeg);
         }
       },
     });
@@ -486,6 +538,29 @@ export class ProgressionLedger {
     if (existing) return existing;
 
     const sourceIdentity = `assessment:${input.assessmentId}`;
+    const dateCheck = verifyRewardLocalDateMatchesUtc(
+      input.effectiveActivityUtc,
+      input.localDate,
+      input.timezoneId
+    );
+    if (!dateCheck.valid) {
+      return this.commitRejectedReward({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: 'assessment_pass',
+        requestedXp: input.mode === 'practice' ? 0 : PROGRESSION_POLICY_LIMITS.assessmentPassXp,
+        effectiveActivityUtc: input.effectiveActivityUtc,
+        processedAtUtc: input.processedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Assessment timestamp/timezone/localDate consistency check failed',
+        eligibilityResult: 'rejected_ineligible',
+        capOrRejectionReason: dateCheck.reason,
+        associatedCourseId: input.courseId,
+      });
+    }
+
     const priorAwarded = this.assessmentAwardedById.get(sourceIdentity) ?? 0;
     const elig = evaluateAssessmentEligibility(input, priorAwarded);
 
@@ -517,7 +592,7 @@ export class ProgressionLedger {
       this.rewardedAssessmentIdsByDay.set(input.localDate, dayAssessments);
     }
 
-    const isNewAssessmentToday = !dayAssessments.has(sourceIdentity) && priorAwarded === 0;
+    const isNewAssessmentToday = !dayAssessments.has(sourceIdentity);
     if (isNewAssessmentToday && bucket.assessmentCount >= PROGRESSION_POLICY_LIMITS.assessmentDailyMaxCount) {
       return this.commitRejectedReward({
         idempotencyKey: input.idempotencyKey,
@@ -552,12 +627,13 @@ export class ProgressionLedger {
           ? 'Assessment passed with >=90% score'
           : 'Assessment passed',
       associatedCourseId: input.courseId,
-      onGranted: (applied) => {
+      onGranted: () => {
         if (isNewAssessmentToday) {
           bucket.assessmentCount += 1;
           dayAssessments!.add(sourceIdentity);
         }
-        this.assessmentAwardedById.set(sourceIdentity, priorAwarded + applied);
+        // Record authoritative total tier achieved (20 or 30) so daily-cap clipping never leaks remainder next day
+        this.assessmentAwardedById.set(sourceIdentity, Math.max(priorAwarded, elig.targetTotalXp));
       },
     });
   }
@@ -568,6 +644,29 @@ export class ProgressionLedger {
   public recordCourseCompletion(input: CourseCompletionRewardInput): ProgressionTransactionResult {
     const existing = this.checkDuplicate(input.idempotencyKey, input.sourceEventId);
     if (existing) return existing;
+
+    const dateCheck = verifyRewardLocalDateMatchesUtc(
+      input.effectiveActivityUtc,
+      input.localDate,
+      input.timezoneId
+    );
+    if (!dateCheck.valid) {
+      return this.commitRejectedReward({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity: `course:${input.courseFingerprint?.trim() || input.courseId}`,
+        category: 'course_complete',
+        requestedXp: PROGRESSION_POLICY_LIMITS.courseCompletionXp,
+        effectiveActivityUtc: input.effectiveActivityUtc,
+        processedAtUtc: input.processedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Course completion timestamp/timezone/localDate consistency check failed',
+        eligibilityResult: 'rejected_ineligible',
+        capOrRejectionReason: dateCheck.reason,
+        associatedCourseId: input.courseId,
+      });
+    }
 
     const elig = evaluateCourseCompletionEligibility(input, this.rewardedCourseKeys);
     if (!elig.eligible) {
@@ -617,7 +716,46 @@ export class ProgressionLedger {
     const existing = this.checkDuplicate(input.idempotencyKey, input.sourceEventId);
     if (existing) return existing;
 
-    const sourceIdentity = `challenge:${input.challengeId}`;
+    const sourceIdentity = `challenge:${input.challengeId.trim()}`;
+    const dateCheck = verifyRewardLocalDateMatchesUtc(
+      input.effectiveActivityUtc,
+      input.localDate,
+      input.timezoneId
+    );
+    if (!dateCheck.valid) {
+      return this.commitRejectedReward({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: 'custom_challenge',
+        requestedXp: Number.isFinite(input.proposedXp) ? Math.max(0, Math.floor(input.proposedXp)) : 0,
+        effectiveActivityUtc: input.effectiveActivityUtc,
+        processedAtUtc: input.processedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Custom challenge timestamp/timezone/localDate consistency check failed',
+        eligibilityResult: 'rejected_ineligible',
+        capOrRejectionReason: dateCheck.reason,
+      });
+    }
+
+    if (this.rewardedChallengeIds.has(sourceIdentity)) {
+      return this.commitRejectedReward({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: 'custom_challenge',
+        requestedXp: Number.isFinite(input.proposedXp) ? Math.max(0, Math.floor(input.proposedXp)) : 0,
+        effectiveActivityUtc: input.effectiveActivityUtc,
+        processedAtUtc: input.processedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Challenge reward already granted',
+        eligibilityResult: 'rejected_duplicate',
+        capOrRejectionReason: 'DUPLICATE_CHALLENGE_REWARD',
+      });
+    }
+
     const elig = evaluateCustomChallengeEligibility(input);
     if (!elig.eligible) {
       return this.commitRejectedReward({
@@ -648,6 +786,9 @@ export class ProgressionLedger {
       localDate: input.localDate,
       timezoneId: input.timezoneId,
       reason: 'Approved personal challenge milestone',
+      onGranted: () => {
+        this.rewardedChallengeIds.add(sourceIdentity);
+      },
     });
   }
 
@@ -659,6 +800,42 @@ export class ProgressionLedger {
     if (existing) return existing;
 
     const sourceIdentity = `penalty:missed:${input.commitmentId}`;
+    if (!isValidLocalDate(input.localDate)) {
+      return this.commitRejectedPenalty({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: 'missed_commitment',
+        requestedPenaltyXp: PROGRESSION_POLICY_LIMITS.missedCommitmentPenaltyXp,
+        effectiveActivityUtc: input.deadlineUtc,
+        processedAtUtc: input.evaluatedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Invalid localDate rejected cleanly',
+        eligibilityResult: 'rejected_ineligible',
+        capOrRejectionReason: 'INVALID_LOCAL_DATE',
+        associatedTaskId: input.sourceDomain === 'task' ? input.commitmentId : undefined,
+      });
+    }
+
+    if (this.penalizedIdentities.has(sourceIdentity)) {
+      return this.commitRejectedPenalty({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: 'missed_commitment',
+        requestedPenaltyXp: PROGRESSION_POLICY_LIMITS.missedCommitmentPenaltyXp,
+        effectiveActivityUtc: input.deadlineUtc,
+        processedAtUtc: input.evaluatedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Missed commitment already penalized previously',
+        eligibilityResult: 'rejected_duplicate',
+        capOrRejectionReason: 'DUPLICATE_PENALTY_EVENT',
+        associatedTaskId: input.sourceDomain === 'task' ? input.commitmentId : undefined,
+      });
+    }
+
     const elig = evaluateMissedCommitmentPenaltyEligibility(
       input,
       this.protectedWindows,
@@ -735,6 +912,7 @@ export class ProgressionLedger {
       reason: 'Unexcused missed scheduled commitment after 24h recovery window',
       associatedTaskId: input.sourceDomain === 'task' ? input.commitmentId : undefined,
       onDeducted: (actualDeducted) => {
+        this.penalizedIdentities.add(sourceIdentity);
         bucket.missedCommitmentPenaltyXp = Math.min(
           PROGRESSION_POLICY_LIMITS.missedCommitmentDailyMaxXp,
           bucket.missedCommitmentPenaltyXp + actualDeducted
@@ -754,6 +932,42 @@ export class ProgressionLedger {
     if (existing) return existing;
 
     const sourceIdentity = `penalty:abandon:${input.courseId}:${input.abandonmentEventId}`;
+    if (!isValidLocalDate(input.localDate)) {
+      return this.commitRejectedPenalty({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: 'abandonment_penalty',
+        requestedPenaltyXp: PROGRESSION_POLICY_LIMITS.courseAbandonmentPenaltyXp,
+        effectiveActivityUtc: input.effectiveActivityUtc,
+        processedAtUtc: input.processedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Invalid localDate rejected cleanly',
+        eligibilityResult: 'rejected_ineligible',
+        capOrRejectionReason: 'INVALID_LOCAL_DATE',
+        associatedCourseId: input.courseId,
+      });
+    }
+
+    if (this.penalizedIdentities.has(sourceIdentity)) {
+      return this.commitRejectedPenalty({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: 'abandonment_penalty',
+        requestedPenaltyXp: PROGRESSION_POLICY_LIMITS.courseAbandonmentPenaltyXp,
+        effectiveActivityUtc: input.effectiveActivityUtc,
+        processedAtUtc: input.processedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Course abandonment event already penalized previously',
+        eligibilityResult: 'rejected_duplicate',
+        capOrRejectionReason: 'DUPLICATE_PENALTY_EVENT',
+        associatedCourseId: input.courseId,
+      });
+    }
+
     const elig = evaluateCourseAbandonmentPenaltyEligibility(
       input,
       this.protectedWindows,
@@ -791,6 +1005,9 @@ export class ProgressionLedger {
       timezoneId: input.timezoneId,
       reason: 'Course abandoned without recovery plan',
       associatedCourseId: input.courseId,
+      onDeducted: () => {
+        this.penalizedIdentities.add(sourceIdentity);
+      },
     });
   }
 
@@ -802,6 +1019,23 @@ export class ProgressionLedger {
     if (existing) return existing;
 
     const sourceIdentity = `inactivity:${input.localDate}`;
+    if (!isValidLocalDate(input.localDate)) {
+      return this.commitRejectedPenalty({
+        idempotencyKey: input.idempotencyKey,
+        sourceEventId: input.sourceEventId,
+        sourceIdentity,
+        category: 'inactivity_streak',
+        requestedPenaltyXp: 0,
+        effectiveActivityUtc: input.evaluatedAtUtc,
+        processedAtUtc: input.evaluatedAtUtc,
+        localDate: input.localDate,
+        timezoneId: input.timezoneId,
+        reason: 'Invalid localDate rejected cleanly',
+        eligibilityResult: 'rejected_ineligible',
+        capOrRejectionReason: 'INVALID_LOCAL_DATE',
+      });
+    }
+
     if (this.inactivityEvaluatedDates.has(input.localDate)) {
       return this.commitRejectedPenalty({
         idempotencyKey: input.idempotencyKey,
@@ -933,6 +1167,20 @@ export class ProgressionLedger {
     return total;
   }
 
+  /**
+   * Maximum rolling 7-day penalty across every 7-day civil window containing `localDate`,
+   * guaranteeing delayed out-of-order offline penalty events can never breach 250 XP/7d.
+   */
+  public getMaxRolling7DayPenaltyAcrossContainingWindows(localDate: LocalDateString): number {
+    let maxTotal = 0;
+    for (let endOffset = 0; endOffset <= 6; endOffset++) {
+      const windowEnd = addDaysToLocalDate(localDate, endOffset);
+      const sum = this.getRolling7DayPenaltyTotal(windowEnd);
+      if (sum > maxTotal) maxTotal = sum;
+    }
+    return maxTotal;
+  }
+
   // --------------------------------------------------------------------------
   // INTERNAL DETERMINISTIC TRANSACTION & EVENT PIPELINE
   // --------------------------------------------------------------------------
@@ -985,22 +1233,34 @@ export class ProgressionLedger {
       sourceEventId: string;
       effectiveActivityUtc: UtcIsoString;
       processedAtUtc: UtcIsoString;
+      localDate: LocalDateString;
       timezoneId: IanaTimezone;
     }
   ): ProgressionTransactionResult {
     const restorableCap = prior.lastReversedAppliedXp;
-    const bucket = this.getOrCreateBucket(prior.localDate);
-    const remainingDailyAllowance = Math.max(
+    const origBucket = this.getOrCreateBucket(prior.localDate);
+    const currBucket =
+      prior.localDate === params.localDate ? origBucket : this.getOrCreateBucket(params.localDate);
+
+    const remainingOrigAllowance = Math.max(
       0,
-      PROGRESSION_POLICY_LIMITS.ordinaryDailyCapXp - bucket.ordinaryEarnedXp
+      PROGRESSION_POLICY_LIMITS.ordinaryDailyCapXp - origBucket.ordinaryEarnedXp
     );
+    const remainingCurrAllowance = Math.max(
+      0,
+      PROGRESSION_POLICY_LIMITS.ordinaryDailyCapXp - currBucket.ordinaryEarnedXp
+    );
+    const remainingDailyAllowance = Math.min(remainingOrigAllowance, remainingCurrAllowance);
     const remainingActiveRoom = Math.max(0, MAX_ACTIVE_XP - this.activeXp);
     const appliedXp = Math.min(restorableCap, remainingDailyAllowance, remainingActiveRoom);
 
     const previousActiveXp = this.activeXp;
     const resultingActiveXp = previousActiveXp + appliedXp;
 
-    bucket.ordinaryEarnedXp += appliedXp;
+    origBucket.ordinaryEarnedXp += appliedXp;
+    if (currBucket !== origBucket) {
+      currBucket.ordinaryEarnedXp += appliedXp;
+    }
     this.activeXp = resultingActiveXp;
 
     prior.state = 'active';
@@ -1010,6 +1270,10 @@ export class ProgressionLedger {
     const resultDecision: RewardEligibilityDecision =
       appliedXp === 0 && restorableCap === 0
         ? 'rejected_ineligible'
+        : appliedXp === 0 && remainingActiveRoom === 0
+        ? 'rejected_max_active_xp'
+        : appliedXp === 0
+        ? 'rejected_daily_cap'
         : appliedXp < restorableCap
         ? 'partial_capped'
         : 'restored';
@@ -1171,7 +1435,7 @@ export class ProgressionLedger {
       0,
       PROGRESSION_POLICY_LIMITS.dailyMaxPenaltyXp - bucket.totalPenaltyAppliedXp
     );
-    const rolling7Total = this.getRolling7DayPenaltyTotal(params.localDate);
+    const rolling7Total = this.getMaxRolling7DayPenaltyAcrossContainingWindows(params.localDate);
     const rolling7Remaining = Math.max(
       0,
       PROGRESSION_POLICY_LIMITS.rolling7DayMaxPenaltyXp - rolling7Total

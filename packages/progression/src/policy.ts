@@ -3,6 +3,7 @@ import type {
   CourseAbandonmentPenaltyInput,
   CourseCompletionRewardInput,
   CustomChallengeRewardInput,
+  IanaTimezone,
   InactivityDayEvaluationInput,
   LocalDateString,
   MissedCommitmentPenaltyInput,
@@ -11,6 +12,69 @@ import type {
   StandaloneTaskRewardInput,
   TimeActivityRewardInput,
 } from '@me/contracts';
+
+const civilDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getCivilDateFormatter(timezoneId: IanaTimezone): Intl.DateTimeFormat {
+  let fmt = civilDateFormatterCache.get(timezoneId);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezoneId,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    civilDateFormatterCache.set(timezoneId, fmt);
+  }
+  return fmt;
+}
+
+/**
+ * Derive civil YYYY-MM-DD local date in an IANA timezone from a UTC ISO timestamp.
+ * Returns null if either the timestamp or IANA timezone identifier is invalid.
+ */
+export function deriveCivilLocalDate(utcIso: string, timezoneId: IanaTimezone): LocalDateString | null {
+  const ms = Date.parse(utcIso);
+  if (!Number.isFinite(ms)) return null;
+  try {
+    const formatted = getCivilDateFormatter(timezoneId).format(new Date(ms));
+    return isValidLocalDate(formatted) ? formatted : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Deterministically prevent civil localDate spoofing against UTC activity timestamps & timezone.
+ * Optionally permits startUtcIso's civil date for continuous sessions crossing local midnight.
+ */
+export function verifyRewardLocalDateMatchesUtc(
+  utcIso: string,
+  localDate: LocalDateString,
+  timezoneId: IanaTimezone,
+  optionalStartUtcIso?: string
+): { valid: boolean; reason?: string } {
+  if (!isValidLocalDate(localDate)) {
+    return { valid: false, reason: 'INVALID_LOCAL_DATE' };
+  }
+  const derivedEnd = deriveCivilLocalDate(utcIso, timezoneId);
+  if (!derivedEnd) {
+    return { valid: false, reason: 'INVALID_TIMESTAMP_OR_TIMEZONE' };
+  }
+  if (localDate === derivedEnd) {
+    return { valid: true };
+  }
+  if (optionalStartUtcIso) {
+    const derivedStart = deriveCivilLocalDate(optionalStartUtcIso, timezoneId);
+    if (!derivedStart) {
+      return { valid: false, reason: 'INVALID_TIMESTAMP_OR_TIMEZONE' };
+    }
+    if (localDate === derivedStart) {
+      return { valid: true };
+    }
+  }
+  return { valid: false, reason: 'SPOOFED_OR_MISMATCHED_LOCAL_DATE' };
+}
 
 export const PROGRESSION_POLICY_LIMITS = {
   ordinaryDailyCapXp: 250,
@@ -99,7 +163,7 @@ export function isDateInProtectedWindows(
 }
 
 /**
- * Compute how many seconds of [startMs, endMs] overlap with previously rewarded UTC intervals.
+ * Compute exact merged union seconds of [startMs, endMs] overlapping with previously rewarded UTC intervals.
  */
 export function computeIntervalOverlapSeconds(
   startMs: number,
@@ -107,15 +171,30 @@ export function computeIntervalOverlapSeconds(
   existingIntervals: ReadonlyArray<readonly [number, number]>
 ): number {
   if (endMs <= startMs) return 0;
-  let overlapMs = 0;
+  const intersections: Array<[number, number]> = [];
   for (const [eStart, eEnd] of existingIntervals) {
     const s = Math.max(startMs, eStart);
     const e = Math.min(endMs, eEnd);
     if (e > s) {
-      overlapMs += e - s;
+      intersections.push([s, e]);
     }
   }
-  return Math.min(Math.floor((endMs - startMs) / 1000), Math.floor(overlapMs / 1000));
+  if (intersections.length === 0) return 0;
+  intersections.sort((a, b) => a[0] - b[0]);
+  let mergedMs = 0;
+  let [curStart, curEnd] = intersections[0];
+  for (let i = 1; i < intersections.length; i++) {
+    const [s, e] = intersections[i];
+    if (s <= curEnd) {
+      if (e > curEnd) curEnd = e;
+    } else {
+      mergedMs += curEnd - curStart;
+      curStart = s;
+      curEnd = e;
+    }
+  }
+  mergedMs += curEnd - curStart;
+  return Math.min(Math.floor((endMs - startMs) / 1000), Math.floor(mergedMs / 1000));
 }
 
 /**
@@ -171,7 +250,7 @@ export function evaluateTimeActivityEligibility(
     };
   }
 
-  if (input.segmentIdentity && alreadyRewardedSegmentIdentities.has(input.segmentIdentity)) {
+  if (input.segmentIdentity && alreadyRewardedSegmentIdentities.has(input.segmentIdentity.trim())) {
     return {
       eligible: false,
       eligibleXp: 0,
@@ -204,6 +283,25 @@ export function evaluateTimeActivityEligibility(
       qualifiedMinutes: 0,
       intervalBoundsMs: null,
       rejectionReason: 'OVERLAPPING_INTERVAL_REJECTED',
+    };
+  }
+
+  if (
+    !Number.isFinite(input.pausedSeconds) ||
+    !Number.isFinite(input.idleSeconds) ||
+    (input.knownAdSeconds !== undefined && !Number.isFinite(input.knownAdSeconds)) ||
+    (input.verifiedContentSeconds !== undefined && !Number.isFinite(input.verifiedContentSeconds)) ||
+    input.pausedSeconds < 0 ||
+    input.idleSeconds < 0 ||
+    (input.knownAdSeconds !== undefined && input.knownAdSeconds < 0) ||
+    (input.verifiedContentSeconds !== undefined && input.verifiedContentSeconds < 0)
+  ) {
+    return {
+      eligible: false,
+      eligibleXp: 0,
+      qualifiedMinutes: 0,
+      intervalBoundsMs: null,
+      rejectionReason: 'INVALID_TIME_TELEMETRY',
     };
   }
 
@@ -260,6 +358,15 @@ export function evaluateAssessmentEligibility(
     };
   }
 
+  if (!Number.isFinite(input.scorePercent) || !Number.isFinite(input.passThresholdPercent)) {
+    return {
+      eligible: false,
+      targetTotalXp: 0,
+      eligibleDeltaXp: 0,
+      rejectionReason: 'INVALID_ASSESSMENT_SCORE',
+    };
+  }
+
   const meetsScoreThreshold = input.scorePercent >= input.passThresholdPercent;
   if (!input.passed || !meetsScoreThreshold) {
     return {
@@ -300,7 +407,8 @@ export function evaluateCourseCompletionEligibility(
   courseIdentityKey: string;
   rejectionReason?: string;
 } {
-  const courseIdentityKey = `course:${input.courseFingerprint || input.courseId}`;
+  const courseKeyRaw = (input.courseFingerprint ?? '').trim() || input.courseId.trim();
+  const courseIdentityKey = `course:${courseKeyRaw}`;
   if (alreadyRewardedCourseKeys.has(courseIdentityKey)) {
     return {
       eligible: false,
@@ -345,6 +453,13 @@ export function evaluateCustomChallengeEligibility(input: CustomChallengeRewardI
       eligible: false,
       eligibleXp: 0,
       rejectionReason: 'CHALLENGE_POLICY_DEFERRED_PHASE_02_3',
+    };
+  }
+  if (!Number.isFinite(input.proposedXp)) {
+    return {
+      eligible: false,
+      eligibleXp: 0,
+      rejectionReason: 'INVALID_CHALLENGE_XP',
     };
   }
   const clean = Math.max(0, Math.floor(input.proposedXp));

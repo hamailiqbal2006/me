@@ -12,6 +12,7 @@
     "typecheck:desktop": "npm --workspace @me/desktop run typecheck",
     "typecheck": "npm run typecheck:contracts && npm run typecheck:progression && npm run typecheck:desktop",
     "test:progression": "npm --workspace @me/progression run test",
+    "test:desktop": "npm --workspace @me/desktop run test",
     "desktop:dev": "npm --workspace @me/desktop run tauri dev",
     "desktop:build": "npm --workspace @me/desktop run build"
   }

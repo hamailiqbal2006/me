@@ -812,82 +812,99 @@ export const DesignSystemPreview: React.FC = () => {
             </ProgressiveReveal>
           )}
 
-          {/* SECTION 07: VIBRANT RANK IDENTITY PALETTE (PHASE 02.1) */}
+          {/* SECTION 07: VIBRANT RANK IDENTITY PALETTE (PHASE 02.1.1) */}
           {activeSection === 'ranks' && (
             <ProgressiveReveal reduced={reducedMotion}>
-              <section style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+              <section style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 <div
                   style={{
-                    padding: '20px 24px',
+                    padding: '18px 22px',
                     background: 'var(--surface-elevated)',
                     border: '1px solid var(--border-hairline)',
                     borderRadius: 'var(--radius-major)',
                     display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '16px',
+                    flexWrap: 'wrap',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-                    <div>
-                      <div className="type-caption" style={{ color: 'var(--ink-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                        Phase 02.1 — Dev-Only Token Reference
-                      </div>
-                      <h2 className="type-section" style={{ margin: '4px 0 0' }}>
-                        Vibrant Six-Tier Rank Identity ({theme === 'ivory' ? 'Warm Ivory' : 'Carbon'})
-                      </h2>
+                  <div>
+                    <div className="type-caption" style={{ color: 'var(--ink-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                      Phase 02.1.1 — Dev Rank Tokens ({theme === 'ivory' ? 'Warm Ivory' : 'Carbon'})
                     </div>
-                    <div
+                    <h2
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 14px',
-                        borderRadius: 'var(--radius-pill)',
-                        background: 'var(--surface-wash-complete)',
-                        border: '1px solid var(--accent-complete)',
+                        margin: '2px 0 0',
+                        fontFamily: 'var(--font-display)',
+                        fontWeight: 900,
+                        fontSize: '1.4rem',
+                        letterSpacing: '-0.03em',
+                        color: 'var(--ink-primary)',
                       }}
                     >
-                      <span
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: '9999px',
-                          background: 'var(--accent-complete)',
-                        }}
-                      />
-                      <span className="type-caption" style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>
-                        Ordinary XP Track Remains Mineral Green
-                      </span>
-                    </div>
+                      Canonical Six-Tier Rank Identity.
+                    </h2>
                   </div>
-                  <p className="type-body" style={{ margin: 0, color: 'var(--ink-secondary)' }}>
-                    Rank colours remain isolated in <code>apps/desktop/src/tokens/rankIdentity.ts</code> for
-                    rank badges, future 3D sculptural emblems (Phase 02.2), and tier-transition celebrations.
-                    Ordinary workspace containers and active green XP progress tracks remain unchanged.
-                  </p>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      padding: '8px 14px',
+                      borderRadius: 'var(--radius-pill)',
+                      background: 'var(--surface-wash-complete)',
+                      border: '1px solid var(--accent-complete)',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: '9999px',
+                        background: 'var(--accent-complete)',
+                      }}
+                    />
+                    <span className="type-caption" style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>
+                      Workspace XP Track: Mineral Green
+                    </span>
+                  </div>
                 </div>
 
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(305px, 1fr))',
                     gap: '16px',
                   }}
                 >
                   {RANK_PRESENTATION_ORDER.map((tier) => {
                     const appearance = theme === 'ivory' ? tier.ivory : tier.carbon;
+                    const c = tier.canonical;
+                    const swatches = [
+                      { label: 'Accent', color: c.primaryAccent },
+                      { label: 'Surface', color: c.darkSupportingSurface },
+                      { label: 'Highlight', color: c.highlight },
+                      ...(c.secondaryCeremonialAccent
+                        ? [{ label: 'Gold', color: c.secondaryCeremonialAccent }]
+                        : []),
+                      ...(c.additionalCeremonialAccent
+                        ? [{ label: 'Cyan', color: c.additionalCeremonialAccent }]
+                        : []),
+                    ];
+
                     return (
                       <article
                         key={tier.id}
                         style={{
-                          background: `linear-gradient(155deg, ${appearance.surfaceTint}, var(--surface-elevated))`,
+                          background: appearance.cardBackground,
                           border: `1px solid ${appearance.borderAccent}`,
                           borderRadius: 'var(--radius-major)',
                           padding: '20px',
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: '14px',
-                          boxShadow: `0 12px 28px -18px ${appearance.glow}`,
+                          gap: '16px',
+                          boxShadow: `0 14px 30px -20px ${appearance.glow}`,
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
@@ -895,29 +912,51 @@ export const DesignSystemPreview: React.FC = () => {
                             <div
                               aria-hidden="true"
                               style={{
-                                width: 42,
-                                height: 42,
+                                width: 44,
+                                height: 44,
                                 borderRadius: '13px',
-                                background: `linear-gradient(135deg, ${appearance.emblemHighlight} 0%, ${appearance.emblemRim} 48%, ${appearance.emblemCore} 100%)`,
-                                border: `1px solid ${appearance.emblemHighlight}`,
-                                boxShadow: `0 6px 16px -4px ${appearance.glow}`,
+                                background: appearance.emblemWellBackground,
+                                border: `2px solid ${appearance.emblemRim}`,
+                                boxShadow: `inset 0 1px 0 ${appearance.emblemHighlight}, 0 6px 16px -4px ${appearance.glow}`,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
                                 flexShrink: 0,
                               }}
-                            />
+                            >
+                              <span
+                                style={{
+                                  width: 14,
+                                  height: 14,
+                                  borderRadius: '4px',
+                                  transform: 'rotate(45deg)',
+                                  background: `linear-gradient(135deg, ${appearance.emblemHighlight} 0%, ${appearance.emblemRim} 100%)`,
+                                }}
+                              />
+                            </div>
                             <div>
                               <div
                                 style={{
                                   fontFamily: 'var(--font-display)',
-                                  fontWeight: 800,
-                                  fontSize: '1.125rem',
-                                  letterSpacing: '-0.02em',
+                                  fontWeight: 900,
+                                  fontSize: '1.10rem',
+                                  letterSpacing: '-0.03em',
                                   color: appearance.titleInk,
+                                  lineHeight: 1.1,
                                 }}
                               >
                                 {tier.tierIndex}. {tier.name}
                               </div>
-                              <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                                {tier.archetype}
+                              <div
+                                style={{
+                                  marginTop: 2,
+                                  fontFamily: 'var(--font-sans)',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 600,
+                                  color: appearance.mutedInk,
+                                }}
+                              >
+                                {c.identityName}
                               </div>
                             </div>
                           </div>
@@ -938,28 +977,14 @@ export const DesignSystemPreview: React.FC = () => {
                           </span>
                         </div>
 
-                        <div className="type-caption" style={{ color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-                          <div>
-                            <strong style={{ color: 'var(--ink-primary)' }}>Hue:</strong> {tier.hueFamily}
-                          </div>
-                          <div>
-                            <strong style={{ color: 'var(--ink-primary)' }}>Material:</strong> {tier.materialFinish}
-                          </div>
-                        </div>
-
                         <div
                           style={{
                             display: 'grid',
-                            gridTemplateColumns: 'repeat(4, 1fr)',
+                            gridTemplateColumns: `repeat(${swatches.length}, minmax(0, 1fr))`,
                             gap: '8px',
                           }}
                         >
-                          {[
-                            { label: 'Core', color: appearance.emblemCore },
-                            { label: 'Rim', color: appearance.emblemRim },
-                            { label: 'Spec', color: appearance.emblemHighlight },
-                            { label: 'Badge', color: appearance.badgeInk },
-                          ].map((chip) => (
+                          {swatches.map((chip) => (
                             <div
                               key={chip.label}
                               style={{
@@ -970,37 +995,65 @@ export const DesignSystemPreview: React.FC = () => {
                             >
                               <div
                                 style={{
-                                  height: 18,
-                                  borderRadius: '6px',
+                                  height: 22,
+                                  borderRadius: '7px',
                                   background: chip.color,
-                                  border: '1px solid var(--border-hairline)',
+                                  border: '1px solid var(--border-strong)',
                                 }}
                               />
                               <span
                                 style={{
-                                  fontFamily: 'var(--font-mono)',
-                                  fontSize: '0.64rem',
-                                  color: 'var(--ink-secondary)',
+                                  fontFamily: 'var(--font-sans)',
+                                  fontSize: '0.66rem',
+                                  fontWeight: 600,
+                                  color: appearance.titleInk,
+                                  lineHeight: 1.15,
                                 }}
                               >
-                                {chip.label} {chip.color}
+                                {chip.label}
+                              </span>
+                              <span
+                                style={{
+                                  fontFamily: 'var(--font-mono)',
+                                  fontSize: '0.62rem',
+                                  fontWeight: 600,
+                                  color: appearance.mutedInk,
+                                  lineHeight: 1.15,
+                                }}
+                              >
+                                {chip.color}
                               </span>
                             </div>
                           ))}
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '6px', borderTop: '1px solid var(--border-hairline)' }}>
-                          <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                            Particle Accent Set
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            paddingTop: '8px',
+                            borderTop: '1px solid var(--border-hairline)',
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontFamily: 'var(--font-sans)',
+                              fontSize: '0.74rem',
+                              fontWeight: 500,
+                              color: appearance.mutedInk,
+                            }}
+                          >
+                            {tier.materialFinish}
                           </span>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                             {tier.particlePalette.map((hex, idx) => (
                               <span
                                 key={`${tier.id}-p-${idx}`}
                                 title={hex}
                                 style={{
-                                  width: 14,
-                                  height: 14,
+                                  width: 12,
+                                  height: 12,
                                   borderRadius: '9999px',
                                   background: hex,
                                   border: '1px solid var(--border-strong)',

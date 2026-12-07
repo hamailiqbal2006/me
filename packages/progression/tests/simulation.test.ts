@@ -11,8 +11,21 @@ describe('Synthetic User Cohort Simulation (>= 10,000 profiles)', () => {
     assert.equal(report.ledgerParityMismatches, 0, 'Simulator fast-path diverged from ProgressionLedger');
     assert.ok(report.ledgerParitySampleCount >= 300);
 
-    // Sanity & anti-farming bounds across all 10,500 profiles * 1,825 days
+    // Zero invariant breaches & strict farming audit conservation across all 10,500 profiles * 1,825 days
     assert.ok(report.balancingDiagnostics.farmingBlockedFractionPercent > 35);
+    assert.equal(report.farmingAudit.acceptedExploitationXp, 0);
+    assert.equal(
+      report.farmingAudit.totalRejectedPolicyXp,
+      report.farmingAudit.preventedByCategoryCapsXp +
+        report.farmingAudit.preventedByGlobalDailyCapXp +
+        report.farmingAudit.preventedByDuplicateDetectionXp +
+        report.farmingAudit.preventedByOverlapDetectionXp +
+        report.farmingAudit.preventedByEligibilityRulesXp
+    );
+    assert.equal(
+      report.farmingAudit.totalAttemptedXp,
+      report.farmingAudit.totalRejectedPolicyXp + report.farmingAudit.totalAcceptedPolicyXp
+    );
     assert.ok(report.balancingDiagnostics.demotionRatePercent > 0);
     assert.ok(report.balancingDiagnostics.recoveryAfterDemotionRatePercent > 0);
     assert.ok(report.balancingDiagnostics.trappedLowAt1yPercent < 5);

@@ -105,13 +105,14 @@ Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `
 
 ---
 
-## 9. Vibrant Six-Tier Rank Colour Identity (`apps/desktop/src/tokens/rankIdentity.ts`)
+## 9. Canonical Six-Tier Rank Colour Identity (`apps/desktop/src/tokens/rankIdentity.ts`)
 
-- **Purpose & Strict Restraint:** While ordinary workspaces (`Today.`, navigation rail, cards, and active workspace XP tracks using Mineral Green `--accent-complete`) keep their approved neutral + Mineral Green/Cobalt/Vermilion balance, **Active Rank Identity** defines six unmistakable, high-contrast metallic/gem hues reserved exclusively for rank badges, upcoming Phase 02.2 sculptural rank emblems, and tier-transition celebrations:
-  1. `origin` (*Levels 01–09*): Graphite Slate & Amber Spark (Carbon `#FCD34D` / Ivory `#78350F` badge ink)
-  2. `motion` (*Levels 10–19*): Electric Cobalt (Carbon `#93C5FD` / Ivory `#1E3A8A`)
-  3. `discipline` (*Levels 20–34*): Viridian Emerald (Carbon `#6EE7B7` / Ivory `#064E3B`)
-  4. `ascent` (*Levels 35–49*): Signal Vermilion Flame (Carbon `#FF9E84` / Ivory `#7F1D0E`)
-  5. `mastery` (*Levels 50–74*): Royal Amethyst (Carbon `#D8B4FE` / Ivory `#4C1D95`)
-  6. `legacy` (*Levels 75–100*): Sovereign Solar Gold (Carbon `#FDE047` / Ivory `#613906`)
-- **Presentation Separation:** Rank tokens key off `RankTierId` without duplicating XP thresholds or formulas, and are previewed solely inside the developer-only Design System Preview (`06 · Rank Identity`, `?view=ds&section=ranks`).
+- **Purpose & Strict Restraint:** While ordinary workspaces (`Today.`, navigation rail, cards, and active workspace XP tracks using Mineral Green `--accent-complete`) keep their approved neutral + Mineral Green/Cobalt/Vermilion balance, **Active Rank Identity** defines the six explicitly approved canonical rank identities reserved exclusively for rank badges, upcoming Phase 02.2 sculptural rank emblems, and tier-transition celebrations:
+  1. `origin` (*Levels 01–09*, **Ion Cyan**): Primary `#40C9FF` · Dark Surface `#142D38` · Highlight `#B5EEFF`
+  2. `motion` (*Levels 10–19*, **Solar Orange**): Primary `#FF783E` · Dark Surface `#37251C` · Highlight `#FFBA91`
+  3. `discipline` (*Levels 20–34*, **Emerald**): Primary `#46E89A` · Dark Surface `#173429` · Highlight `#B2FFD5`
+  4. `ascent` (*Levels 35–49*, **Radiant Gold**): Primary `#FFD15C` · Dark Surface `#382F19` · Highlight `#FFF0B0`
+  5. `mastery` (*Levels 50–74*, **Electric Amethyst**): Primary `#9C8CFF` · Dark Surface `#28243D` · Highlight `#D9D0FF`
+  6. `legacy` (*Levels 75–100*, **Luminous Platinum**): Primary `#FFF2CE` · Dark Surface `#353128` · Highlight `#FFFFFF` · Secondary `#FFD15C` · Additional `#40C9FF`
+- **Carbon & Warm Ivory Treatment:** Carbon cards ground directly on each tier's canonical dark supporting surface with accessible highlights; Warm Ivory cards pair soft accessible washes & high-contrast ink badges with dark emblem pedestals so canonical primary accents and `#FFF2CE` platinum remain vivid without washing out against `#F2EFE6`/`#FAF7F0`.
+- **Presentation Separation:** Rank tokens key off `RankTierId` without duplicating XP thresholds or formulas, are regression-tested in `apps/desktop/tests/rankIdentity.test.ts`, and are previewed solely inside the developer-only Design System Preview (`06 · Rank Identity`, `?view=ds&section=ranks`).

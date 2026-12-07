@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-07  
 **Canonical Project Root:** `d:\ME`  
-**Current Phase:** `Phase 02.1 — Progression Mathematics, Domain Engine & Vibrant Rank Identity (Completed — Pending Approval)`  
+**Current Phase:** `Phase 02.1.1 — Progression Validation & Rank Colour Correction (Completed — Pending Approval)`  
 **Next Permitted Phase:** `Phase 02.2 — Sculptural Rank Artwork & Badge Identity` *(do not start until explicit approval)*  
 
 ---
@@ -88,3 +88,12 @@
 - **Exhaustive Math & 10,500-Profile Synthetic Simulation:** Verified all `205,921` active XP states (`0` discrepancies) and simulated `10,500` synthetic user histories across `1,825` days (`12` archetypes, `500` full ledger parity audits with `0` mismatches).
 - **Vibrant Rank Presentation Tokens & Dev Preview:** Created isolated `apps/desktop/src/tokens/rankIdentity.ts` and added developer-only `06 · Rank Identity` preview tab in `DesignSystemPreview.tsx` (`?view=ds&section=ranks`), visually verified in Carbon & Warm Ivory (`docs/qa/phase-02.1/`) while leaving `TodayWorkspace.tsx` and Mineral Green workspace XP tracks untouched.
 - **Documentation:** Authored [`docs/PROGRESSION_SPEC.md`](./PROGRESSION_SPEC.md) and updated `DESIGN_GUIDELINES.md`, `DATA_CONTRACTS.md`, `ARCHITECTURE.md`, `DECISION_LOG.md`, `DEVELOPMENT_ROADMAP.md`, and `README.md`.
+
+---
+
+### Phase 02.1.1 — Progression Validation & Rank Colour Correction (Completed — Pending Approval)
+
+- **Canonical Rank Colour Identity Restored (`apps/desktop/src/tokens/rankIdentity.ts`):** Corrected all six tier colour identities to the explicitly approved palette (**Origin** Ion Cyan `#40C9FF` / `#142D38` / `#B5EEFF`; **Motion** Solar Orange `#FF783E` / `#37251C` / `#FFBA91`; **Discipline** Emerald `#46E89A` / `#173429` / `#B2FFD5`; **Ascent** Radiant Gold `#FFD15C` / `#382F19` / `#FFF0B0`; **Mastery** Electric Amethyst `#9C8CFF` / `#28243D` / `#D9D0FF`; **Legacy** Luminous Platinum `#FFF2CE` / `#353128` / `#FFFFFF` + `#FFD15C` secondary + `#40C9FF` crest) with Warm Ivory accessible contrast badges paired against canonical dark emblem wells. Added automated regression coverage (`apps/desktop/tests/rankIdentity.test.ts`) and updated the dev-only `06 · Rank Identity` preview tab in `DesignSystemPreview.tsx`.
+- **Six Genuine Exploit Vulnerabilities Resolved (`packages/progression/src/policy.ts`, `ledger.ts`):** Added custom `challengeId` deduplication; added domain-level duplicate penalty blocking for missed commitments & abandonment events; bounded `reverseTaskCompletion` restoration across both original and restoration day buckets (`250 XP/day` invariant); prevented assessment overflow leakage across days and cross-day upgrade slot bypassing; added strict IANA timezone + UTC civil `localDate` anti-spoofing (supporting legitimate midnight-spanning intervals); hardened merged overlap unions, finite numeric telemetry checks, trimmed fingerprints, and out-of-order delayed rolling 7-day `250 XP` penalty window enforcement.
+- **Anti-Farming Simulation Audit (`packages/progression/src/simulator.ts`):** Quantified the exact `69.56%` (`275,927,400 / 396,663,750` XP) policy block breakdown and proved `0` exploitation XP accepted (`120,736,350` XP policy-accepted came strictly from legitimate completed tasks/minutes/assessments within daily limits, and `64,864,800` XP actually credited after `205,920` max cap clamping).
+- **21-Scenario Adversarial Suite & Native Tauri Verification:** Added `packages/progression/tests/adversarial.test.ts` (`5/5` groups covering all 21 adversarial scenarios; `22/22` progression tests + `1/1` rank token test passing) and captured live `me-desktop.exe` native Tauri screenshots (`docs/qa/phase-02.1.1/`) confirming untouched `Today.` workspace and crisp Carbon / Warm Ivory rank cards.

@@ -2,263 +2,321 @@ import type { RankTierId } from '@me/contracts';
 
 export type AppearanceTheme = 'carbon' | 'ivory';
 
+export interface CanonicalRankColours {
+  readonly identityName: string;
+  readonly primaryAccent: string;
+  readonly darkSupportingSurface: string;
+  readonly highlight: string;
+  readonly secondaryCeremonialAccent?: string;
+  readonly additionalCeremonialAccent?: string;
+}
+
 export interface RankThemeAppearanceTokens {
-  surfaceTint: string;
-  borderAccent: string;
-  badgeBg: string;
-  badgeInk: string;
-  titleInk: string;
-  emblemCore: string;
-  emblemRim: string;
-  emblemHighlight: string;
-  glow: string;
+  readonly cardBackground: string;
+  readonly borderAccent: string;
+  readonly emblemWellBackground: string;
+  readonly emblemRim: string;
+  readonly emblemHighlight: string;
+  readonly badgeBg: string;
+  readonly badgeInk: string;
+  readonly titleInk: string;
+  readonly mutedInk: string;
+  readonly glow: string;
 }
 
 export interface RankPresentationToken {
-  id: RankTierId;
-  tierIndex: 1 | 2 | 3 | 4 | 5 | 6;
-  name: string;
-  archetype: string;
-  levelRangeLabel: string;
-  materialFinish: string;
-  hueFamily: string;
-  carbon: RankThemeAppearanceTokens;
-  ivory: RankThemeAppearanceTokens;
-  particlePalette: readonly [string, string, string, string];
-  ceremonialLighting: {
-    auraGradientCarbon: string;
-    auraGradientIvory: string;
-    rimSpecular: string;
+  readonly id: RankTierId;
+  readonly tierIndex: 1 | 2 | 3 | 4 | 5 | 6;
+  readonly name: string;
+  readonly levelRangeLabel: string;
+  readonly materialFinish: string;
+  readonly canonical: CanonicalRankColours;
+  readonly carbon: RankThemeAppearanceTokens;
+  readonly ivory: RankThemeAppearanceTokens;
+  readonly particlePalette: readonly string[];
+  readonly ceremonialLighting: {
+    readonly auraGradientCarbon: string;
+    readonly auraGradientIvory: string;
+    readonly rimSpecular: string;
   };
 }
 
 /**
- * Authoritative Vibrant Rank Identity presentation tokens for Phase 02.1.
+ * Authoritative Vibrant Rank Identity presentation tokens for Phase 02.1.1.
  * Strictly separated from `@me/progression` rules/math and strictly isolated from
- * ordinary workspace XP tracks (which intentionally remain Mineral Green).
- * Future Phase 02.2 / 02.3 emblems, celebrations, and Hall of Fame monuments bind here.
+ * ordinary workspace UI and Mineral Green XP progress tracks.
  */
 export const RANK_PRESENTATION_TOKENS: Record<RankTierId, RankPresentationToken> = {
   origin: {
     id: 'origin',
     tierIndex: 1,
     name: 'Origin',
-    archetype: 'First Light Forge',
     levelRangeLabel: 'Levels 01–09',
-    materialFinish: 'Matte Obsidian Steel & Burnished Amber Edge',
-    hueFamily: 'Graphite Slate / Amber Spark',
+    materialFinish: 'Cryo-Cut Ion Steel',
+    canonical: {
+      identityName: 'Ion Cyan',
+      primaryAccent: '#40C9FF',
+      darkSupportingSurface: '#142D38',
+      highlight: '#B5EEFF',
+    },
     carbon: {
-      surfaceTint: 'rgba(245, 158, 11, 0.10)',
-      borderAccent: 'rgba(245, 158, 11, 0.36)',
-      badgeBg: 'rgba(245, 158, 11, 0.18)',
-      badgeInk: '#FCD34D',
-      titleInk: '#F3EFE6',
-      emblemCore: '#3F424A',
-      emblemRim: '#F59E0B',
-      emblemHighlight: '#FDE68A',
-      glow: 'rgba(245, 158, 11, 0.24)',
+      cardBackground: 'linear-gradient(155deg, #142D38 0%, #161C20 100%)',
+      borderAccent: 'rgba(64, 201, 255, 0.42)',
+      emblemWellBackground: '#142D38',
+      emblemRim: '#40C9FF',
+      emblemHighlight: '#B5EEFF',
+      badgeBg: 'rgba(64, 201, 255, 0.18)',
+      badgeInk: '#B5EEFF',
+      titleInk: '#F2EFE6',
+      mutedInk: '#A3CBD9',
+      glow: 'rgba(64, 201, 255, 0.28)',
     },
     ivory: {
-      surfaceTint: 'rgba(180, 83, 9, 0.08)',
-      borderAccent: 'rgba(146, 64, 14, 0.34)',
-      badgeBg: '#F6E7CC',
-      badgeInk: '#78350F',
+      cardBackground: 'linear-gradient(155deg, #E8F6FC 0%, #FAF7F0 100%)',
+      borderAccent: 'rgba(13, 110, 148, 0.34)',
+      emblemWellBackground: '#142D38',
+      emblemRim: '#40C9FF',
+      emblemHighlight: '#B5EEFF',
+      badgeBg: '#D4EFFA',
+      badgeInk: '#0A4B66',
       titleInk: '#151515',
-      emblemCore: '#4B5563',
-      emblemRim: '#B45309',
-      emblemHighlight: '#F59E0B',
-      glow: 'rgba(180, 83, 9, 0.18)',
+      mutedInk: '#2F5666',
+      glow: 'rgba(64, 201, 255, 0.22)',
     },
-    particlePalette: ['#F59E0B', '#FDE68A', '#9CA3AF', '#F2EFE6'],
+    particlePalette: ['#40C9FF', '#B5EEFF', '#142D38', '#FFFFFF'],
     ceremonialLighting: {
-      auraGradientCarbon: 'radial-gradient(circle at 50% 35%, rgba(245, 158, 11, 0.26), rgba(63, 66, 74, 0.10) 65%, transparent 100%)',
-      auraGradientIvory: 'radial-gradient(circle at 50% 35%, rgba(180, 83, 9, 0.18), rgba(75, 85, 99, 0.06) 65%, transparent 100%)',
-      rimSpecular: '#FCD34D',
+      auraGradientCarbon:
+        'radial-gradient(circle at 50% 35%, rgba(64, 201, 255, 0.32), rgba(20, 45, 56, 0.20) 65%, transparent 100%)',
+      auraGradientIvory:
+        'radial-gradient(circle at 50% 35%, rgba(64, 201, 255, 0.22), rgba(20, 45, 56, 0.08) 65%, transparent 100%)',
+      rimSpecular: '#B5EEFF',
     },
   },
   motion: {
     id: 'motion',
     tierIndex: 2,
     name: 'Motion',
-    archetype: 'Kinetic Vector',
     levelRangeLabel: 'Levels 10–19',
-    materialFinish: 'Anodized Cobalt Alloy & Crisp Ice Bevel',
-    hueFamily: 'Electric Cobalt',
+    materialFinish: 'Forged Solar Alloy',
+    canonical: {
+      identityName: 'Solar Orange',
+      primaryAccent: '#FF783E',
+      darkSupportingSurface: '#37251C',
+      highlight: '#FFBA91',
+    },
     carbon: {
-      surfaceTint: 'rgba(66, 99, 235, 0.16)',
-      borderAccent: 'rgba(96, 165, 250, 0.44)',
-      badgeBg: 'rgba(66, 99, 235, 0.24)',
-      badgeInk: '#93C5FD',
-      titleInk: '#EBF2FF',
-      emblemCore: '#2563EB',
-      emblemRim: '#60A5FA',
-      emblemHighlight: '#DBEAFE',
-      glow: 'rgba(59, 130, 246, 0.30)',
+      cardBackground: 'linear-gradient(155deg, #37251C 0%, #1C1917 100%)',
+      borderAccent: 'rgba(255, 120, 62, 0.45)',
+      emblemWellBackground: '#37251C',
+      emblemRim: '#FF783E',
+      emblemHighlight: '#FFBA91',
+      badgeBg: 'rgba(255, 120, 62, 0.20)',
+      badgeInk: '#FFBA91',
+      titleInk: '#F2EFE6',
+      mutedInk: '#DDB6A0',
+      glow: 'rgba(255, 120, 62, 0.30)',
     },
     ivory: {
-      surfaceTint: 'rgba(37, 99, 235, 0.08)',
-      borderAccent: 'rgba(29, 78, 216, 0.34)',
-      badgeBg: '#DCE7FE',
-      badgeInk: '#1E3A8A',
+      cardBackground: 'linear-gradient(155deg, #FCECE3 0%, #FAF7F0 100%)',
+      borderAccent: 'rgba(181, 67, 20, 0.34)',
+      emblemWellBackground: '#37251C',
+      emblemRim: '#FF783E',
+      emblemHighlight: '#FFBA91',
+      badgeBg: '#FAD9C9',
+      badgeInk: '#7A2A0A',
       titleInk: '#151515',
-      emblemCore: '#1D4ED8',
-      emblemRim: '#3B82F6',
-      emblemHighlight: '#93C5FD',
-      glow: 'rgba(37, 99, 235, 0.20)',
+      mutedInk: '#693B28',
+      glow: 'rgba(255, 120, 62, 0.22)',
     },
-    particlePalette: ['#3B82F6', '#60A5FA', '#93C5FD', '#FFFFFF'],
+    particlePalette: ['#FF783E', '#FFBA91', '#37251C', '#FFFFFF'],
     ceremonialLighting: {
-      auraGradientCarbon: 'radial-gradient(circle at 50% 35%, rgba(59, 130, 246, 0.32), rgba(37, 99, 235, 0.08) 68%, transparent 100%)',
-      auraGradientIvory: 'radial-gradient(circle at 50% 35%, rgba(29, 78, 216, 0.18), rgba(59, 130, 246, 0.06) 68%, transparent 100%)',
-      rimSpecular: '#93C5FD',
+      auraGradientCarbon:
+        'radial-gradient(circle at 50% 35%, rgba(255, 120, 62, 0.34), rgba(55, 37, 28, 0.22) 65%, transparent 100%)',
+      auraGradientIvory:
+        'radial-gradient(circle at 50% 35%, rgba(255, 120, 62, 0.22), rgba(55, 37, 28, 0.08) 65%, transparent 100%)',
+      rimSpecular: '#FFBA91',
     },
   },
   discipline: {
     id: 'discipline',
     tierIndex: 3,
     name: 'Discipline',
-    archetype: 'Tempered Lattice',
     levelRangeLabel: 'Levels 20–34',
-    materialFinish: 'Cut Viridian Emerald & Mint Crystalline Facet',
-    hueFamily: 'Viridian Emerald',
+    materialFinish: 'Tempered Emerald Glass',
+    canonical: {
+      identityName: 'Emerald',
+      primaryAccent: '#46E89A',
+      darkSupportingSurface: '#173429',
+      highlight: '#B2FFD5',
+    },
     carbon: {
-      surfaceTint: 'rgba(16, 185, 129, 0.14)',
-      borderAccent: 'rgba(52, 211, 153, 0.44)',
-      badgeBg: 'rgba(16, 185, 129, 0.22)',
-      badgeInk: '#6EE7B7',
-      titleInk: '#ECFDF5',
-      emblemCore: '#059669',
-      emblemRim: '#34D399',
-      emblemHighlight: '#A7F3D0',
-      glow: 'rgba(16, 185, 129, 0.28)',
+      cardBackground: 'linear-gradient(155deg, #173429 0%, #151D19 100%)',
+      borderAccent: 'rgba(70, 232, 154, 0.44)',
+      emblemWellBackground: '#173429',
+      emblemRim: '#46E89A',
+      emblemHighlight: '#B2FFD5',
+      badgeBg: 'rgba(70, 232, 154, 0.18)',
+      badgeInk: '#B2FFD5',
+      titleInk: '#F2EFE6',
+      mutedInk: '#A3D6BE',
+      glow: 'rgba(70, 232, 154, 0.28)',
     },
     ivory: {
-      surfaceTint: 'rgba(4, 120, 87, 0.08)',
-      borderAccent: 'rgba(4, 120, 87, 0.34)',
-      badgeBg: '#D3F1E5',
-      badgeInk: '#064E3B',
+      cardBackground: 'linear-gradient(155deg, #E5F8EE 0%, #FAF7F0 100%)',
+      borderAccent: 'rgba(13, 122, 74, 0.34)',
+      emblemWellBackground: '#173429',
+      emblemRim: '#46E89A',
+      emblemHighlight: '#B2FFD5',
+      badgeBg: '#CEF2DF',
+      badgeInk: '#064E30',
       titleInk: '#151515',
-      emblemCore: '#047857',
-      emblemRim: '#10B981',
-      emblemHighlight: '#6EE7B7',
-      glow: 'rgba(4, 120, 87, 0.20)',
+      mutedInk: '#255B43',
+      glow: 'rgba(70, 232, 154, 0.22)',
     },
-    particlePalette: ['#10B981', '#34D399', '#6EE7B7', '#D1FAE5'],
+    particlePalette: ['#46E89A', '#B2FFD5', '#173429', '#FFFFFF'],
     ceremonialLighting: {
-      auraGradientCarbon: 'radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.30), rgba(5, 150, 105, 0.08) 68%, transparent 100%)',
-      auraGradientIvory: 'radial-gradient(circle at 50% 35%, rgba(4, 120, 87, 0.18), rgba(16, 185, 129, 0.06) 68%, transparent 100%)',
-      rimSpecular: '#6EE7B7',
+      auraGradientCarbon:
+        'radial-gradient(circle at 50% 35%, rgba(70, 232, 154, 0.32), rgba(23, 52, 41, 0.22) 65%, transparent 100%)',
+      auraGradientIvory:
+        'radial-gradient(circle at 50% 35%, rgba(70, 232, 154, 0.22), rgba(23, 52, 41, 0.08) 65%, transparent 100%)',
+      rimSpecular: '#B2FFD5',
     },
   },
   ascent: {
     id: 'ascent',
     tierIndex: 4,
     name: 'Ascent',
-    archetype: 'Apex Flame',
     levelRangeLabel: 'Levels 35–49',
-    materialFinish: 'Molten Vermilion Ceramic & Ember Edge',
-    hueFamily: 'Signal Vermilion',
+    materialFinish: 'Sovereign Cast Gold',
+    canonical: {
+      identityName: 'Radiant Gold',
+      primaryAccent: '#FFD15C',
+      darkSupportingSurface: '#382F19',
+      highlight: '#FFF0B0',
+    },
     carbon: {
-      surfaceTint: 'rgba(255, 89, 52, 0.16)',
-      borderAccent: 'rgba(255, 122, 89, 0.46)',
-      badgeBg: 'rgba(255, 89, 52, 0.24)',
-      badgeInk: '#FF9E84',
-      titleInk: '#FFF1EC',
-      emblemCore: '#EA431F',
-      emblemRim: '#FF5934',
-      emblemHighlight: '#FFB49E',
-      glow: 'rgba(255, 89, 52, 0.32)',
+      cardBackground: 'linear-gradient(155deg, #382F19 0%, #1D1A15 100%)',
+      borderAccent: 'rgba(255, 209, 92, 0.48)',
+      emblemWellBackground: '#382F19',
+      emblemRim: '#FFD15C',
+      emblemHighlight: '#FFF0B0',
+      badgeBg: 'rgba(255, 209, 92, 0.20)',
+      badgeInk: '#FFF0B0',
+      titleInk: '#F2EFE6',
+      mutedInk: '#DED0A4',
+      glow: 'rgba(255, 209, 92, 0.30)',
     },
     ivory: {
-      surfaceTint: 'rgba(201, 54, 22, 0.08)',
-      borderAccent: 'rgba(180, 46, 16, 0.36)',
-      badgeBg: '#FADCD4',
-      badgeInk: '#7F1D0E',
+      cardBackground: 'linear-gradient(155deg, #FAF1D8 0%, #FAF7F0 100%)',
+      borderAccent: 'rgba(138, 96, 12, 0.36)',
+      emblemWellBackground: '#382F19',
+      emblemRim: '#FFD15C',
+      emblemHighlight: '#FFF0B0',
+      badgeBg: '#F4E3B2',
+      badgeInk: '#5E4104',
       titleInk: '#151515',
-      emblemCore: '#C93616',
-      emblemRim: '#FF5934',
-      emblemHighlight: '#FF9E84',
-      glow: 'rgba(201, 54, 22, 0.22)',
+      mutedInk: '#614F26',
+      glow: 'rgba(255, 209, 92, 0.24)',
     },
-    particlePalette: ['#FF5934', '#FF8A65', '#FBBF24', '#FFE4DC'],
+    particlePalette: ['#FFD15C', '#FFF0B0', '#382F19', '#FFFFFF'],
     ceremonialLighting: {
-      auraGradientCarbon: 'radial-gradient(circle at 50% 35%, rgba(255, 89, 52, 0.34), rgba(234, 67, 31, 0.08) 68%, transparent 100%)',
-      auraGradientIvory: 'radial-gradient(circle at 50% 35%, rgba(201, 54, 22, 0.19), rgba(255, 89, 52, 0.06) 68%, transparent 100%)',
-      rimSpecular: '#FF9E84',
+      auraGradientCarbon:
+        'radial-gradient(circle at 50% 35%, rgba(255, 209, 92, 0.34), rgba(56, 47, 25, 0.22) 65%, transparent 100%)',
+      auraGradientIvory:
+        'radial-gradient(circle at 50% 35%, rgba(255, 209, 92, 0.24), rgba(56, 47, 25, 0.08) 65%, transparent 100%)',
+      rimSpecular: '#FFF0B0',
     },
   },
   mastery: {
     id: 'mastery',
     tierIndex: 5,
     name: 'Mastery',
-    archetype: 'Sovereign Prism',
     levelRangeLabel: 'Levels 50–74',
-    materialFinish: 'Deep Royal Amethyst & Orchid Specular',
-    hueFamily: 'Royal Amethyst',
+    materialFinish: 'Amethyst Prism Core',
+    canonical: {
+      identityName: 'Electric Amethyst',
+      primaryAccent: '#9C8CFF',
+      darkSupportingSurface: '#28243D',
+      highlight: '#D9D0FF',
+    },
     carbon: {
-      surfaceTint: 'rgba(168, 85, 247, 0.16)',
-      borderAccent: 'rgba(192, 132, 252, 0.46)',
-      badgeBg: 'rgba(168, 85, 247, 0.24)',
-      badgeInk: '#D8B4FE',
-      titleInk: '#F7EEFF',
-      emblemCore: '#7E22CE',
-      emblemRim: '#A855F7',
-      emblemHighlight: '#E9D5FF',
-      glow: 'rgba(168, 85, 247, 0.32)',
+      cardBackground: 'linear-gradient(155deg, #28243D 0%, #191821 100%)',
+      borderAccent: 'rgba(156, 140, 255, 0.46)',
+      emblemWellBackground: '#28243D',
+      emblemRim: '#9C8CFF',
+      emblemHighlight: '#D9D0FF',
+      badgeBg: 'rgba(156, 140, 255, 0.22)',
+      badgeInk: '#D9D0FF',
+      titleInk: '#F2EFE6',
+      mutedInk: '#C2BBE8',
+      glow: 'rgba(156, 140, 255, 0.32)',
     },
     ivory: {
-      surfaceTint: 'rgba(109, 40, 217, 0.08)',
-      borderAccent: 'rgba(91, 33, 182, 0.36)',
-      badgeBg: '#EAE0FD',
-      badgeInk: '#4C1D95',
+      cardBackground: 'linear-gradient(155deg, #EFEBFD 0%, #FAF7F0 100%)',
+      borderAccent: 'rgba(78, 57, 178, 0.34)',
+      emblemWellBackground: '#28243D',
+      emblemRim: '#9C8CFF',
+      emblemHighlight: '#D9D0FF',
+      badgeBg: '#E1DAFC',
+      badgeInk: '#36238A',
       titleInk: '#151515',
-      emblemCore: '#6D28D9',
-      emblemRim: '#9333EA',
-      emblemHighlight: '#C084FC',
-      glow: 'rgba(109, 40, 217, 0.21)',
+      mutedInk: '#4A4175',
+      glow: 'rgba(156, 140, 255, 0.22)',
     },
-    particlePalette: ['#A855F7', '#C084FC', '#E879F9', '#F3E8FF'],
+    particlePalette: ['#9C8CFF', '#D9D0FF', '#28243D', '#FFFFFF'],
     ceremonialLighting: {
-      auraGradientCarbon: 'radial-gradient(circle at 50% 35%, rgba(168, 85, 247, 0.34), rgba(126, 34, 206, 0.08) 68%, transparent 100%)',
-      auraGradientIvory: 'radial-gradient(circle at 50% 35%, rgba(109, 40, 217, 0.19), rgba(168, 85, 247, 0.06) 68%, transparent 100%)',
-      rimSpecular: '#D8B4FE',
+      auraGradientCarbon:
+        'radial-gradient(circle at 50% 35%, rgba(156, 140, 255, 0.34), rgba(40, 36, 61, 0.24) 65%, transparent 100%)',
+      auraGradientIvory:
+        'radial-gradient(circle at 50% 35%, rgba(156, 140, 255, 0.22), rgba(40, 36, 61, 0.08) 65%, transparent 100%)',
+      rimSpecular: '#D9D0FF',
     },
   },
   legacy: {
     id: 'legacy',
     tierIndex: 6,
     name: 'Legacy',
-    archetype: 'Sovereign Aurelia',
     levelRangeLabel: 'Levels 75–100',
-    materialFinish: 'Architectural Sovereign Gold & Warm Ivory Rim',
-    hueFamily: 'Sovereign Solar Gold',
+    materialFinish: 'Luminous Platinum Crown',
+    canonical: {
+      identityName: 'Luminous Platinum',
+      primaryAccent: '#FFF2CE',
+      darkSupportingSurface: '#353128',
+      highlight: '#FFFFFF',
+      secondaryCeremonialAccent: '#FFD15C',
+      additionalCeremonialAccent: '#40C9FF',
+    },
     carbon: {
-      surfaceTint: 'rgba(234, 179, 8, 0.16)',
-      borderAccent: 'rgba(250, 204, 21, 0.50)',
-      badgeBg: 'rgba(234, 179, 8, 0.24)',
-      badgeInk: '#FDE047',
-      titleInk: '#FEFCE8',
-      emblemCore: '#CA8A04',
-      emblemRim: '#FACC15',
-      emblemHighlight: '#FEF08A',
-      glow: 'rgba(250, 204, 21, 0.34)',
+      cardBackground: 'linear-gradient(155deg, #353128 0%, #1C1B18 100%)',
+      borderAccent: 'rgba(255, 242, 206, 0.52)',
+      emblemWellBackground: '#353128',
+      emblemRim: '#FFF2CE',
+      emblemHighlight: '#FFFFFF',
+      badgeBg: 'rgba(255, 242, 206, 0.20)',
+      badgeInk: '#FFF2CE',
+      titleInk: '#FFFFFF',
+      mutedInk: '#D9D2C0',
+      glow: 'rgba(255, 242, 206, 0.34)',
     },
     ivory: {
-      surfaceTint: 'rgba(133, 77, 14, 0.09)',
-      borderAccent: 'rgba(133, 77, 14, 0.40)',
-      badgeBg: '#F4E5B8',
-      badgeInk: '#613906',
+      cardBackground: 'linear-gradient(155deg, #F3EEE1 0%, #FAF7F0 100%)',
+      borderAccent: 'rgba(53, 49, 40, 0.42)',
+      emblemWellBackground: '#353128',
+      emblemRim: '#FFF2CE',
+      emblemHighlight: '#FFFFFF',
+      badgeBg: '#353128',
+      badgeInk: '#FFF2CE',
       titleInk: '#151515',
-      emblemCore: '#854D0E',
-      emblemRim: '#CA8A04',
-      emblemHighlight: '#FACC15',
-      glow: 'rgba(133, 77, 14, 0.22)',
+      mutedInk: '#4A453B',
+      glow: 'rgba(255, 209, 92, 0.26)',
     },
-    particlePalette: ['#FACC15', '#FDE047', '#D9BD86', '#FFFFFF'],
+    particlePalette: ['#FFF2CE', '#FFFFFF', '#FFD15C', '#40C9FF'],
     ceremonialLighting: {
-      auraGradientCarbon: 'radial-gradient(circle at 50% 35%, rgba(250, 204, 21, 0.36), rgba(202, 138, 4, 0.10) 68%, transparent 100%)',
-      auraGradientIvory: 'radial-gradient(circle at 50% 35%, rgba(133, 77, 14, 0.20), rgba(202, 138, 4, 0.07) 68%, transparent 100%)',
-      rimSpecular: '#FEF08A',
+      auraGradientCarbon:
+        'radial-gradient(circle at 50% 35%, rgba(255, 242, 206, 0.36), rgba(255, 209, 92, 0.16) 45%, rgba(64, 201, 255, 0.10) 72%, transparent 100%)',
+      auraGradientIvory:
+        'radial-gradient(circle at 50% 35%, rgba(255, 209, 92, 0.24), rgba(64, 201, 255, 0.10) 65%, transparent 100%)',
+      rimSpecular: '#FFFFFF',
     },
   },
 };

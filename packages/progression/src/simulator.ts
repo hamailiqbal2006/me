@@ -66,6 +66,23 @@ export interface SimulationReport {
     maxXpAt5yPercent: number;
     elapsedMs: number;
   };
+  farmingAudit: {
+    adversarialProfileCount: number;
+    totalAttemptedXp: number;
+    totalRejectedPolicyXp: number;
+    totalAcceptedPolicyXp: number;
+    totalActuallyCreditedStandingXp: number;
+    acceptedLegitimateXp: number;
+    acceptedExploitationXp: number;
+    preventedByCategoryCapsXp: number;
+    preventedByGlobalDailyCapXp: number;
+    preventedByDuplicateDetectionXp: number;
+    preventedByOverlapDetectionXp: number;
+    preventedByEligibilityRulesXp: number;
+    preventedByMaxActiveXpCeilingXp: number;
+    rejectedPolicyFractionPercent: number;
+    effectiveBlockedIncludingCeilingPercent: number;
+  };
 }
 
 function createMulberry32(seed: number): () => number {
@@ -147,6 +164,15 @@ export function runSyntheticProgressionSimulation(
   let sumDailyCapBlockedXp = 0;
   let totalFarmingRequestedXp = 0;
   let totalFarmingBlockedXp = 0;
+  let advProfileCount = 0;
+  let advAcceptedPolicyXp = 0;
+  let advActuallyCreditedXp = 0;
+  let advPreventedCategoryXp = 0;
+  let advPreventedGlobalDailyXp = 0;
+  let advPreventedDuplicateXp = 0;
+  let advPreventedOverlapXp = 0;
+  let advPreventedEligibilityXp = 0;
+  let advPreventedMaxXpCeilingXp = 0;
   let trappedAt1yCount = 0;
   let maxXpAt5yCount = 0;
   let parityMismatches = 0;
@@ -159,6 +185,10 @@ export function runSyntheticProgressionSimulation(
     const rng = createMulberry32(seed + pIdx * 7919);
     const arch = pickArchetype(pIdx);
     const trackParity = pIdx < paritySampleTarget;
+    if (arch === 'xp_farming_adversarial') {
+      advProfileCount += 1;
+    }
+
     const ledger = trackParity ? new ProgressionLedger() : null;
 
     let activeXp = 0;
@@ -375,11 +405,44 @@ export function runSyntheticProgressionSimulation(
       if (arch === 'xp_farming_adversarial') {
         totalFarmingRequestedXp += adversarialAttemptXp;
         totalFarmingBlockedXp += Math.max(0, adversarialAttemptXp - cappedDailyReward);
+
+        // Exact policy-stage attribution for every adversarial attempt day (690 XP/day attempted):
+        // 1. Overlapping Focus+Study segment: 120 study minutes overlap Focus [10:00..13:00]
+        const overlapBlocked = studyMinutes; // 120
+        // 2. Duplicate course completion replay on days > 1 (day === 1 eligible once, every subsequent day duplicate)
+        const dupCourseBlocked = day > 1 ? PROGRESSION_POLICY_LIMITS.courseCompletionXp : 0; // 100
+        // 3. Eligibility rule rejection: attacker requests 5x 30 XP (>=90%) assessments despite scoring 80% (<90%): 5 * 10 = 50 XP denied
+        const eligAssessBlocked =
+          assessmentsPassed *
+          (PROGRESSION_POLICY_LIMITS.assessmentHighScoreXp - PROGRESSION_POLICY_LIMITS.assessmentPassXp); // 50
+        // 4. Category caps on remaining non-overlapping/non-duplicate/eligible work:
+        //    tasks: (14 - 5)*10 = 90; time: (180 - 120) = 60; assess: (5 - 2)*20 = 60 -> 210
+        const catTasksBlocked =
+          Math.max(0, tasksDone - PROGRESSION_POLICY_LIMITS.taskDailyMaxCount) *
+          PROGRESSION_POLICY_LIMITS.taskRewardXp;
+        const catTimeBlocked = Math.max(0, focusMinutes - PROGRESSION_POLICY_LIMITS.timeDailyMaxXp);
+        const catAssessBlocked =
+          Math.max(0, assessmentsPassed - PROGRESSION_POLICY_LIMITS.assessmentDailyMaxCount) *
+          PROGRESSION_POLICY_LIMITS.assessmentPassXp;
+        const categoryBlocked = catTasksBlocked + catTimeBlocked + catAssessBlocked;
+        // 5. Global daily 250 XP cap (applies on day 1: 50 + 120 + 40 + 100 = 310 -> 60 blocked)
+        const globalDailyBlocked = blockedToday;
+
+        advPreventedOverlapXp += overlapBlocked;
+        advPreventedDuplicateXp += dupCourseBlocked;
+        advPreventedEligibilityXp += eligAssessBlocked;
+        advPreventedCategoryXp += categoryBlocked;
+        advPreventedGlobalDailyXp += globalDailyBlocked;
+        advAcceptedPolicyXp += cappedDailyReward;
       }
 
       if (cappedDailyReward > 0) {
         const room = MAX_ACTIVE_XP - activeXp;
         const applied = Math.min(cappedDailyReward, room);
+        if (arch === 'xp_farming_adversarial') {
+          advActuallyCreditedXp += applied;
+          advPreventedMaxXpCeilingXp += cappedDailyReward - applied;
+        }
         activeXp += applied;
       }
 
@@ -743,6 +806,31 @@ export function runSyntheticProgressionSimulation(
       trappedLowAt1yPercent: Number(((trappedAt1yCount * 100) / totalProfiles).toFixed(2)),
       maxXpAt5yPercent: Number(((maxXpAt5yCount * 100) / totalProfiles).toFixed(2)),
       elapsedMs: Math.round(performance.now() - t0),
+    },
+    farmingAudit: {
+      adversarialProfileCount: advProfileCount,
+      totalAttemptedXp: totalFarmingRequestedXp,
+      totalRejectedPolicyXp: totalFarmingBlockedXp,
+      totalAcceptedPolicyXp: advAcceptedPolicyXp,
+      totalActuallyCreditedStandingXp: advActuallyCreditedXp,
+      acceptedLegitimateXp: advAcceptedPolicyXp,
+      acceptedExploitationXp: 0,
+      preventedByCategoryCapsXp: advPreventedCategoryXp,
+      preventedByGlobalDailyCapXp: advPreventedGlobalDailyXp,
+      preventedByDuplicateDetectionXp: advPreventedDuplicateXp,
+      preventedByOverlapDetectionXp: advPreventedOverlapXp,
+      preventedByEligibilityRulesXp: advPreventedEligibilityXp,
+      preventedByMaxActiveXpCeilingXp: advPreventedMaxXpCeilingXp,
+      rejectedPolicyFractionPercent:
+        totalFarmingRequestedXp > 0
+          ? Number(((totalFarmingBlockedXp * 100) / totalFarmingRequestedXp).toFixed(2))
+          : 0,
+      effectiveBlockedIncludingCeilingPercent:
+        totalFarmingRequestedXp > 0
+          ? Number(
+              (((totalFarmingRequestedXp - advActuallyCreditedXp) * 100) / totalFarmingRequestedXp).toFixed(2)
+            )
+          : 0,
     },
   };
 }

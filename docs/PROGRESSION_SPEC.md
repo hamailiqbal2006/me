@@ -47,14 +47,14 @@ $$
 
 Tier boundaries are derived exclusively from active level (which itself is strictly derived from `activeXp`):
 
-| Tier Index | Tier ID | Rank Name | Level Range | Cumulative XP Minimum | Vibrant Hue Family (Carbon / Ivory) | Material Archetype |
-|---|---|---|---|---|---|---|
-| `1` | `origin` | **Origin** | `01–09` | `0` | Graphite Slate & Amber Spark (`#F59E0B` / `#B45309`) | Matte Obsidian Steel & Burnished Amber Edge |
-| `2` | `motion` | **Motion** | `10–19` | `2,520` | Electric Cobalt (`#60A5FA` / `#1D4ED8`) | Anodized Cobalt Alloy & Crisp Ice Bevel |
-| `3` | `discipline` | **Discipline** | `20–34` | `9,120` | Viridian Emerald (`#34D399` / `#047857`) | Cut Viridian Emerald & Mint Crystalline Facet |
-| `4` | `ascent` | **Ascent** | `35–49` | `26,520` | Signal Vermilion (`#FF5934` / `#C93616`) | Molten Vermilion Ceramic & Ember Edge |
-| `5` | `mastery` | **Mastery** | `50–74` | `52,920` | Royal Amethyst (`#A855F7` / `#6D28D9`) | Deep Royal Amethyst & Orchid Specular |
-| `6` | `legacy` | **Legacy** | `75–100` | `116,920` | Sovereign Solar Gold (`#FACC15` / `#854D0E`) | Architectural Sovereign Gold & Warm Ivory Rim |
+| Tier Index | Tier ID | Rank Name | Level Range | Cumulative XP Minimum | Identity Name | Primary Accent | Dark Supporting Surface | Highlight | Ceremonial Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| `1` | `origin` | **Origin** | `01–09` | `0` | **Ion Cyan** | `#40C9FF` | `#142D38` | `#B5EEFF` | Cryo-Cut Ion Steel |
+| `2` | `motion` | **Motion** | `10–19` | `2,520` | **Solar Orange** | `#FF783E` | `#37251C` | `#FFBA91` | Forged Solar Alloy |
+| `3` | `discipline` | **Discipline** | `20–34` | `9,120` | **Emerald** | `#46E89A` | `#173429` | `#B2FFD5` | Tempered Emerald Glass |
+| `4` | `ascent` | **Ascent** | `35–49` | `26,520` | **Radiant Gold** | `#FFD15C` | `#382F19` | `#FFF0B0` | Sovereign Cast Gold |
+| `5` | `mastery` | **Mastery** | `50–74` | `52,920` | **Electric Amethyst** | `#9C8CFF` | `#28243D` | `#D9D0FF` | Amethyst Prism Core |
+| `6` | `legacy` | **Legacy** | `75–100` | `116,920` | **Luminous Platinum** | `#FFF2CE` | `#353128` | `#FFFFFF` | Secondary `#FFD15C`, Additional `#40C9FF` |
 
 **Workspace Restraint Invariant:** Ordinary application containers, buttons, nav pills, and active workspace XP progress bars keep the existing Mineral Green accent (`--accent-complete`). Rank presentation tokens in `apps/desktop/src/tokens/rankIdentity.ts` are reserved for rank badges, sculptural rank emblems (Phase 02.2), and tier celebration choreography.
 
@@ -128,14 +128,22 @@ Penalties adjust Active XP toward fairness and accountability without creating s
 
 ---
 
-## 7. Calendar, Timezone, Offline Sync & Known Limitations
+## 7. Calendar, Timezone, Anti-Exploit Hardening & Honest Local-First Limitations
 
 - **DST-Safe Civil Calendar Keys:** All daily caps (`250 XP/day`, `120 XP/day`, `60 XP/day` penalty) and the rolling 7-day penalty window use civil `YYYY-MM-DD` epoch-day arithmetic (`localDateToEpochDay`), completely immune to 23h/25h DST transitions.
-- **Idempotency & Replay:** Every `ProgressionLedger` write checks both `idempotencyKey` and `sourceEventId` before mutation; duplicate replays return `{ duplicateIgnored: true }` with `0` XP mutation.
-- **Pre-Phase 05 Limitations:**
-  - `ProgressionLedger` currently runs synchronously in-memory matching `IProgressionLedgerRepository`; durable SQLite/SQLCipher persistence and cold-start projection hydration activate in Phase 05.
-  - Known YouTube ad omission (`knownAdSeconds`) relies on caller telemetry (per Spike S02 finding that YouTube IFrame API lacks ad-lifecycle callbacks).
-  - Multi-device concurrent offline conflict arbitration relies on deterministic `sourceEventId` + `effectiveActivityUtc` ordering to be integrated with Phase 05 HLC sync.
+- **Six Deterministic Vulnerability Fixes Implemented in Phase 02.1.1:**
+  1. `recordCustomChallenge` deduplicates `challenge:${challengeId}` via `rewardedChallengeIds` so replaying the same challenge with new event keys yields `0 XP` (`rejected_duplicate`).
+  2. `applyMissedCommitmentPenalty` and `applyCourseAbandonmentPenalty` deduplicate domain `sourceIdentity` (`penalty:missed:${commitmentId}` / `penalty:abandon:${courseId}:${abandonmentEventId}`) via `penalizedIdentities`.
+  3. `restoreReversedRewardInternal` checks BOTH the original day bucket (`prior.localDate`) and restoration day bucket (`params.localDate`) so restoring a Day-1 reversal onto Day-10 can never exceed `250 XP/day` on either day; returns exact `rejected_max_active_xp` / `rejected_daily_cap` statuses at zero headroom.
+  4. `recordAssessmentAttempt` records authoritative `elig.targetTotalXp` (`20` or `30`) instead of `appliedXp` when clipped by the global `250 XP/day` cap (preventing Day-2 overflow leaks) and enforces `!dayAssessments.has(sourceIdentity)` for cross-day score upgrades against the `2/day` slot limit.
+  5. All five reward ingestion methods run `verifyRewardLocalDateMatchesUtc()` (via IANA `Intl.DateTimeFormat`) rejecting spoofed `localDate` shifting across dates while allowing continuous midnight-spanning `[intervalStartUtc, intervalEndUtc]` sessions; interval overlaps compute exact sorted union lengths (`computeIntervalOverlapSeconds`), numeric inputs reject `NaN`/`Infinity`, and fingerprints/identities `.trim()`.
+  6. `commitPenalty` enforces `getMaxRolling7DayPenaltyAcrossContainingWindows(localDate)` across all 7 overlapping rolling windows so out-of-order delayed offline penalties can never push any 7-day civil span over `250 XP`.
+- **Honest Local-First Security Boundaries (Phase 02.1.1):**
+  - *Deterministically Preventable Duplicate/Cap/Math Exploits:* Duplicate transaction/source keys, deleted-and-recreated task/course/segment fingerprints, overlapping active time intervals, subtask proliferation, cross-day assessment overflow leaks, `localDate` bucket spoofing against valid UTC+IANA pairs, Level 100 buffering, negative XP debt, and duplicate/over-capped penalties.
+  - *Detectable Inconsistencies:* Invalid non-finite telemetry, mismatched civil `localDate` vs `timezoneId`, out-of-order delayed events, and invalid reversal states (rejected & logged in append-only transactions).
+  - *Heuristic Activity Verification:* Video skip bounds (`verifiedContentSeconds`), known ad omission (`knownAdSeconds`), and idle/paused telemetry depend on player/OS signals and cannot detect user inattention without intrusive monitoring (explicitly out of scope).
+  - *Future Production Integrations (Phase 05+):* SQLCipher append-only persistence (`IProgressionLedgerRepository`), tamper-evident hash chaining/HMAC or hardware-backed secret storage, HLC clock-skew checks during LAN sync, and OS focus/YouTube player event adapters.
+  - *Irreducible Local-First Threat Model:* Because the user controls the local PC/OS clock, SQLCipher key session, and open-source/local binary, no offline personal app can be infinitely immune against deliberate OS clock rolling or hex-editing local code without hostile DRM or surveillance. `ME.` optimizes honest friction, self-consistency, and anti-accidental farming—not adversarial server-side DRM.
 
 ---
 
@@ -147,7 +155,14 @@ Executed via `runSyntheticProgressionSimulation(10_500, 2026021)` across `12` re
 - **Profiles Simulated:** `10,500` (seed `2026021`)
 - **Full Ledger Parity Audited:** `500 / 500` profiles (`ledgerParityMismatches: 0`)
 - **Zero-Floor / Ceiling Breaches:** `0` across all `19.16M` user-days (`trappedLowAt1yPercent: 0%`)
-- **Adversarial Farming Blocked:** **`69.56%`** of illegal/excess farming attempts blocked; average `35 XP/profile` capped beyond daily 250 ceilings over 5y
+- **Adversarial Farming Blocked & 69.56% Explanation:** **`69.56%`** (`275,927,400 / 396,663,750` XP) of pre-ceiling requested XP across the `315` adversarial profiles (`574,875` total days) was rejected by policy rules. The remaining **`30.44%`** (`120,736,350` XP) is **100% legitimate completed activity** (`acceptedExploitationXp: 0` — earned from `5` unique daily tasks [`50` XP], `120` non-overlapping Focus minutes [`120` XP], `2` distinct graded passed assessments [`40` XP], and one-time Day-1 course completion within the `250` XP/day cap):
+  - Prevented by **Category Caps** (tasks >5/d, time >120m/d, assessments >2/d): `120,723,750 XP`
+  - Prevented by **Overlapping Activity Detection** (concurrent Focus + Study intervals): `68,985,000 XP`
+  - Prevented by **Duplicate Detection** (repeated course completions post-Day-1): `57,456,000 XP`
+  - Prevented by **Eligibility Rules** (requesting 30 XP >=90% tier despite 80% score): `28,743,750 XP`
+  - Prevented by **Global Daily Cap** (Day-1 excess >`250 XP/day`): `18,900 XP`
+  - Prevented post-Level-100 by **`205,920` Active XP Ceiling**: `55,871,550 XP` -> leaving `64,864,800 XP` (`315 × 205,920`) actually credited (`83.65%` effective total blocked including Level 100 ceiling).
+- **Phase 02.1 Baseline vs Phase 02.1.1 Comparison (`seed = 2026021`):** Cohort medians (`L9/L17/L24/L34/L49/L78`), tier milestones (`31d/123d/367d/731d/1339d/1255d`), benchmark timelines (`2.52w/9.12w/6.10m/1.01y/2.24y/3.95y`), demotion/recovery rates (`52.11% / 99.98%`), and `0 / 500` ledger parity mismatches remain identical (formulas and seeds untouched).
 - **Demotion & Recovery Health:** `52.11%` of profiles experienced at least one demotion (mean `4.98` over 5y); **`99.98%`** successfully recovered upward afterward
 
 ### Multi-Horizon Cohort Standing Distribution
@@ -176,9 +191,11 @@ Executed via `runSyntheticProgressionSimulation(10_500, 2026021)` across `12` re
 
 ---
 
-## 9. Verification & QA Scope (`Phase 02.1`)
+## 9. Verification & QA Scope (`Phase 02.1.1`)
 
-- **Exhaustive Math Suite (`packages/progression/tests/math.exhaustive.test.ts`):** `7/7` passing — reference thresholds, invalid level range errors, monotonic 100-level table, `-1 / exact / +1` tier boundaries, Level 100 clamping, and exhaustive `205,921` XP state sweep.
-- **Engine & Policy Suite (`packages/progression/tests/engine.test.ts`):** `9/9` passing — standalone tasks & fingerprints, shared 120m + revision 20m time caps + overlap/idle/ad/skip exclusion, assessments pass/high-score/upgrade/2-day limit, course completion & reimport guard, 250 XP/day cap & custom challenge hook, missed commitment 24h grace + Faith/PrivateHabit/protected immunity, non-stacking `max(missed, inactivity)` + rolling 7-day 250 cap + zero floor + abandonment exemptions, multi-level jump + demotion + non-duplicate reclaim + reversal/restoration, Level 100 max clamp + `MAX_LEVEL_REACHED` + idempotency, plus `150` seeded 60-day randomized property checks.
-- **Synthetic Cohort Suite (`packages/progression/tests/simulation.test.ts`):** `1/1` passing — `10,500` profiles * `1,825` days, `500` ledger parity audits (`0` mismatches).
-- **Visual Dev-Only Verification (`docs/qa/phase-02.1/`):** Rendered `?view=ds&section=ranks&theme=carbon`, `?view=ds&section=ranks&theme=ivory`, and untouched default `Today` workspace (`1366x1050` / `1366x900`).
+- **Canonical Rank Colour Regression Suite (`apps/desktop/tests/rankIdentity.test.ts`):** `1/1` passing — asserts exact approved primary accents, dark supporting surfaces, highlights, Legacy ceremonial accents, Carbon & Warm Ivory emblem wells, particle palettes, and ceremonial gradients across all 6 tiers.
+- **Adversarial Exploit Suite (`packages/progression/tests/adversarial.test.ts`):** `5/5` groups passing covering all 21 adversarial scenarios (rapid repeat, reverse/restore loops, duplicate IDs, fingerprint recreation, subtask splitting, course/YouTube/segment replay, merged interval union overlaps, invalid/replayed/overflow-leaking assessments, custom challenge replay, `localDate` spoofing, delayed cross-day restoration cap bypass, delayed rolling 7-day penalty breaches, L100 zero-buffering, duplicate penalties, penalty cap circumvention, and bogus recovery event suppression).
+- **Exhaustive Math Suite (`packages/progression/tests/math.exhaustive.test.ts`):** `7/7` passing — reference thresholds, invalid level range errors, monotonic 100-level table, `-1 / exact / +1` tier boundaries, Level 100 clamping, and exhaustive `205,921` XP state sweep (`0` discrepancies).
+- **Engine & Policy Suite (`packages/progression/tests/engine.test.ts`):** `9/9` passing — core reward/penalty/immunity/reversal rules plus `150` seeded 60-day randomized property checks.
+- **Synthetic Cohort Suite (`packages/progression/tests/simulation.test.ts`):** `1/1` passing — `10,500` profiles × `1,825` days, `500` ledger parity audits (`0` mismatches), exact `farmingAudit` conservation (`acceptedExploitationXp = 0`).
+- **Live Native Tauri App Verification (`docs/qa/phase-02.1.1/`):** Captured in running `me-desktop.exe` (`1360×880`, WebView2 CDP, `0` console/page errors, `overflowX: false`) across untouched `Today`, Carbon Rank Identity, and Warm Ivory Rank Identity.
