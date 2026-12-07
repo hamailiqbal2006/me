@@ -2,8 +2,8 @@
 
 **Last Updated:** 2026-12-07  
 **Canonical Project Root:** `d:\ME`  
-**Current Phase:** `Phase 01.1 — Visual Direction Correction (Completed, awaiting visual approval)`  
-**Next Permitted Phase:** `Phase 02 — Progression Spec & Sculptural Assets Approval` *(BLOCKED until explicit visual approval of Phase 01.1)*  
+**Current Phase:** `Phase 01.2 — Premium UI Refinement & Custom ME Glyphs (Completed, awaiting visual approval)`  
+**Next Permitted Phase:** `Phase 02 — Progression Spec & Sculptural Assets Approval` *(BLOCKED until explicit visual approval of Phase 01.2)*  
 
 ---
 
@@ -11,33 +11,30 @@
 
 - **Identity (LOCKED):** Wordmark `ME.` and tagline `Become who you intend to be.`
 - **Single Project Root Policy:** `d:\ME` is the sole canonical root and single local Git repository (no remote configured).
-- **Visual Direction:** **Kinetic Editorial** using bold architectural colour blocks (`#111111`, `#151515`, `#F2EFE6`, `#FF5934`, `#4263EB`, `#6F9D83`, `#D9BD86`), compact `72px` icon-led navigation rail, oversized `Archivo 900` typography, `Inter` body, `JetBrains Mono` timers, and bespoke 24×24 geometric SVG icons (`MeIcon`).
+- **Visual Direction (Kinetic Editorial — Refined):** Softly rounded editorial surfaces (`22px` major, `14px` secondary, `12px` buttons, `20px` floating rail), restrained colour hierarchy (Electric Cobalt dominant learning surface; neutral Daily Progress & Focus with Vermilion accents; subtle Mineral Green faith surface; Champagne prestige pill), custom **ME Glyphs** solid geometric SVG iconography, `Archivo` + `Inter` + `JetBrains Mono`.
+- **Developer Preview Access:** Internal Design System Preview & S01/S02 spike lab hidden from normal UI; accessible via `Ctrl+Shift+D` or `?view=ds`.
 - **Authorized Stack:** Tauri v2 (`2.13.0`), React (`19.3.1`), TypeScript (`7.0.2`), Rust (`1.95.0`), `motion` (`15.0.1`), SQLite + SQLCipher (`4.20.0` via `sqlcipher-src` + `libtomcrypt`), Native Android (deferred to later phase).
-- **Non-Punitive Boundaries:** Prayer, Quran/Ramadan, sensitive Private Habits, planned rest, illness, emergencies, and approved rescheduling never trigger punitive XP loss.
 
 ---
 
 ## 2. Completed Work
 
-### Phase 00 (Git Checkpoint `3dc9b89`)
-- Inspected `d:\ME`, verified toolchain, evaluated stack & feasibility, and authored the complete 9-document `docs/` suite + root `README.md`.
+### Phase 00 (`3dc9b89`), Phase 01 (`cf9f9e0`), Phase 01.1 (`bb71fc7`)
+- Established canonical architecture, `@me/contracts`, Tauri v2 desktop shell, SQLCipher S01 validation, YouTube S02 WebView2 validation, and initial Today workspace prototype.
 
-### Phase 01 (Git Checkpoint `cf9f9e0`)
-- Initialized local Git repository in `d:\ME` (`3dc9b89`), created `@me/contracts` (`packages/contracts`) and Tauri v2 desktop scaffold (`apps/desktop`).
-- Built Kinetic Editorial token architecture, typography, bespoke geometric icons, `motion/react` primitives, foundational UI primitives, and internal Design System Preview.
-- Validated **S01** (`sqlcipher-src` 4.20.0 + `libtomcrypt` 1.18.2 encrypted SQLite compilation & HMAC wrong-key rejection) and **S02** (live YouTube IFrame playback, duration, `getCurrentTime()`, seek/resume, boundary auto-pause, Error `150` fallback in Tauri WebView2).
-
-### Phase 01.1 (Visual Direction Correction)
-- Replaced the administrative preview default with an expressive **Kinetic Editorial Today Workspace Prototype** (`apps/desktop/src/today/TodayWorkspace.tsx`) backed by `MockTodayService` (`apps/desktop/src/services/mockTodayService.ts`, implementing `IChronosService` from `@me/contracts`).
-- Built `CompactIconRail` (`72px`, `#111111`) with `ME.` wordmark, icon-led navigation, tooltips, keyboard focus, theme switch (Carbon/Warm Ivory), reduced-motion toggle, and a developer-only `DS` button preserving the Phase 01 Design System Preview.
-- Applied bold full-surface colour blocks: dominant Electric Cobalt (`#4263EB`) expandable learning-session block, oversized Vermilion (`#FF5934`) daily completion & live focus block (`40% -> 60%`), `#111111` upcoming commitment monolith, Mineral Green (`#6F9D83`) protected faith strip, and Champagne (`#D9BD86`) retention strip.
-- Verified in live Tauri WebView2 (`me-desktop.exe`) across `1920×1080`, `1366×768`, `1280×800`, and `960×640` plus `1.25x` & `1.5x` display scaling with zero console errors, zero exceptions, and zero horizontal overflow; refined Vermilion progress track contrast (`rgba(17,17,17,0.24)`) and full-width editorial framing after inspecting initial captures.
+### Phase 01.2 (Premium UI Refinement & Custom ME Glyphs)
+- **Centralized Radius & Theme Tokens (`tokens.css`, `global.css`):** Added `--radius-major` (`22px`), `--radius-secondary` (`14px`), `--radius-button` (`12px`), `--radius-nav` (`20px`), `--radius-nav-active` (`13px`), `--radius-pill` (`9999px`), and deliberately styled Warm Ivory light theme (`#F2EFE6` / `#FAF7F0` / `#E8E2D4` rail).
+- **Custom ME Glyphs (`MeIcon.tsx`):** Redesigned all 32+ workspace and action icons into bold solid/selectively-filled geometric SVG silhouettes (`today`, `learn`, `plan`, `focus`, `faith`, `habits`, `recover`, `growth`, `hallOfFame`, `settings`, `notifications`, plus full playback/action/time/privacy glyphs).
+- **Floating Icon Rail (`CompactIconRail.tsx`):** Compact `72px` rounded floating rail with Vermilion active pill (`layoutId`), monochrome inactive ME Glyphs, right-aligned tooltips, keyboard navigation, theme/reduced-motion/settings controls, and hidden `DS` trigger (`Ctrl+Shift+D` / `?view=ds`).
+- **Refined Today Workspace (`TodayWorkspace.tsx`):** Clean two-column asymmetric composition (`LLM Fundamentals.` Electric Cobalt learning surface with circular play/pause + expandable details; clean unboxed `Today's schedule` with `+` expandable inline task creation; neutral `Daily progress` with rounded-cap circular ring; independent `Focus` timer; subtle `Next prayer · Demo` non-punitive faith surface; Champagne level/XP header pill + notification indicator).
+- **Idempotency Fix:** Fixed task completion idempotency key (`today_complete_${task.id}`) so toggling a task complete -> incomplete -> complete does not award duplicate XP.
+- **Full QA Verification (Live `me-desktop.exe` WebView2 CDP):** Zero console errors, zero uncaught exceptions, `overflowX: false` across `1920×1080`, `1366×768`, `1280×800`, `960×640` and `100%` / `125%` / `150%` display scaling, plus verified interactive task creation, progress ring, non-duplicate XP, Focus countdown/reset, prayer check, theme toggle, reduced-motion toggle, and `Ctrl+Shift+D` shortcut.
 
 ---
 
 ## 3. Pending Work
 
-- **User Visual Approval of Phase 01.1 Today Workspace Prototype.**
+- **User Visual Approval of Phase 01.2 Refined Today Workspace & ME Glyphs.**
 - **Phase 02 (Next):** Progression Spec (XP formulas, daily deduction caps, 6 active tier names/thresholds, award balancing, original sculptural rank artwork concepts) — **do not start until explicitly approved**.
 - **Phases 03–09:** Mock-backed UI workspaces, visual validation, real core/platform services (Spikes S03–S07), Android companion, integration, security audit, and personal trial.
 
@@ -50,3 +47,4 @@
 3. **Android Initialization Deferred:** Android project (`apps/android`) intentionally not initialized yet.
 4. **Spikes S03–S07 Pending Phase 05:** LAN sync, Windows focus enforcement modes, NSIS toast callbacks, local LLM benchmarks, and Android exact-alarm/UsageStats validation remain scheduled for Phase 05.
 5. **Phase 02 Progression Gate:** Exact XP formulas, deduction caps, tier artwork, and award balancing require explicit Phase 02 approval.
+6. **Mock-Only Today Data:** Today workspace uses `MockTodayService` in-memory seed data; persistence and real prayer calculation begin in Phase 05.

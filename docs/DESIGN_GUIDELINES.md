@@ -1,100 +1,96 @@
-# ME. — Design Guidelines (Kinetic Editorial)
+# ME. — Design Guidelines (Kinetic Editorial — Refined)
 
 **Wordmark:** `ME.`  
 **Tagline:** `Become who you intend to be.`  
-**Phase:** 00 — Requirements Only (Do **not** implement the design system or UI screens yet)  
+**Phase:** 01.2 — Refined Visual Direction & Custom ME Glyphs  
 
 ---
 
 ## 1. Visual Direction Overview
 
-ME follows an original **Kinetic Editorial** aesthetic inspired by high-craft Swiss/editorial print systems, architectural monographs, and precision instrumentation.
+ME follows **Kinetic Editorial — Refined**: an original synthesis of contemporary editorial typography, calm native desktop ergonomics, bold geometric iconography (**ME Glyphs**), and restrained colour hierarchy.
 
-It is **not** a rounded SaaS dashboard, generic Tailwind/Shadcn card grid, or neon-purple AI wrapper. Every screen must feel intentional, quiet, disciplined, and tactile.
-
----
-
-## 2. Brand Identity
-
-- **Wordmark:** `ME.` (exact period included; never altered to `ME App`, `MeOS`, etc.)
-- **Logo Mark Surface:** `#111111` background with crisp Warm Ivory (`#F2EFE6`) geometric/editorial typography.
-- **Tagline:** `Become who you intend to be.` (unchanged across onboarding, splash, about, and Hall of Fame).
+It is **not** a generic SaaS dashboard, administrative portal, blog layout, gaming interface, or copy of *Awaaz-e-Awam*.
 
 ---
 
-## 3. Approved Colour Palette & Purposeful Semantics
+## 2. Brand Identity (LOCKED)
 
-Colour is used strictly to communicate state, hierarchy, and intent—never as arbitrary decoration or gradient noise.
+- **Wordmark:** `ME.` (heavy `Archivo 900`, tight `-0.06em` tracking, uppercase, exact period included).
+- **Logo Mark Surface:** `#111111` background with `#F2EFE6` typography.
+- **Tagline:** `Become who you intend to be.`
 
-| Token Name | Hex | Role & Semantic Purpose |
+---
+
+## 3. Approved Colour Palette & Restraint Rules
+
+| Token Name | Hex | Functional Purpose |
 |---|---|---|
-| **Logo Background** | `#111111` | Primary brand mark surface, deep focus blackout stage, cinematic Hall of Fame backdrop. |
-| **Carbon** | `#151515` | Primary ink on Warm Ivory; primary dark-mode structural surface; heavy display typography. |
-| **Warm Ivory** | `#F2EFE6` | Primary light-mode editorial canvas; high-contrast ink on Carbon/Logo Black; paper-like calm reading surface. |
-| **Vermilion** | `#FF5934` | Urgent commitment, active focus timer pulse, deadline pressure, unplanned abandonment warning, critical CTA. |
-| **Electric Cobalt** | `#4263EB` | Active learning state, YouTube/PDF study blocks, assessment prompts, scheduled knowledge retention. |
-| **Mineral Green** | `#6F9D83` | Verified completion, prayer/Quran serenity state, adaptive recovery stability, sustainable growth metrics. |
-| **Champagne** | `#D9BD86` | Tier prestige, sculptural rank highlights, major/rare Hall of Fame awards, mastery milestones. |
+| **Logo Background** | `#111111` | Brand mark container, dark focus stage, rail anchor. |
+| **Carbon** | `#151515` | Primary dark foundation; primary ink on Warm Ivory. |
+| **Warm Ivory** | `#F2EFE6` | Primary light canvas; primary ink on Carbon. |
+| **Vermilion** | `#FF5934` | Primary actions, active navigation pill, focus timer control, progress ring accent. |
+| **Electric Cobalt** | `#4263EB` | Primary learning surface (dominant chromatic anchor on Today). |
+| **Mineral Green** | `#6F9D83` | Task completion glyphs, faith sanctuary tint, recovery stability. |
+| **Champagne** | `#D9BD86` | Restrained level/XP prestige pill and achievement highlights. |
 
-### Colour Restraint Rules
-- Maximum **one** chromatic accent (`Vermilion`, `Electric Cobalt`, `Mineral Green`, or `Champagne`) dominates a single focal region against `#111111` / `#151515` / `#F2EFE6`.
-- **Forbidden:** Purple/violet "AI gradients", rainbow status pills, pastel SaaS card backgrounds, excessive translucent glassmorphism.
-
----
-
-## 4. Typography & Numerical Hierarchy
-
-- **Display Headings:** Heavy weight, tight negative tracking, sharp editorial contrast, uppercase or tight sentence case depending on context.
-- **Oversized Numerical Indicators:** Time remaining, XP delta, segment progress (`03 / 12`), prayer countdowns, and level numbers act as primary architectural anchors rather than tiny badges.
-- **Tabular Numerals (`tabular-nums`):** Mandatory for all timers, video timestamps, XP ledgers, and timeline hours to prevent jitter during live updates.
-- **Minimal Explanatory Text:** Replace multi-sentence tooltips and helper paragraphs with crisp labels, structured metadata, and direct affordances.
+### Restraint & Theme Parity Rules
+- **Single Dominant Chromatic Anchor:** Avoid displaying every accent colour simultaneously at maximum saturation. On Today, Electric Cobalt anchors learning while Daily Progress, Focus, and Next Prayer sit on calm neutral or softly tinted surfaces.
+- **Carbon (Dark — Primary):** `#151515` canvas, `#1D1D1B` elevated surfaces, `#111111` floating rail, `rgba(111, 157, 131, 0.13)` faith tint.
+- **Warm Ivory (Light — Deliberately Styled):** `#F2EFE6` canvas, `#FAF7F0` elevated paper surfaces, `#E8E2D4` floating rail (with `#111111` `ME.` badge), `rgba(111, 157, 131, 0.17)` faith tint. Never naive colour inversion.
+- **Forbidden:** Unnecessary gradients, glassmorphism, neon glows, decorative shadows, or boxed borders around every row.
 
 ---
 
-## 5. Layout & Composition Rules
+## 4. Refined Corner Radius Tokens (`tokens.css`)
 
-### Desktop Composition (Windows)
-- **Asymmetric Editorial Grid:** Strong typographic anchor rail + primary workspace canvas + contextual rail (no 3-column generic card grids).
-- **Hairline Dividers over Card Boxes:** Prefer sharp `1px` structural rules, whitespace, and tonal shifts (`#F2EFE6` vs `#151515`) over drop-shadowed rounded boxes (`border-radius` kept sharp or minimal—e.g. `0px` to `4px`, never bubbly `16px–24px` SaaS cards).
-- **Learning Mode Isolation:** When a YouTube or PDF session opens, chrome collapses to player/document, segment progress bar, timestamped note drawer, and boundary status. Zero feeds, comments, or unrelated navigation distractions.
-
-### Mobile Composition (Android)
-- Distinct **vertical editorial rhythm** optimized for single-hand thumb reach—not a shrunken desktop layout.
-- Oversized active commitment header ("NOW"), crisp timeline list, and quick-action bottom bar for Prayer, Focus, Flashcards, and Capture.
-
----
-
-## 6. Iconography & Sculptural Rank Objects
-
-- **Iconography:** Expressive, crisp geometric strokes with consistent optical weight; immediately recognizable without text clutter.
-- **Sculptural Rank Objects (6 Tiers):** Each of the 6 active tiers is represented by an original, geometric/architectural sculptural emblem rendered with subtle directional light and Champagne/Carbon/Ivory materiality—never cartoon shields, stars, or generic gaming badges.
-- **Award Tiers:**
-  - *Small Awards:* Crisp typographic/geometric seals.
-  - *Medium Awards:* Two-tone architectural plaques.
-  - *Major Awards:* Interactive sculptural objects with GPU-composited reveal motion.
-  - *Rare Awards:* Signature Hall of Fame exhibition pieces with dedicated inspection view.
-- *Approval Note:* Final tier names, sculptural visual concepts, and award taxonomy require separate user approval before asset creation in Phase 02+.
+| Token | Value | Usage |
+|---|---|---|
+| `--radius-major` | `22px` | Major workspace surfaces (Learning, Daily Progress, Focus, Schedule, Faith, Dialogs). |
+| `--radius-secondary` | `14px` | Secondary panels, inline forms, drawers, inputs, toast surfaces. |
+| `--radius-button` | `12px` | Standard buttons, compact duration chips, rail utility buttons. |
+| `--radius-nav` | `20px` | Floating compact vertical navigation rail container. |
+| `--radius-nav-active` | `13px` | Active navigation pill inside the rail. |
+| `--radius-pill` | `9999px` | Circular playback/focus/add controls and fully rounded progress tracks. |
 
 ---
 
-## 7. Motion & Accessibility Requirements
+## 5. Typography Hierarchy
 
-- **Purposeful Motion:** Animations communicate spatial continuity, focus transitions, and weight (e.g., timeline snapping, segment boundary lock, rank promotion).
-- **GPU Acceleration:** All recurring UI transitions must animate compositor-friendly properties (`transform`, `opacity`) via WAAPI / `motion/react` or Jetpack Compose `graphicsLayer`.
-- **Major Sequences:** Level promotions and Major/Rare Hall of Fame reveals feature calibrated, unhurried cinematic sequences (~1.2s–2.4s, skippable on click/tap).
-- **Reduced Motion Compliance:** Respect OS `prefers-reduced-motion` (Windows) and Android `ANIMATOR_DURATION_SCALE` / app-level Reduced Motion preference. When enabled, kinetic translations and cinematic reveals degrade gracefully to instantaneous state changes or soft opacity crossfades.
+Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `@fontsource/jetbrains-mono`):
+- **Wordmark (`.type-wordmark`):** `Archivo 900`, `-0.06em` tracking, uppercase (`ME.`).
+- **Workspace Hero (`.type-hero`):** `Archivo 900`, `clamp(2.35rem, 3.6vw, 3.25rem)`, `-0.045em` tracking (`TODAY.`).
+- **Primary Commitment (`.type-workspace`):** `Archivo 800`, `clamp(1.5rem, 2.3vw, 2.125rem)`, `-0.03em` tracking, natural sentence case.
+- **Numerical Indicators (`.type-metric`):** `Archivo 900`, `tabular-nums`, `-0.04em` tracking (`2/5`).
+- **Section Titles (`.type-section`):** `Archivo 800`, `1.0625rem`, natural sentence case (`Today's schedule`).
+- **Task Names & Body (`.type-body`):** `Inter 400/500`, `0.9375rem`.
+- **Compact Labels & Captions (`.type-label`, `.type-caption`):** `Inter 500/600`, `0.75rem–0.8125rem`, sentence case.
+- **Timers & Telemetry (`.type-timer`):** `JetBrains Mono 700`, `tabular-nums` (`25:00`, `09:00`).
 
 ---
 
-## 8. Explicit Anti-Patterns Checklist
+## 6. Custom Iconography — ME Glyphs (`MeIcon.tsx`)
 
-Every Phase 02+ design review must fail if any of the following appear:
-- [ ] Generic SaaS sidebar + 4-KPI-card top row + chart grid
-- [ ] Excessive rounded corners (`> 6px` on containers) or soft drop shadows
-- [ ] Generic unstyled Shadcn/Material default components
-- [ ] Purple/blue "AI magic" gradients or sparkle icons
-- [ ] Heavy glassmorphism (`backdrop-blur` stacked cards)
-- [ ] Blog-style prose blocks explaining how to use the app
-- [ ] Childish gamification (confetti explosions, cartoon avatars, streak flames)
-- [ ] Visual or structural borrowing from *Awaaz-e-Awam*
-- [ ] Recommendation feeds or comment drawers inside Learning Workspace
+- **Language:** Bold geometric solid and selectively filled silhouettes on an integer `24×24` viewBox with slightly rounded corners and balanced negative space (`currentColor`).
+- **Sizing:** `24–28px` for workspace navigation glyphs; `16–22px` for inline action and status glyphs.
+- **Restraint:** Inactive rail icons stay monochromatic; only the active destination pill (`Vermilion`) and contextual accents receive chromatic fills.
+- **Covered Glyphs:** `today`, `learn`, `plan`, `focus`, `faith`, `habits`, `recover`, `growth`, `hallOfFame`, `settings`, `notifications`, `play`, `pause`, `resume`, `stop`, `add`, `close`, `search`, `complete`, `bookmark`, `volume`, `previous`, `next`, `expand`, `collapse`, `themeLight`, `themeDark`, `xp`, `levels`, `calendar`, `time`, `privacy`.
+
+---
+
+## 7. Today Workspace & Floating Rail Composition
+
+- **Floating Icon Rail (`CompactIconRail.tsx`):** `72px` wide, inset `14–16px` from edge (`--radius-nav`), `ME.` mark, 9 workspace ME Glyphs with right-placed tooltips and keyboard navigation, plus theme, reduced-motion, and settings utilities.
+- **Developer-Only Design System Access:** Hidden from normal application UI; accessible via **`Ctrl+Shift+D`** or **`?view=ds`**.
+- **Asymmetric Two-Column Today Layout (`TodayWorkspace.tsx`):**
+  - *Primary Column:* Electric Cobalt learning surface (time, course title, session count, remaining minutes, progress bar, circular play/pause glyph, expandable secondary detail strip) + clean unboxed `Today's schedule` list with discreet `+` expandable inline task creation.
+  - *Secondary Column:* Neutral `Daily progress` card with rounded-cap animated Vermilion ring (`0/0` safe), neutral `Focus` card with tabular `25:00` countdown and circular Vermilion control, and subtle Mineral Green `Next prayer` card (`Demo` labeled, non-punitive).
+
+---
+
+## 8. Motion & Accessibility Requirements
+
+- **Timing (`motion/tokens.ts`):** `snap` (`150ms`), `icon` (`180ms`), `spatial` (`260ms`), `reveal` (`380ms`), `counter` (`480ms`).
+- **GPU Compositing:** Prioritize `transform` (`scale`, `scaleX`, `y`) and `opacity`; zero continuous decorative floating/glowing animations.
+- **Reduced Motion:** `MotionConfig` honors OS `prefers-reduced-motion` and app-level Reduced Motion toggle.
+- **Progression Boundary:** Final tier names, sculptural rank artwork, XP thresholds, and Hall of Fame design remain deferred until Phase 02 approval.

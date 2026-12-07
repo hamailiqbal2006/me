@@ -11,12 +11,13 @@ export const ME_EASING = {
 };
 
 export const ME_DURATION = {
-  instant: 0.08,
-  snap: 0.16,
-  spatial: 0.28,
-  reveal: 0.42,
-  counter: 0.55,
-  ceremony: 1.4, // Reserved exclusively for rare/major milestones
+  instant: 0.1,
+  snap: 0.15,     // Button & icon micro-transitions (100–160ms)
+  icon: 0.18,     // Icon transitions (150–220ms)
+  spatial: 0.26,  // Surface & expansion transitions (200–320ms)
+  reveal: 0.38,   // Workspace reveal (300–450ms)
+  counter: 0.48,  // Numerical progress transitions (350–550ms)
+  ceremony: 1.4,  // Reserved for rare accomplishments in later phases
 };
 
 export const ME_TRANSITION: Record<'snap' | 'spatial' | 'reveal' | 'modal', Transition> = {

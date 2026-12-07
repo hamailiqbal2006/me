@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DesignSystemPreview } from './preview/DesignSystemPreview';
 import { TodayWorkspace } from './today/TodayWorkspace';
 
@@ -12,13 +12,25 @@ export function App() {
   const [theme, setTheme] = useState<'carbon' | 'ivory'>(initialTheme);
   const [reducedMotion, setReducedMotion] = useState(initialReduced);
 
+  // Documented developer-only shortcut: Ctrl+Shift+D toggles Design System Preview
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setViewMode((m) => (m === 'today' ? 'ds' : 'today'));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   if (viewMode === 'ds') {
     return (
       <div style={{ position: 'relative' }}>
         <button
           type="button"
           onClick={() => setViewMode('today')}
-          className="type-timer"
+          className="type-caption"
           style={{
             position: 'fixed',
             top: 14,
@@ -26,15 +38,14 @@ export function App() {
             zIndex: 90,
             background: '#FF5934',
             color: '#111111',
-            border: '1px solid #111111',
+            border: 'none',
+            borderRadius: 'var(--radius-button)',
             padding: '8px 14px',
-            fontSize: '0.75rem',
-            fontWeight: 800,
-            letterSpacing: '0.06em',
+            fontWeight: 700,
             cursor: 'pointer',
           }}
         >
-          ← BACK TO TODAY. PROTOTYPE
+          ← Return to Today
         </button>
         <DesignSystemPreview />
       </div>
@@ -47,7 +58,6 @@ export function App() {
       onToggleTheme={() => setTheme((t) => (t === 'carbon' ? 'ivory' : 'carbon'))}
       reducedMotion={reducedMotion}
       onToggleReducedMotion={() => setReducedMotion((r) => !r)}
-      onOpenDesignSystem={() => setViewMode('ds')}
     />
   );
 }

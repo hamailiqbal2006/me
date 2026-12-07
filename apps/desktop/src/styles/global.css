@@ -15,6 +15,15 @@ body,
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  #root {
+    transition: none;
+  }
 }
 
 /* Custom crisp focus ring for keyboard accessibility */
@@ -31,25 +40,25 @@ textarea {
   color: inherit;
 }
 
-/* Crisp custom scrollbars matching Kinetic Editorial */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--surface-sunken);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--ink-muted);
 }
 
-/* Responsive editorial layout utilities for 960px+ & display scaling */
+/* Internal Design System Preview Layout */
 .me-shell-grid {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
@@ -87,19 +96,24 @@ textarea {
   }
 }
 
-/* Kinetic Editorial Today Workspace Layout */
+/* ==========================================================================
+   KINETIC EDITORIAL REFINED — TODAY WORKSPACE LAYOUT
+   ========================================================================== */
 .me-today-shell {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-columns: 92px minmax(0, 1fr);
   min-height: 100vh;
+  align-items: start;
 }
 
 .me-today-canvas {
-  padding: clamp(20px, 2.2vw, 32px) clamp(20px, 2.8vw, 44px) 32px;
+  padding: clamp(24px, 3vw, 44px) clamp(24px, 3.6vw, 52px) 48px;
   display: flex;
   flex-direction: column;
-  gap: clamp(16px, 1.8vw, 24px);
+  gap: clamp(22px, 2.4vw, 30px);
+  max-width: 1320px;
   width: 100%;
+  margin: 0 auto;
 }
 
 .me-today-header {
@@ -108,19 +122,28 @@ textarea {
   justify-content: space-between;
   gap: 20px;
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--border-strong);
-  padding-bottom: 16px;
 }
 
-.me-today-split {
+.me-today-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
-  gap: clamp(14px, 1.6vw, 22px);
-  align-items: stretch;
+  gap: clamp(18px, 2.2vw, 28px);
+  align-items: start;
 }
 
-@media (max-width: 900px) {
-  .me-today-split {
+.me-today-primary-col,
+.me-today-secondary-col {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 1.8vw, 22px);
+  min-width: 0;
+}
+
+@media (max-width: 880px) {
+  .me-today-shell {
+    grid-template-columns: 80px minmax(0, 1fr);
+  }
+  .me-today-columns {
     grid-template-columns: minmax(0, 1fr);
   }
 }

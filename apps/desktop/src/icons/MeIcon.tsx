@@ -1,6 +1,7 @@
 import React from 'react';
 
 export type MeIconName =
+  // Required Workspace Glyphs
   | 'today'
   | 'learn'
   | 'plan'
@@ -12,23 +13,38 @@ export type MeIconName =
   | 'hallOfFame'
   | 'settings'
   | 'notifications'
-  | 'xp'
-  | 'levels'
+  // Required Action & Supporting Glyphs
   | 'play'
   | 'pause'
+  | 'resume'
+  | 'stop'
+  | 'add'
+  | 'close'
+  | 'search'
+  | 'complete'
+  | 'bookmark'
+  | 'volume'
+  | 'previous'
+  | 'next'
+  | 'expand'
+  | 'collapse'
+  | 'themeLight'
+  | 'themeDark'
+  | 'xp'
+  | 'levels'
+  | 'calendar'
+  | 'time'
+  | 'privacy'
+  // Compatibility aliases & technical spike glyphs
+  | 'check'
   | 'skipBack'
   | 'skipForward'
   | 'replay'
-  | 'bookmark'
-  | 'volume'
-  | 'check'
-  | 'search'
   | 'chevronDown'
-  | 'close'
-  | 'alert'
-  | 'shield'
   | 'sun'
   | 'moon'
+  | 'shield'
+  | 'alert'
   | 'reducedMotion'
   | 'youtube'
   | 'database';
@@ -39,8 +55,9 @@ export interface MeIconProps {
   label?: string;
   title?: string;
   color?: string;
-  strokeWidth?: number;
   className?: string;
+  /** Optional subtle active/pressed state animation hint */
+  filled?: boolean;
 }
 
 const DEFAULT_LABELS: Record<MeIconName, string> = {
@@ -55,266 +72,379 @@ const DEFAULT_LABELS: Record<MeIconName, string> = {
   hallOfFame: 'Hall of Fame',
   settings: 'Settings',
   notifications: 'Notifications',
-  xp: 'XP',
-  levels: 'Levels',
   play: 'Play',
   pause: 'Pause',
-  skipBack: 'Rewind 15 seconds',
-  skipForward: 'Forward 15 seconds',
-  replay: 'Restart segment',
-  bookmark: 'Timestamp bookmark',
-  volume: 'Audio',
-  check: 'Complete',
-  search: 'Search',
-  chevronDown: 'Expand',
+  resume: 'Resume',
+  stop: 'Stop',
+  add: 'Add',
   close: 'Close',
-  alert: 'Alert',
-  shield: 'Security',
+  search: 'Search',
+  complete: 'Complete',
+  bookmark: 'Bookmark',
+  volume: 'Volume',
+  previous: 'Previous',
+  next: 'Next',
+  expand: 'Expand',
+  collapse: 'Collapse',
+  themeLight: 'Warm Ivory theme',
+  themeDark: 'Carbon theme',
+  xp: 'XP',
+  levels: 'Level',
+  calendar: 'Calendar',
+  time: 'Time',
+  privacy: 'Privacy',
+  check: 'Complete',
+  skipBack: 'Rewind',
+  skipForward: 'Forward',
+  replay: 'Reset',
+  chevronDown: 'Expand',
   sun: 'Warm Ivory theme',
   moon: 'Carbon theme',
+  shield: 'Privacy',
+  alert: 'Alert',
   reducedMotion: 'Reduced motion',
-  youtube: 'YouTube learning',
-  database: 'Encrypted storage',
+  youtube: 'YouTube',
+  database: 'Encrypted database',
 };
 
+/**
+ * ME Glyphs — Custom geometric icon language.
+ * Bold solid & selectively filled silhouettes on an integer 24x24 grid
+ * with slightly rounded corners and crisp negative-space cutouts.
+ */
 function renderGlyph(name: MeIconName): React.ReactNode {
   switch (name) {
+    /* 1. Today — bold geometric home silhouette with architectural doorway cutout */
     case 'today':
-      // Architectural crosshair sun-dial / daily meridian
       return (
-        <>
-          <rect x="3" y="4" width="18" height="17" />
-          <line x1="3" y1="9" x2="21" y2="9" />
-          <rect x="7" y="13" width="4" height="4" fill="currentColor" stroke="none" />
-          <line x1="14" y1="15" x2="18" y2="15" />
-        </>
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M11.15 2.85a1.25 1.25 0 0 1 1.7 0l8 7.45c.42.39.65.94.65 1.52V19.5A2.5 2.5 0 0 1 19 22H5a2.5 2.5 0 0 1-2.5-2.5v-7.68c0-.58.23-1.13.65-1.52l8-7.45ZM9.75 14a1 1 0 0 0-1 1v5h6.5v-5a1 1 0 0 0-1-1h-4.5Z"
+        />
       );
+
+    /* 2. Learn — expressive bold open-book silhouette */
     case 'learn':
-      // Segmented media chapter stack
       return (
-        <>
-          <rect x="3" y="4" width="18" height="12" />
-          <polygon points="10,7.5 15,10 10,12.5" fill="currentColor" stroke="none" />
-          <line x1="3" y1="20" x2="9" y2="20" />
-          <line x1="11.5" y1="20" x2="21" y2="20" />
-        </>
+        <g fill="currentColor">
+          <path d="M2.5 5.75A2.25 2.25 0 0 1 4.75 3.5h4.5A3.25 3.25 0 0 1 12 5.15V19.8a.7.7 0 0 1-1.08.58A4.2 4.2 0 0 0 8.5 19.5H4.75A2.25 2.25 0 0 1 2.5 17.25V5.75Z" />
+          <path d="M21.5 5.75A2.25 2.25 0 0 0 19.25 3.5h-4.5A3.25 3.25 0 0 0 12 5.15V19.8a.7.7 0 0 0 1.08.58 4.2 4.2 0 0 1 2.42-.88h3.75a2.25 2.25 0 0 0 2.25-2.25V5.75Z" />
+        </g>
       );
+
+    /* 3. Plan & Calendar — compact solid calendar silhouette with crisp block cutout */
     case 'plan':
-      // Asymmetric time-block grid
+    case 'calendar':
       return (
-        <>
-          <line x1="4" y1="5" x2="4" y2="19" />
-          <rect x="8" y="5" width="13" height="4" />
-          <rect x="8" y="11" width="9" height="4" />
-          <rect x="8" y="17" width="13" height="2" fill="currentColor" stroke="none" />
-        </>
+        <g fill="currentColor">
+          <rect x="6.5" y="2.25" width="2.5" height="3.25" rx="1.1" />
+          <rect x="15" y="2.25" width="2.5" height="3.25" rx="1.1" />
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M3 7.25A2.75 2.75 0 0 1 5.75 4.5h12.5A2.75 2.75 0 0 1 21 7.25v11.5A2.75 2.75 0 0 1 18.25 21.5H5.75A2.75 2.75 0 0 1 3 18.75V7.25Zm3 3.25a1 1 0 0 0-1 1v5.75a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V11.5a1 1 0 0 0-1-1H6Z"
+          />
+          <rect x="7" y="12.25" width="4.5" height="4" rx="0.8" />
+        </g>
       );
+
+    /* 4. Focus — bold framed focus target with solid core */
     case 'focus':
-      // Aperture target lock
       return (
-        <>
-          <rect x="4" y="4" width="16" height="16" />
-          <circle cx="12" cy="12" r="3.5" />
-          <line x1="12" y1="2" x2="12" y2="6" />
-          <line x1="12" y1="18" x2="12" y2="22" />
-        </>
+        <g fill="currentColor">
+          <path d="M3 7.5V5.25A2.25 2.25 0 0 1 5.25 3H7.5v2.5H5.5v2H3Zm13.5-4.5h2.25A2.25 2.25 0 0 1 21 5.25V7.5h-2.5v-2h-2V3ZM3 16.5h2.5v2h2V21H5.25A2.25 2.25 0 0 1 3 18.75V16.5Zm15.5 2v-2H21v2.25A2.25 2.25 0 0 1 18.75 21H16.5v-2.5h2Z" />
+          <circle cx="12" cy="12" r="4.25" />
+        </g>
       );
+
+    /* 5. Faith — refined solid geometric crescent */
     case 'faith':
-      // Geometric crescent & vertical sanctuary line
       return (
-        <>
-          <path d="M16.5 16.5A6.5 6.5 0 0 1 9.5 6a6.5 6.5 0 1 0 9.5 8.5 5 5 0 0 1-2.5 2Z" />
-          <line x1="16" y1="4.5" x2="16" y2="7.5" />
-          <line x1="14.5" y1="6" x2="17.5" y2="6" />
-        </>
+        <path
+          fill="currentColor"
+          d="M15.65 3.15a.85.85 0 0 1 .48 1.54A6.9 6.9 0 0 0 13.5 10.2c0 3.92 3.18 7.1 7.1 7.1.33 0 .66-.02.98-.07a.85.85 0 0 1 .76 1.38A9.35 9.35 0 0 1 14.5 22C9.25 22 5 17.75 5 12.5c0-4.78 3.54-8.73 8.15-9.4.85-.12 1.68-.09 2.5.05Z"
+        />
       );
+
+    /* 6. Habits — distinctive bold concentric identity arcs */
     case 'habits':
-      // Vaulted keyway (private routine)
       return (
-        <>
-          <rect x="5" y="10" width="14" height="11" />
-          <path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3" />
-          <circle cx="12" cy="15" r="1.25" fill="currentColor" stroke="none" />
-          <line x1="12" y1="16" x2="12" y2="18.5" />
-        </>
+        <g fill="none" stroke="currentColor" strokeWidth="2.35" strokeLinecap="round">
+          <path d="M6.2 18.2A7.5 7.5 0 0 1 4.5 13c0-4.14 3.36-7.5 7.5-7.5s7.5 3.36 7.5 7.5c0 1.6-.32 3.12-.9 4.5" />
+          <path d="M8.75 19.75c-.55-1.5-.75-3.1-.75-6.75a4 4 0 0 1 8 0c0 2.75-.35 4.75-1.1 6.5" />
+          <path d="M12 12.25v7.25" />
+        </g>
       );
+
+    /* 7. Recover — strong circular recovery sweep with bold head */
     case 'recover':
-      // Counter-clockwise calibrated reset arc
-      return (
-        <>
-          <path d="M4.5 11.5A7.5 7.5 0 1 1 7 17.5" />
-          <polyline points="4 6.5 4 11.5 9 11.5" />
-          <line x1="12" y1="9" x2="12" y2="13" />
-          <line x1="12" y1="13" x2="15" y2="13" />
-        </>
-      );
-    case 'growth':
-      // Stepped architectural bar progression
-      return (
-        <>
-          <line x1="3" y1="20" x2="21" y2="20" />
-          <rect x="4.5" y="13" width="3.5" height="7" />
-          <rect x="10.25" y="9" width="3.5" height="11" />
-          <rect x="16" y="4" width="3.5" height="16" />
-        </>
-      );
-    case 'hallOfFame':
-      // Architectural plinth & monolith frame (abstract, not final tier art)
-      return (
-        <>
-          <polygon points="12,3 17,8 12,15 7,8" />
-          <line x1="6" y1="18" x2="18" y2="18" />
-          <rect x="4" y="20" width="16" height="2" fill="currentColor" stroke="none" />
-        </>
-      );
-    case 'settings':
-      // Precision calibration sliders
-      return (
-        <>
-          <line x1="4" y1="7" x2="20" y2="7" />
-          <rect x="8" y="4.5" width="3.5" height="5" fill="currentColor" stroke="none" />
-          <line x1="4" y1="17" x2="20" y2="17" />
-          <rect x="13.5" y="14.5" width="3.5" height="5" fill="currentColor" stroke="none" />
-        </>
-      );
-    case 'notifications':
-      // Crisp chime monolith
-      return (
-        <>
-          <path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4l2-2Z" />
-          <line x1="10" y1="21" x2="14" y2="21" />
-        </>
-      );
-    case 'xp':
-      // Kinetic chevron pulse
-      return (
-        <>
-          <polygon points="13,2 5,13 11,13 10,22 19,10.5 13,10.5" />
-        </>
-      );
-    case 'levels':
-      // Ascent staircase
-      return (
-        <>
-          <polyline points="3,19 8,19 8,14 13,14 13,9 18,9 18,4 21,4" />
-        </>
-      );
-    case 'play':
-      return <polygon points="6,4 20,12 6,20" fill="currentColor" stroke="none" />;
-    case 'pause':
-      return (
-        <>
-          <rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none" />
-          <rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none" />
-        </>
-      );
-    case 'skipBack':
-      return (
-        <>
-          <polyline points="11,6 5,12 11,18" />
-          <polyline points="18,6 12,12 18,18" />
-        </>
-      );
-    case 'skipForward':
-      return (
-        <>
-          <polyline points="6,6 12,12 6,18" />
-          <polyline points="13,6 19,12 13,18" />
-        </>
-      );
     case 'replay':
       return (
-        <>
-          <path d="M4 12a8 8 0 1 0 2.5-5.8L4 8.5" />
-          <polyline points="4 4 4 8.5 8.5 8.5" />
-        </>
+        <path
+          fill="currentColor"
+          d="M12.5 3.25a8.75 8.75 0 1 1-7.85 12.6 1.35 1.35 0 1 1 2.42-1.2A6.05 6.05 0 1 0 12.5 5.95c-1.85 0-3.5.83-4.61 2.13l1.76 1.77a.65.65 0 0 1-.46 1.1H4.1a.85.85 0 0 1-.85-.85V5.02a.65.65 0 0 1 1.11-.46l1.62 1.62A8.72 8.72 0 0 1 12.5 3.25Z"
+        />
       );
-    case 'bookmark':
-      return <polygon points="6,3 18,3 18,21 12,16.5 6,21" />;
-    case 'volume':
+
+    /* 8. Growth — bold ascending solid architectural bars */
+    case 'growth':
       return (
-        <>
-          <polygon points="4,9 9,9 14,5 14,19 9,15 4,15" />
-          <path d="M17.5 8.5a5 5 0 0 1 0 7" />
-        </>
+        <g fill="currentColor">
+          <rect x="3" y="13" width="4.5" height="8" rx="1.25" />
+          <rect x="9.75" y="8.5" width="4.5" height="12.5" rx="1.25" />
+          <rect x="16.5" y="3.5" width="4.5" height="17.5" rx="1.25" />
+        </g>
       );
-    case 'check':
-      return <polyline points="4,12.5 9.5,18 20,6.5" />;
-    case 'search':
+
+    /* 9. Hall of Fame — sculptural architectural trophy silhouette */
+    case 'hallOfFame':
       return (
-        <>
-          <circle cx="10.5" cy="10.5" r="6.5" />
-          <line x1="15.5" y1="15.5" x2="21" y2="21" />
-        </>
+        <g fill="currentColor">
+          <path d="M6.25 3.5h11.5c.69 0 1.25.56 1.25 1.25V7.5a7 7 0 0 1-14 0V4.75c0-.69.56-1.25 1.25-1.25Z" />
+          <path d="M3 5.25h2.25v3.5A2.75 2.75 0 0 1 3 6.05V5.25Zm15.75 0H21v.8a2.75 2.75 0 0 1-2.25 2.7V5.25Z" />
+          <rect x="10.25" y="13.5" width="3.5" height="4" rx="0.6" />
+          <rect x="7" y="18" width="10" height="3" rx="1.2" />
+        </g>
       );
-    case 'chevronDown':
-      return <polyline points="6,9 12,15 18,9" />;
+
+    /* 10. Settings — refined bold geometric control disc */
+    case 'settings':
+      return (
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M10.1 2.75a1.5 1.5 0 0 1 1.4-1h1a1.5 1.5 0 0 1 1.4 1l.42 1.17c.54.17 1.05.4 1.53.68l1.14-.52a1.5 1.5 0 0 1 1.72.34l.7.7a1.5 1.5 0 0 1 .34 1.72l-.52 1.14c.28.48.51.99.68 1.53l1.17.42a1.5 1.5 0 0 1 1 1.4v1a1.5 1.5 0 0 1-1 1.4l-1.17.42a6.9 6.9 0 0 1-.68 1.53l.52 1.14a1.5 1.5 0 0 1-.34 1.72l-.7.7a1.5 1.5 0 0 1-1.72.34l-1.14-.52c-.48.28-.99.51-1.53.68l-.42 1.17a1.5 1.5 0 0 1-1.4 1h-1a1.5 1.5 0 0 1-1.4-1l-.42-1.17a6.9 6.9 0 0 1-1.53-.68l-1.14.52a1.5 1.5 0 0 1-1.72-.34l-.7-.7a1.5 1.5 0 0 1-.34-1.72l.52-1.14a6.9 6.9 0 0 1-.68-1.53L2.75 13.9a1.5 1.5 0 0 1-1-1.4v-1a1.5 1.5 0 0 1 1-1.4l1.17-.42c.17-.54.4-1.05.68-1.53l-.52-1.14a1.5 1.5 0 0 1 .34-1.72l.7-.7a1.5 1.5 0 0 1 1.72-.34l1.14.52c.48-.28.99-.51 1.53-.68l.42-1.17ZM12 8.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5Z"
+        />
+      );
+
+    /* 11. Notifications — bold solid bell silhouette */
+    case 'notifications':
+      return (
+        <g fill="currentColor">
+          <path d="M12 2.5a1.5 1.5 0 0 1 1.5 1.5v.38a6.25 6.25 0 0 1 4.75 6.07v4.3l1.38 1.65a.9.9 0 0 1-.69 1.48H5.06a.9.9 0 0 1-.69-1.48l1.38-1.65v-4.3a6.25 6.25 0 0 1 4.75-6.07V4A1.5 1.5 0 0 1 12 2.5Z" />
+          <path d="M9.6 19.25h4.8a2.4 2.4 0 0 1-4.8 0Z" />
+        </g>
+      );
+
+    /* Playback & Action Glyphs */
+    case 'play':
+    case 'resume':
+      return (
+        <path
+          fill="currentColor"
+          d="M7.5 4.85a1.25 1.25 0 0 1 1.9-.1l10.1 6.15a1.25 1.25 0 0 1 0 2.2L9.4 19.25a1.25 1.25 0 0 1-1.9-1.1V4.85Z"
+        />
+      );
+
+    case 'pause':
+      return (
+        <g fill="currentColor">
+          <rect x="6" y="4.25" width="4.5" height="15.5" rx="1.4" />
+          <rect x="13.5" y="4.25" width="4.5" height="15.5" rx="1.4" />
+        </g>
+      );
+
+    case 'stop':
+      return <rect x="5.5" y="5.5" width="13" height="13" rx="2.5" fill="currentColor" />;
+
+    case 'add':
+      return (
+        <path
+          fill="currentColor"
+          d="M10.75 4.5a1.25 1.25 0 1 1 2.5 0v6.25h6.25a1.25 1.25 0 1 1 0 2.5h-6.25v6.25a1.25 1.25 0 1 1-2.5 0v-6.25H4.5a1.25 1.25 0 1 1 0-2.5h6.25V4.5Z"
+        />
+      );
+
     case 'close':
       return (
-        <>
-          <line x1="5" y1="5" x2="19" y2="19" />
-          <line x1="19" y1="5" x2="5" y2="19" />
-        </>
+        <path
+          fill="currentColor"
+          d="M5.47 5.47a1.2 1.2 0 0 1 1.7 0L12 10.3l4.83-4.83a1.2 1.2 0 1 1 1.7 1.7L13.7 12l4.83 4.83a1.2 1.2 0 1 1-1.7 1.7L12 13.7l-4.83 4.83a1.2 1.2 0 0 1-1.7-1.7L10.3 12 5.47 7.17a1.2 1.2 0 0 1 0-1.7Z"
+        />
       );
-    case 'alert':
+
+    case 'search':
       return (
-        <>
-          <polygon points="12,3 22,20 2,20" />
-          <line x1="12" y1="9.5" x2="12" y2="14" />
-          <rect x="11" y="16.5" width="2" height="2" fill="currentColor" stroke="none" />
-        </>
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M10.5 3.5a7 7 0 1 0 4.04 12.71l4.18 4.18a1.25 1.25 0 0 0 1.77-1.77l-4.18-4.18A7 7 0 0 0 10.5 3.5ZM6 10.5a4.5 4.5 0 1 1 9 0 4.5 4.5 0 0 1-9 0Z"
+        />
       );
-    case 'shield':
+
+    case 'complete':
+    case 'check':
       return (
-        <>
-          <path d="M12 3L4 6.5V12c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6.5L12 3Z" />
-          <polyline points="9,12 11,14 15.5,9.5" />
-        </>
+        <path
+          fill="currentColor"
+          d="M19.8 6.45a1.35 1.35 0 0 1 .05 1.9l-8.95 9.45a1.35 1.35 0 0 1-1.93.03L4.2 13.1a1.35 1.35 0 1 1 1.9-1.92l3.8 3.76 8-8.44a1.35 1.35 0 0 1 1.9-.05Z"
+        />
       );
+
+    case 'bookmark':
+      return (
+        <path
+          fill="currentColor"
+          d="M6.25 3.5h11.5A1.75 1.75 0 0 1 19.5 5.25v15.1a.85.85 0 0 1-1.38.67L12 16.1l-6.12 4.92a.85.85 0 0 1-1.38-.67V5.25A1.75 1.75 0 0 1 6.25 3.5Z"
+        />
+      );
+
+    case 'volume':
+      return (
+        <g fill="currentColor">
+          <path d="M3.5 9.25A1.25 1.25 0 0 1 4.75 8h3.4l4.55-3.65a1 1 0 0 1 1.62.78v13.74a1 1 0 0 1-1.62.78L8.15 16H4.75a1.25 1.25 0 0 1-1.25-1.25v-5.5Z" />
+          <path d="M17.3 7.7a1.15 1.15 0 0 1 1.62 0 6.1 6.1 0 0 1 0 8.6 1.15 1.15 0 0 1-1.62-1.62 3.8 3.8 0 0 0 0-5.36 1.15 1.15 0 0 1 0-1.62Z" />
+        </g>
+      );
+
+    case 'previous':
+    case 'skipBack':
+      return (
+        <g fill="currentColor">
+          <path d="M11.6 5.2a1 1 0 0 1 1.55.83v11.94a1 1 0 0 1-1.55.83l-7.9-5.97a1 1 0 0 1 0-1.66l7.9-5.97Z" />
+          <path d="M19.8 5.2a1 1 0 0 1 1.55.83v11.94a1 1 0 0 1-1.55.83l-6.65-5.02v-3.56l6.65-5.02Z" />
+        </g>
+      );
+
+    case 'next':
+    case 'skipForward':
+      return (
+        <g fill="currentColor">
+          <path d="M12.4 5.2a1 1 0 0 0-1.55.83v11.94a1 1 0 0 0 1.55.83l7.9-5.97a1 1 0 0 0 0-1.66L12.4 5.2Z" />
+          <path d="M4.2 5.2a1 1 0 0 0-1.55.83v11.94a1 1 0 0 0 1.55.83l6.65-5.02v-3.56L4.2 5.2Z" />
+        </g>
+      );
+
+    case 'expand':
+    case 'chevronDown':
+      return (
+        <path
+          fill="currentColor"
+          d="M5.47 8.47a1.25 1.25 0 0 1 1.76 0L12 13.24l4.77-4.77a1.25 1.25 0 1 1 1.76 1.76l-5.65 5.65a1.25 1.25 0 0 1-1.76 0L5.47 10.23a1.25 1.25 0 0 1 0-1.76Z"
+        />
+      );
+
+    case 'collapse':
+      return (
+        <path
+          fill="currentColor"
+          d="M11.12 8.12a1.25 1.25 0 0 1 1.76 0l5.65 5.65a1.25 1.25 0 0 1-1.76 1.76L12 10.76l-4.77 4.77a1.25 1.25 0 0 1-1.76-1.76l5.65-5.65Z"
+        />
+      );
+
+    case 'themeLight':
     case 'sun':
       return (
-        <>
-          <circle cx="12" cy="12" r="4" />
-          <line x1="12" y1="2" x2="12" y2="5" />
-          <line x1="12" y1="19" x2="12" y2="22" />
-          <line x1="2" y1="12" x2="5" y2="12" />
-          <line x1="19" y1="12" x2="22" y2="12" />
-        </>
+        <g fill="currentColor">
+          <circle cx="12" cy="12" r="4.5" />
+          <rect x="11" y="2.25" width="2" height="3" rx="1" />
+          <rect x="11" y="18.75" width="2" height="3" rx="1" />
+          <rect x="2.25" y="11" width="3" height="2" rx="1" />
+          <rect x="18.75" y="11" width="3" height="2" rx="1" />
+          <rect x="4.8" y="4.8" width="2.4" height="2.4" rx="1" />
+          <rect x="16.8" y="16.8" width="2.4" height="2.4" rx="1" />
+          <rect x="16.8" y="4.8" width="2.4" height="2.4" rx="1" />
+          <rect x="4.8" y="16.8" width="2.4" height="2.4" rx="1" />
+        </g>
       );
+
+    case 'themeDark':
     case 'moon':
-      return <path d="M19 14.5A7 7 0 0 1 9.5 5a7 7 0 1 0 9.5 9.5Z" />;
+      return (
+        <path
+          fill="currentColor"
+          d="M13.2 3.2a.85.85 0 0 1 .48 1.54 6.6 6.6 0 0 0 5.58 11.86.85.85 0 0 1 1.07 1.15A9 9 0 1 1 12.1 3.1c.37-.02.74.02 1.1.1Z"
+        />
+      );
+
+    case 'xp':
+      return (
+        <path
+          fill="currentColor"
+          d="M13.65 2.4a.85.85 0 0 1 1.54.58L14.1 9.5h4.65a.95.95 0 0 1 .76 1.52l-8.1 10.6a.85.85 0 0 1-1.52-.62l1.05-6.5H6.25a.95.95 0 0 1-.76-1.52l8.16-10.58Z"
+        />
+      );
+
+    case 'levels':
+      return (
+        <path
+          fill="currentColor"
+          d="M17.5 4h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.75v-3.5a1 1 0 0 1 1-1h3.75V8a1 1 0 0 1 1-1H16.5V5a1 1 0 0 1 1-1Z"
+        />
+      );
+
+    case 'time':
+      return (
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm1.1 5a1.1 1.1 0 1 0-2.2 0v4.8c0 .34.16.66.43.87l3.2 2.4a1.1 1.1 0 1 0 1.32-1.76l-2.75-2.06V7.5Z"
+        />
+      );
+
+    case 'privacy':
+    case 'shield':
+      return (
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M11.4 2.65a1.5 1.5 0 0 1 1.2 0l7 3.05A1.5 1.5 0 0 1 20.5 7.08v4.67c0 5.05-3.42 8.78-8.04 10.14a1.5 1.5 0 0 1-.92 0C6.92 20.53 3.5 16.8 3.5 11.75V7.08a1.5 1.5 0 0 1 .9-1.38l7-3.05Zm4.66 6.9a1.2 1.2 0 0 0-1.72-1.67l-3.4 3.5-1.35-1.35a1.2 1.2 0 1 0-1.7 1.7l2.21 2.21a1.2 1.2 0 0 0 1.71-.01l4.25-4.38Z"
+        />
+      );
+
+    case 'alert':
+      return (
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M10.7 3.7a1.5 1.5 0 0 1 2.6 0l8.2 14.3A1.5 1.5 0 0 1 20.2 20.25H3.8A1.5 1.5 0 0 1 2.5 18l8.2-14.3Zm1.3 5a1.1 1.1 0 0 0-1.1 1.1v3.8a1.1 1.1 0 1 0 2.2 0V9.8A1.1 1.1 0 0 0 12 8.7Zm0 7.1a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z"
+        />
+      );
+
     case 'reducedMotion':
       return (
-        <>
-          <rect x="3" y="5" width="18" height="14" />
-          <line x1="8" y1="12" x2="16" y2="12" />
-        </>
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M4.5 5A2.5 2.5 0 0 0 2 7.5v9A2.5 2.5 0 0 0 4.5 19h15a2.5 2.5 0 0 0 2.5-2.5v-9A2.5 2.5 0 0 0 19.5 5h-15Zm3 5.75a1.25 1.25 0 1 0 0 2.5h9a1.25 1.25 0 1 0 0-2.5h-9Z"
+        />
       );
+
     case 'youtube':
       return (
-        <>
-          <rect x="2.5" y="5" width="19" height="14" />
-          <polygon points="10,8.5 16,12 10,15.5" fill="currentColor" stroke="none" />
-        </>
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M4.75 5A2.75 2.75 0 0 0 2 7.75v8.5A2.75 2.75 0 0 0 4.75 19h14.5A2.75 2.75 0 0 0 22 16.25v-8.5A2.75 2.75 0 0 0 19.25 5H4.75ZM10 8.8a.75.75 0 0 1 1.14-.64l5.2 3.2a.75.75 0 0 1 0 1.28l-5.2 3.2A.75.75 0 0 1 10 15.2V8.8Z"
+        />
       );
+
     case 'database':
       return (
-        <>
-          <ellipse cx="12" cy="6" rx="7.5" ry="2.5" />
-          <path d="M4.5 6v6c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6" />
-          <path d="M4.5 12v6c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-6" />
-        </>
+        <g fill="currentColor">
+          <ellipse cx="12" cy="6" rx="7.5" ry="2.75" />
+          <path d="M4.5 8.5v3.25c0 1.52 3.36 2.75 7.5 2.75s7.5-1.23 7.5-2.75V8.5c-1.7 1.18-4.55 1.75-7.5 1.75s-5.8-.57-7.5-1.75Z" />
+          <path d="M4.5 14.25v3.5c0 1.52 3.36 2.75 7.5 2.75s7.5-1.23 7.5-2.75v-3.5c-1.7 1.18-4.55 1.75-7.5 1.75s-5.8-.57-7.5-1.75Z" />
+        </g>
       );
   }
 }
 
 export const MeIcon: React.FC<MeIconProps> = ({
   name,
-  size = 18,
+  size = 20,
   label,
   title,
   color = 'currentColor',
-  strokeWidth = 1.75,
   className,
 }) => {
   const accessibleLabel = label ?? DEFAULT_LABELS[name];
@@ -324,10 +454,7 @@ export const MeIcon: React.FC<MeIconProps> = ({
       height={size}
       viewBox="0 0 24 24"
       fill="none"
-      stroke={color}
-      strokeWidth={strokeWidth}
-      strokeLinecap="square"
-      strokeLinejoin="miter"
+      color={color}
       role="img"
       aria-label={accessibleLabel}
       className={className}

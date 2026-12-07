@@ -95,6 +95,7 @@ export const MeDialog: React.FC<{
             style={{
               background: 'var(--surface-elevated)',
               border: '1px solid var(--border-strong)',
+              borderRadius: 'var(--radius-major)',
               padding: '24px',
               display: 'flex',
               flexDirection: 'column',
@@ -165,6 +166,8 @@ export const MeToastViewport: React.FC<{
             background: 'var(--me-logo-bg)',
             color: 'var(--me-ivory)',
             border: '1px solid var(--border-strong)',
+            borderRadius: 'var(--radius-secondary)',
+            overflow: 'hidden',
           }}
         >
           <div style={{ width: 4, background: toneBar[toast.tone] }} />

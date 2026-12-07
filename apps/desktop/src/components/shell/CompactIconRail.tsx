@@ -1,6 +1,7 @@
 import React from 'react';
+import { m } from 'motion/react';
 import { MeIcon, type MeIconName } from '../../icons/MeIcon';
-import { NavActiveIndicator } from '../../motion/MotionPrimitives';
+import { ME_TRANSITION } from '../../motion/tokens';
 import { MeTooltip } from '../primitives/FeedbackAndOverlays';
 
 export type RailRouteId =
@@ -39,7 +40,7 @@ export interface CompactIconRailProps {
   onToggleTheme: () => void;
   reducedMotion: boolean;
   onToggleReducedMotion: () => void;
-  onOpenDesignSystem: () => void;
+  onOpenSettings: () => void;
 }
 
 export const CompactIconRail: React.FC<CompactIconRailProps> = ({
@@ -49,59 +50,63 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
   onToggleTheme,
   reducedMotion,
   onToggleReducedMotion,
-  onOpenDesignSystem,
+  onOpenSettings,
 }) => {
+  const isIvory = theme === 'ivory';
+  const inactiveInk = isIvory ? '#66625A' : '#8E8A80';
+
   return (
     <aside
       aria-label="Primary ME. navigation"
       style={{
         width: 72,
-        background: '#111111',
-        color: '#F2EFE6',
-        borderRight: '1px solid #2A2A28',
+        margin: '14px 0 14px 16px',
+        height: 'calc(100vh - 28px)',
+        maxHeight: 'calc(100vh - 28px)',
+        background: 'var(--surface-rail)',
+        borderRadius: 'var(--radius-nav)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '16px 0',
+        padding: '12px 0',
         position: 'sticky',
-        top: 0,
-        height: '100vh',
+        top: 14,
         flexShrink: 0,
+        overflowY: 'auto',
+        scrollbarWidth: 'none',
         zIndex: 30,
       }}
     >
       {/* Locked ME. Wordmark Badge */}
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', width: '100%' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', width: '100%' }}>
         <MeTooltip text="ME. — Become who you intend to be." placement="right">
           <div
             style={{
-              width: 48,
-              height: 44,
+              width: 44,
+              height: 38,
               background: '#111111',
-              border: '1px solid #3C3B37',
+              borderRadius: 'var(--radius-button)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               userSelect: 'none',
             }}
           >
-            <span className="type-wordmark" style={{ fontSize: '1.125rem', color: '#F2EFE6' }}>
+            <span className="type-wordmark" style={{ fontSize: '1rem', color: '#F2EFE6' }}>
               ME.
             </span>
           </div>
         </MeTooltip>
 
-        <div style={{ width: '100%', height: 1, background: '#242422' }} />
-
-        {/* Icon-Led Vertical Navigation */}
+        {/* Bold ME Glyphs Navigation */}
         <nav
           aria-label="Workspaces"
           style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: '4px',
+            gap: '3px',
             width: '100%',
           }}
         >
@@ -109,109 +114,131 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
             const active = dest.id === activeRoute;
             return (
               <MeTooltip key={dest.id} text={dest.label} placement="right">
-                <button
+                <m.button
                   type="button"
                   aria-label={dest.label}
                   aria-current={active ? 'page' : undefined}
+                  whileTap={reducedMotion ? undefined : { scale: 0.94 }}
+                  transition={ME_TRANSITION.snap}
                   onClick={() => onSelectRoute(dest.id)}
                   style={{
                     position: 'relative',
-                    width: 48,
-                    height: 42,
+                    width: 44,
+                    height: 38,
+                    borderRadius: 'var(--radius-nav-active)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    background: active ? '#222220' : 'transparent',
-                    color: active ? '#F2EFE6' : '#8E8A80',
+                    background: 'transparent',
+                    color: active ? '#111111' : inactiveInk,
                     border: 'none',
                     cursor: 'pointer',
-                    transition: reducedMotion ? 'none' : 'color 120ms ease, background-color 120ms ease',
+                    transition: reducedMotion ? 'none' : 'color 160ms ease',
                   }}
                 >
-                  {active && <NavActiveIndicator layoutId="me-rail-active" reduced={reducedMotion} />}
-                  <MeIcon name={dest.icon} size={19} label={dest.label} />
-                </button>
+                  {active && (
+                    <m.span
+                      layoutId="me-rail-active-pill"
+                      transition={reducedMotion ? { duration: 0 } : ME_TRANSITION.snap}
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        borderRadius: 'var(--radius-nav-active)',
+                        background: 'var(--me-vermilion)',
+                        zIndex: 0,
+                      }}
+                    />
+                  )}
+                  <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex' }}>
+                    <MeIcon name={dest.icon} size={24} label={dest.label} />
+                  </span>
+                </m.button>
               </MeTooltip>
             );
           })}
         </nav>
       </div>
 
-      {/* Utility & Developer-Only Design System Switch */}
+      {/* Restrained Utility Controls (DS developer preview hidden from normal UI) */}
       <div
         style={{
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: '6px',
+          gap: '3px',
           width: '100%',
-          borderTop: '1px solid #242422',
-          paddingTop: '12px',
         }}
       >
-        <MeTooltip text={theme === 'ivory' ? 'Switch to Carbon' : 'Switch to Warm Ivory'} placement="right">
-          <button
+        <MeTooltip text={isIvory ? 'Carbon appearance' : 'Warm Ivory appearance'} placement="right">
+          <m.button
             type="button"
             aria-label="Toggle colour theme"
-            aria-pressed={theme === 'ivory'}
+            aria-pressed={isIvory}
+            whileTap={reducedMotion ? undefined : { scale: 0.92 }}
             onClick={onToggleTheme}
             style={{
-              width: 44,
-              height: 36,
+              width: 38,
+              height: 34,
+              borderRadius: 'var(--radius-button)',
               background: 'transparent',
-              border: '1px solid #2D2D2A',
-              color: '#BBB7AC',
+              border: 'none',
+              color: inactiveInk,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
             }}
           >
-            <MeIcon name={theme === 'ivory' ? 'moon' : 'sun'} size={16} label="Toggle colour theme" />
-          </button>
+            <MeIcon name={isIvory ? 'themeDark' : 'themeLight'} size={20} label="Toggle colour theme" />
+          </m.button>
         </MeTooltip>
 
-        <MeTooltip text={reducedMotion ? 'Reduced Motion: ON' : 'Reduced Motion: OFF'} placement="right">
-          <button
+        <MeTooltip text={reducedMotion ? 'Reduced motion on' : 'Reduced motion off'} placement="right">
+          <m.button
             type="button"
             aria-label="Toggle reduced motion"
             aria-pressed={reducedMotion}
+            whileTap={reducedMotion ? undefined : { scale: 0.92 }}
             onClick={onToggleReducedMotion}
             style={{
-              width: 44,
-              height: 36,
-              background: reducedMotion ? '#FF5934' : 'transparent',
-              border: `1px solid ${reducedMotion ? '#FF5934' : '#2D2D2A'}`,
-              color: reducedMotion ? '#111111' : '#BBB7AC',
+              width: 38,
+              height: 34,
+              borderRadius: 'var(--radius-button)',
+              background: reducedMotion ? 'var(--surface-interactive)' : 'transparent',
+              border: 'none',
+              color: reducedMotion ? 'var(--accent-action)' : inactiveInk,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
             }}
           >
-            <MeIcon name="reducedMotion" size={16} label="Toggle reduced motion" />
-          </button>
+            <MeIcon name="reducedMotion" size={19} label="Toggle reduced motion" />
+          </m.button>
         </MeTooltip>
 
-        <MeTooltip text="Developer Preview: Design System & Spikes" placement="right">
-          <button
+        <MeTooltip text="Settings" placement="right">
+          <m.button
             type="button"
-            aria-label="Open developer design system preview"
-            onClick={onOpenDesignSystem}
-            className="type-timer"
+            aria-label="Settings"
+            whileTap={reducedMotion ? undefined : { scale: 0.92 }}
+            onClick={onOpenSettings}
             style={{
-              width: 44,
+              width: 38,
               height: 34,
-              background: '#1C1C1B',
-              border: '1px solid #3C3B37',
-              color: '#D9BD86',
-              fontSize: '0.6875rem',
-              letterSpacing: '0.06em',
+              borderRadius: 'var(--radius-button)',
+              background: 'transparent',
+              border: 'none',
+              color: inactiveInk,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
               cursor: 'pointer',
             }}
           >
-            DS
-          </button>
+            <MeIcon name="settings" size={20} label="Settings" />
+          </m.button>
         </MeTooltip>
       </div>
     </aside>

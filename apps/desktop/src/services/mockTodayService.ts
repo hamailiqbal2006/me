@@ -20,7 +20,7 @@ const TODAY_DATE: LocalDateString = '2026-12-07';
 const SEED_TASKS: Task[] = [
   {
     id: '0193f8a0-1001-7000-8000-000000000001',
-    title: 'Systems Architecture Brief — Memory Model',
+    title: 'Systems architecture brief',
     status: 'completed',
     priority: 'p1',
     estimatedMinutes: 35,
@@ -34,52 +34,52 @@ const SEED_TASKS: Task[] = [
   },
   {
     id: '0193f8a0-1002-7000-8000-000000000002',
-    title: 'Neural Scaling Laws — Video Seg 04',
-    status: 'in_progress',
-    priority: 'p1',
-    estimatedMinutes: 25,
+    title: 'Review lecture notes',
+    status: 'completed',
+    priority: 'p2',
+    estimatedMinutes: 15,
+    actualMinutes: 14,
     protectedReason: 'none',
     xpEligible: true,
+    completedAtUtc: '2026-12-07T06:30:00Z',
     version: 1,
-    hlcTimestamp: '2026-12-07T06:00:00Z#001',
+    hlcTimestamp: '2026-12-07T06:30:00Z#001',
     originDeviceId: DEVICE_ID,
   },
   {
     id: '0193f8a0-1003-7000-8000-000000000003',
-    title: 'Contract Audit — Focus Block',
+    title: 'Contract audit and verification',
     status: 'scheduled',
     priority: 'p1',
     estimatedMinutes: 45,
     protectedReason: 'none',
     xpEligible: true,
     version: 1,
-    hlcTimestamp: '2026-12-07T06:05:00Z#001',
+    hlcTimestamp: '2026-12-07T09:00:00Z#001',
     originDeviceId: DEVICE_ID,
   },
   {
     id: '0193f8a0-1004-7000-8000-000000000004',
-    title: 'FSRS Retention Queue (18 Cards)',
-    status: 'completed',
-    priority: 'p2',
-    estimatedMinutes: 12,
-    actualMinutes: 11,
+    title: 'LLM Fundamentals — Session 04',
+    status: 'in_progress',
+    priority: 'p1',
+    estimatedMinutes: 20,
     protectedReason: 'none',
     xpEligible: true,
-    completedAtUtc: '2026-12-07T08:15:00Z',
     version: 1,
-    hlcTimestamp: '2026-12-07T08:15:00Z#001',
+    hlcTimestamp: '2026-12-07T12:00:00Z#001',
     originDeviceId: DEVICE_ID,
   },
   {
     id: '0193f8a0-1005-7000-8000-000000000005',
-    title: 'DDIA Ch. 7 — Transactions & Snapshots',
+    title: 'Evening reading: Chapter 7',
     status: 'scheduled',
     priority: 'p2',
     estimatedMinutes: 30,
     protectedReason: 'none',
     xpEligible: true,
     version: 1,
-    hlcTimestamp: '2026-12-07T09:00:00Z#001',
+    hlcTimestamp: '2026-12-07T15:30:00Z#001',
     originDeviceId: DEVICE_ID,
   },
 ];
@@ -87,7 +87,7 @@ const SEED_TASKS: Task[] = [
 const SEED_EVENTS: CalendarEvent[] = [
   {
     id: '0193f8a0-2001-7000-8000-000000000001',
-    title: 'Systems Architecture Brief',
+    title: 'Systems architecture brief',
     sourceType: 'task_block',
     sourceRefId: SEED_TASKS[0].id,
     startUtc: '2026-12-07T04:00:00Z',
@@ -102,22 +102,22 @@ const SEED_EVENTS: CalendarEvent[] = [
   },
   {
     id: '0193f8a0-2002-7000-8000-000000000002',
-    title: 'Neural Scaling Laws — Seg 04',
+    title: 'Review lecture notes',
     sourceType: 'study_session',
     sourceRefId: SEED_TASKS[1].id,
     startUtc: '2026-12-07T06:30:00Z',
-    endUtc: '2026-12-07T06:55:00Z',
+    endUtc: '2026-12-07T06:45:00Z',
     timezoneId: 'Asia/Karachi',
     localDate: TODAY_DATE,
-    isHardBlock: true,
-    status: 'active',
+    isHardBlock: false,
+    status: 'completed',
     version: 1,
     hlcTimestamp: '2026-12-07T06:30:00Z#001',
     originDeviceId: DEVICE_ID,
   },
   {
     id: '0193f8a0-2003-7000-8000-000000000003',
-    title: 'Contract Audit — Deep Focus',
+    title: 'Contract audit and verification',
     sourceType: 'task_block',
     sourceRefId: SEED_TASKS[2].id,
     startUtc: '2026-12-07T09:00:00Z',
@@ -132,22 +132,22 @@ const SEED_EVENTS: CalendarEvent[] = [
   },
   {
     id: '0193f8a0-2004-7000-8000-000000000004',
-    title: 'FSRS Retention Queue',
+    title: 'LLM Fundamentals — Session 04',
     sourceType: 'study_session',
     sourceRefId: SEED_TASKS[3].id,
-    startUtc: '2026-12-07T11:30:00Z',
-    endUtc: '2026-12-07T11:42:00Z',
+    startUtc: '2026-12-07T12:00:00Z',
+    endUtc: '2026-12-07T12:20:00Z',
     timezoneId: 'Asia/Karachi',
     localDate: TODAY_DATE,
-    isHardBlock: false,
-    status: 'completed',
+    isHardBlock: true,
+    status: 'active',
     version: 1,
-    hlcTimestamp: '2026-12-07T11:30:00Z#001',
+    hlcTimestamp: '2026-12-07T12:00:00Z#001',
     originDeviceId: DEVICE_ID,
   },
   {
     id: '0193f8a0-2005-7000-8000-000000000005',
-    title: 'DDIA Ch. 7 Reading',
+    title: 'Evening reading: Chapter 7',
     sourceType: 'task_block',
     sourceRefId: SEED_TASKS[4].id,
     startUtc: '2026-12-07T15:30:00Z',
@@ -208,15 +208,12 @@ const SEED_PRAYERS: PrayerRecord[] = [
 
 export interface TodayLearningFeatureDto {
   courseTitle: string;
-  segmentLabel: string;
-  segmentTitle: string;
+  upNextTimeLabel: string;
+  sessionProgressLabel: string;
+  remainingLabel: string;
+  progressPercent: number;
   resumePositionLabel: string;
-  segmentRangeLabel: string;
-  segmentDurationMinutes: number;
-  reminderLeadMinutes: number;
-  assessmentQuestionCount: number;
   notesAnchoredCount: number;
-  sourceKind: 'YouTube Segment';
 }
 
 export class MockTodayService implements IChronosService {
@@ -377,16 +374,13 @@ export class MockTodayService implements IChronosService {
 
   getFeaturedLearningSession(): TodayLearningFeatureDto {
     return {
-      courseTitle: 'CS224N — Neural Scaling & Attention',
-      segmentLabel: 'SEGMENT 04 / 12',
-      segmentTitle: 'Scaling Laws & Compute-Optimal Training',
+      courseTitle: 'LLM Fundamentals.',
+      upNextTimeLabel: 'Up next · 17:00',
+      sessionProgressLabel: 'Session 04 of 12',
+      remainingLabel: '20 min remaining',
+      progressPercent: 33,
       resumePositionLabel: '14:20',
-      segmentRangeLabel: '14:20 — 38:00',
-      segmentDurationMinutes: 24,
-      reminderLeadMinutes: 10,
-      assessmentQuestionCount: 3,
-      notesAnchoredCount: 4,
-      sourceKind: 'YouTube Segment',
+      notesAnchoredCount: 3,
     };
   }
 }

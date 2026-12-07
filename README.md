@@ -9,7 +9,7 @@
 ## Project Status
 
 - **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 01.1 — Kinetic Editorial Today Prototype` *(Completed, awaiting visual approval)*
+- **Current Phase:** `Phase 01.2 — Kinetic Editorial Refined & ME Glyphs` *(Completed, awaiting visual approval)*
 - **Next Permitted Phase:** `Phase 02 — Progression Spec & Sculptural Assets Approval` *(awaiting explicit user approval)*
 
 ---
@@ -17,7 +17,7 @@
 ## Workspace Structure
 
 - `packages/contracts/` — Canonical TypeScript domain models (22 entities) & typed service interfaces (`@me/contracts`).
-- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring the Kinetic Editorial Design System Preview and S01/S02 validation spikes.
+- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring the refined **Today** workspace (default) and developer-only Design System Preview (`Ctrl+Shift+D` or `?view=ds`).
 - `docs/` — Authoritative project specifications.
 
 ---

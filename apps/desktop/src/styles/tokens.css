@@ -10,13 +10,7 @@
   --me-mineral: #6F9D83;
   --me-champagne: #D9BD86;
 
-  /* ==========================================================================
-     ACCESSIBILITY-VERIFIED SEMANTIC ACCENT PAIRS
-     - Vermilion (#FF5934) uses #111111 dark ink (~5.6:1 contrast, AA pass).
-     - Mineral Green (#6F9D83) uses #111111 dark ink (~6.1:1 contrast, AA pass).
-     - Champagne (#D9BD86) uses #111111 dark ink (~10.3:1 contrast, AAA pass).
-     - Electric Cobalt (#4263EB) solid fill uses #FFFFFF light ink (~5.1:1 AA).
-     ========================================================================== */
+  /* Accessibility-verified foreground pairs on solid chromatic fills */
   --me-on-vermilion: #111111;
   --me-on-mineral: #111111;
   --me-on-champagne: #111111;
@@ -39,16 +33,21 @@
   --space-5: 1.5rem;   /* 24px */
   --space-6: 2rem;     /* 32px */
   --space-7: 3rem;     /* 48px */
-  --space-8: 4rem;     /* 64px */
 
   /* ==========================================================================
-     RADII & BORDERS (SHARP EDITORIAL GEOMETRY)
+     REFINED CORNER RADIUS TOKENS (KINETIC EDITORIAL — REFINED)
      ========================================================================== */
+  --radius-major: 22px;      /* 18–24px: primary learning, progress, focus, faith, schedule */
+  --radius-secondary: 14px;  /* 12–16px: secondary cards, inputs, dialogs, expanded drawers */
+  --radius-button: 12px;     /* 10–14px: buttons & compact action chips */
+  --radius-nav: 20px;        /* 18–22px: floating compact navigation rail */
+  --radius-nav-active: 13px; /* 12–14px: active navigation pill */
+  --radius-pill: 9999px;     /* circular controls & full-rounded progress tracks */
+
+  /* Legacy aliases kept compatible for internal Design System Preview */
   --radius-none: 0px;
-  --radius-xs: 2px;
-  --radius-sm: 4px;
-  --border-thin: 1px;
-  --border-medium: 2px;
+  --radius-xs: var(--radius-button);
+  --radius-sm: var(--radius-secondary);
 
   /* ==========================================================================
      Z-INDEX LAYERS
@@ -61,60 +60,66 @@
 }
 
 /* ============================================================================
-   CARBON FOUNDATION (DEFAULT DARK EDITORIAL THEME)
+   CARBON FOUNDATION (PRIMARY DARK APPEARANCE)
    ============================================================================ */
 [data-theme='carbon'] {
   --surface-canvas: #151515;
   --surface-sunken: #111111;
   --surface-elevated: #1D1D1B;
-  --surface-interactive: #242422;
-  --surface-hover: #2C2C29;
+  --surface-interactive: #252522;
+  --surface-hover: #2E2E2B;
+  --surface-rail: #111111;
+  --surface-faith: rgba(111, 157, 131, 0.13);
+  --surface-champagne-soft: rgba(217, 189, 134, 0.14);
 
-  --border-hairline: #2D2D2A;
-  --border-strong: #4A4944;
+  --border-hairline: rgba(242, 239, 230, 0.08);
+  --border-strong: rgba(242, 239, 230, 0.18);
   --border-focus: #F2EFE6;
 
   --ink-primary: #F2EFE6;
-  --ink-secondary: #BBB7AC; /* ~9.0:1 on #151515 */
-  --ink-muted: #8E8A80;     /* ~5.1:1 on #151515 (WCAG AA) */
+  --ink-secondary: #B7B3A8;
+  --ink-muted: #8E8A80;
   --ink-inverse: #151515;
 
   --accent-action: var(--me-vermilion);
-  --accent-learn: #7894FF; /* High-contrast cobalt ink on #151515 (~6.2:1) */
+  --accent-learn: #7894FF;
   --accent-learn-fill: var(--me-cobalt);
   --accent-complete: var(--me-mineral);
   --accent-prestige: var(--me-champagne);
 }
 
 /* ============================================================================
-   WARM IVORY EDITORIAL LIGHT THEME
+   WARM IVORY FOUNDATION (DELIBERATELY STYLED LIGHT APPEARANCE)
    ============================================================================ */
 [data-theme='ivory'] {
   --surface-canvas: #F2EFE6;
-  --surface-sunken: #E7E2D5;
-  --surface-elevated: #FAF8F2;
-  --surface-interactive: #EAE5D9;
-  --surface-hover: #DFD9CA;
+  --surface-sunken: #E7E1D3;
+  --surface-elevated: #FAF7F0;
+  --surface-interactive: #EAE4D6;
+  --surface-hover: #DFD8C8;
+  --surface-rail: #E8E2D4;
+  --surface-faith: rgba(111, 157, 131, 0.17);
+  --surface-champagne-soft: rgba(217, 189, 134, 0.28);
 
-  --border-hairline: #CFC9BA;
-  --border-strong: #8F897B;
+  --border-hairline: rgba(21, 21, 21, 0.09);
+  --border-strong: rgba(21, 21, 21, 0.2);
   --border-focus: #151515;
 
   --ink-primary: #151515;
-  --ink-secondary: #413F3A; /* ~9.2:1 on #F2EFE6 */
-  --ink-muted: #625E56;     /* ~5.5:1 on #F2EFE6 (WCAG AA) */
+  --ink-secondary: #48453F;
+  --ink-muted: #6A665E;
   --ink-inverse: #F2EFE6;
 
-  --accent-action: #C93818; /* Darkened vermilion ink on Ivory (~5.1:1 AA) */
-  --accent-learn: #2D4ED4;  /* Darkened cobalt ink on Ivory (~5.8:1 AA) */
+  --accent-action: #D8401E;
+  --accent-learn: #2D4ED4;
   --accent-learn-fill: var(--me-cobalt);
-  --accent-complete: #386950; /* Darkened mineral ink on Ivory (~5.6:1 AA) */
-  --accent-prestige: #785D26; /* Darkened champagne ink on Ivory (~5.4:1 AA) */
+  --accent-complete: #3D7357;
+  --accent-prestige: #7D5E23;
 }
 
 /* ============================================================================
-   TYPOGRAPHY TOKENS
-   ============================================================================ */
+   TYPOGRAPHY TOKENS (REFINED HIERARCHY)
+   ========================================================================== */
 .type-wordmark {
   font-family: var(--font-display);
   font-weight: 900;
@@ -126,23 +131,23 @@
 .type-hero {
   font-family: var(--font-display);
   font-weight: 900;
-  font-size: clamp(2.5rem, 4.5vw, 4.25rem);
-  letter-spacing: -0.04em;
+  font-size: clamp(2.35rem, 3.6vw, 3.25rem);
+  letter-spacing: -0.045em;
   line-height: 0.94;
 }
 
 .type-workspace {
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(1.625rem, 2.4vw, 2.25rem);
+  font-size: clamp(1.5rem, 2.3vw, 2.125rem);
   letter-spacing: -0.03em;
-  line-height: 1.05;
+  line-height: 1.06;
 }
 
 .type-metric {
   font-family: var(--font-display);
   font-weight: 900;
-  font-size: clamp(2.25rem, 3.8vw, 3.5rem);
+  font-size: clamp(2rem, 3.1vw, 2.85rem);
   letter-spacing: -0.04em;
   line-height: 0.95;
   font-variant-numeric: tabular-nums;
@@ -153,7 +158,7 @@
   font-weight: 800;
   font-size: 1.0625rem;
   letter-spacing: -0.02em;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .type-body {
@@ -167,17 +172,16 @@
 .type-label {
   font-family: var(--font-sans);
   font-weight: 600;
-  font-size: 0.6875rem;
-  letter-spacing: 0.1em;
-  line-height: 1.2;
-  text-transform: uppercase;
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
 }
 
 .type-caption {
   font-family: var(--font-sans);
   font-weight: 500;
-  font-size: 0.75rem;
-  letter-spacing: 0.01em;
+  font-size: 0.8125rem;
+  letter-spacing: 0;
   line-height: 1.35;
 }
 

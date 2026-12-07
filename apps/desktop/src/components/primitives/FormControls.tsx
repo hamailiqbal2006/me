@@ -6,7 +6,7 @@ const fieldBase: React.CSSProperties = {
   background: 'var(--surface-sunken)',
   color: 'var(--ink-primary)',
   border: '1px solid var(--border-strong)',
-  borderRadius: 'var(--radius-xs)',
+  borderRadius: 'var(--radius-secondary)',
   padding: '10px 12px',
   fontSize: '0.875rem',
   lineHeight: 1.4,
@@ -183,7 +183,7 @@ export const MeCheckbox: React.FC<{
         justifyContent: 'center',
       }}
     >
-      {checked && <MeIcon name="check" size={12} strokeWidth={2.5} />}
+      {checked && <MeIcon name="complete" size={12} />}
     </span>
     <span className="type-body" style={{ fontSize: '0.875rem' }}>
       {label}

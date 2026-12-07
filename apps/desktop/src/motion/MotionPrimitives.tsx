@@ -317,15 +317,16 @@ export const AnimatedProgressTrack: React.FC<{
   const isReduced = useEffectiveReducedMotion(reduced);
   const clamped = Math.max(0, Math.min(100, progress)) / 100;
   return (
-    <div
-      style={{
-        width: '100%',
-        height,
-        background: trackBackground,
-        border: trackBackground === 'var(--surface-sunken)' ? '1px solid var(--border-hairline)' : 'none',
-        overflow: 'hidden',
-      }}
-    >
+      <div
+        style={{
+          width: '100%',
+          height,
+          background: trackBackground,
+          borderRadius: 'var(--radius-pill)',
+          border: trackBackground === 'var(--surface-sunken)' ? '1px solid var(--border-hairline)' : 'none',
+          overflow: 'hidden',
+        }}
+      >
       <m.div
         initial={false}
         animate={{ scaleX: clamped }}
@@ -334,6 +335,7 @@ export const AnimatedProgressTrack: React.FC<{
           width: '100%',
           height: '100%',
           transformOrigin: 'left center',
+          borderRadius: 'var(--radius-pill)',
           background: accent,
         }}
       />
