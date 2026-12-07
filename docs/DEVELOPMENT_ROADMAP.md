@@ -1,7 +1,7 @@
 # ME. — Development Roadmap
 
 **Methodology:** Contract-First, Frontend-Led Incremental Delivery  
-**Current Phase:** Phase 02.2A — Character Progression Universe & Stylized 3D Prototypes *(Completed pending visual & creative approval; Phases 00–02.1.2 implemented)*  
+**Current Phase:** Phase 02.2A.1 — Chibi Collectible Benchmark (`Iron Man`) *(Completed pending visual approval; Phases 00–01.5 approved)*  
 
 ---
 

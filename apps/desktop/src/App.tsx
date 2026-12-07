@@ -34,6 +34,9 @@ export function App() {
   const initialReduced = params.get('reduced') === '1';
 
   const [viewMode, setViewMode] = useState<'today' | 'ds'>(initialMode);
+  const [dsInitialSection, setDsInitialSection] = useState<string | undefined>(
+    () => params.get('section') || undefined
+  );
   const [theme, setTheme] = useState<'carbon' | 'ivory'>(initialTheme);
   const [reducedMotion, setReducedMotion] = useState(initialReduced);
   const [startupMode, setStartupMode] = useState<StartupAnimationMode>(resolveInitialStartupMode);
@@ -99,7 +102,7 @@ export function App() {
           >
             ← Return to Today
           </button>
-          <DesignSystemPreview />
+          <DesignSystemPreview initialSectionOverride={dsInitialSection} />
         </div>
       ) : (
         <TodayWorkspace
@@ -110,6 +113,10 @@ export function App() {
           startupMode={startupMode}
           onChangeStartupMode={handleChangeStartupMode}
           startupPhase={startupPhase}
+          onOpenCharacterLab={() => {
+            setDsInitialSection('characters');
+            setViewMode('ds');
+          }}
         />
       )}
     </MeMotionProvider>

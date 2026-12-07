@@ -190,3 +190,32 @@ All six characters achieve strong instant silhouette recognition and responsive 
 - **Provenance Registry (`ASSET_PROVENANCE_REGISTRY`):** Maps all `100` character IDs via `verifyCharacterAssetIntegrity` (`licenseOrPermissionStatus: 'procedural_prototype_only_unlicensed_ip'`, creator metadata, file format, animation key bindings).
 - **Commercial IP Boundary:** `CHARACTER_THEME_PACK_MANIFEST.isCommercialDistributionAuthorized === false`. No scrapped stills, third-party model downloads, or external CDN textures are included. Public or commercial release requires either formal Marvel licensing or plugging in an original ME-owned hero/archetype pack via `@me/contracts`.
 - **Projected Offline Cache Budget:** For Phase `02.2B` desktop distribution of all 100 compressed Draco `.glb` + KTX2/WebP characters (`lightweight ~420 KB`, `standard ~780 KB`, `cinematic_heavy ~1,450 KB`), projected total storage ranges cleanly between **`37.2 MB` and `54.8 MB`** inside a **`120 MB`** desktop cache budget cap—strictly distinct from Phase `02.2A`'s measured runtime chunk size (`743.61 kB` compiled lazy JS chunk, `0 B` in `Today`).
+
+---
+
+## 7. Phase 02.2A.1 — Chibi Collectible Benchmark Correction (`Iron Man` Only)
+
+### 7.1 Rejected Procedural Mannequin Approach
+
+Phase `02.2A`'s tall humanoid Three.js primitive rigs (`LatheGeometry`/`SphereGeometry`/`CapsuleGeometry`) were visually rejected: undersized capsules for heads, exposed ball joints, long narrow limbs, thin waists, sphere hands, and overly reflective surfaces looked like robotic mannequins rather than premium collectibles. Visual effects alone were explicitly barred from masking anatomy flaws.
+
+### 7.2 Evaluated Modelling Toolchain & Selected Offline GLB Compiler
+
+- **Tool Availability Audit:** `where.exe blender` and `C:\Program Files\Blender Foundation` are absent on the local Windows host (`meshlab` also absent). Paid asset generation or third-party model ripping is strictly prohibited.
+- **Selected Pipeline:** Built an offline deterministic **Semi-Sharp Catmull-Clark Subdivision Surface + 19-Bone Rigged Binary glTF 2.0 (`.glb`) Compiler** (`tools/build_iron_man_chibi_glb.py`) using verified local `Python 3.14.5 + NumPy 2.5.2`, compiling continuous subdivided quad-cage armor shells (`26,356` vertices, `52,452` triangles across `65` primitives, `19` skeletal bones with smooth torso blending weights, `1,957,156` bytes uncompressed `.glb` -> `1.96 MB`) into `apps/desktop/src/characters/assets/iron_man_chibi.glb`, played back via `THREE.GLTFLoader` + `SkinnedMesh` articulation in `apps/desktop/src/characters/prototypes/ironMan.ts`.
+- **Linear Color Calibration:** Converted target satin-cartoon colors from sRGB into true glTF 2.0 linear PBR (`CrimsonArmorSatin`: `[0.39, 0.007, 0.012]`, roughness `0.34`, metalness `0.42`; `WarmGoldPlate`: `[0.89, 0.46, 0.028]`, roughness `0.28`, metalness `0.62`; `CyanRepulsorCore`: `[0.12, 0.72, 0.96]` + controlled emissive `[0.06, 0.62, 0.95]`).
+
+### 7.3 Corrected Proportions & Collectible Presentation
+
+- **Chibi Hero Ratio (`~2.35` heads height, `H = 2.00` units excluding pedestal):**
+  - **Oversized Sculpted Helmet (`44%`):** Flush nested Warm Gold faceplate with brow notch, dark eye socket bezels framing crisp cyan lenses, crown crest ridge, circular ear hubs, strong chin & mouth slit.
+  - **Compact Broad Torso (`32%`):** Broad barrel chest carapace, proud circular multi-ring beveled cyan Arc Reactor, gold abdominal armor bands, dorsal spine airbrake pack, compact hip armor.
+  - **Arms, Pauldrons & Oversized 5-Finger Hands:** Overlapping crimson/gold pauldrons concealing shoulder articulation, flared gauntlets, clenched left fist & splayed open 5-finger right palm aiming a glowing cyan palm repulsor.
+  - **Compact Grounded Legs (`25%`):** Thick thighs, beveled knee armor shields seamlessly covering joints, flared armored sabaton boots planted squarely in a wide bent-knee action squat on a red/gold/cyan-rimmed circular collectible plinth.
+- **Animations (`4.4s` 5-stage Entrance + Idle):** Grounded arrival -> armor/Arc Reactor/eye ignition -> repulsor flight hover -> compressed hero landing -> palm repulsor charge reveal -> restrained idle weight shift & reactor pulse. Reduced Motion renders the settled heroic pose with zero continuous spatial loops; visibility/offscreen listeners pause RAF completely.
+- **Measured Native WebView2 Performance (`docs/qa/phase-02.2a.1/`):** `60 FPS · 16.5–16.8 ms` (`107,192` rendered scene tris including plinth), `2.2 ms` cached GLB load, `28.8 MB` JS heap (`27.62 -> 37.56 MB` across spike), `0` console/page errors, `0 KB` loaded on default `Today` launch (`index` `503.74 kB`, lazy `CharacterLabPanel` `815.94 kB`).
+
+### 7.4 Pipeline Limitations & Production Recommendations
+
+- While semi-sharp Catmull-Clark quad cages produce dramatically tighter cartoon silhouette and seamless solid plates than raw primitives, the Python compiler lacks interactive freeform ZBrush/Blender brush sculpting, baked ambient-occlusion/curvature maps, UV-unwrapped micro-seam normal maps, and Draco mesh compression (`1.96 MB` uncompressed `.glb`; `~196–295 MB` if naive linear scaling were used for 100 uncompressed models without Draco).
+- Before expanding the remaining 5 prototypes or 94 roster slots in Phase `02.2B`, install Blender (`Draco glTF export`) or apply `gltfpack` compression targeting `~350–650 KB` per rigged chibi GLB so a 100-character pack stays comfortably inside the `120 MB` desktop budget.

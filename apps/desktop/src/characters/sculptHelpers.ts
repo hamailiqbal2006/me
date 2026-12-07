@@ -2,7 +2,12 @@ import * as THREE from 'three';
 
 export interface CharacterPrototypeController {
   readonly root: THREE.Group;
-  update(elapsedSec: number, mode: 'entrance' | 'idle' | 'static' | 'demotion' | 'reclaim', progress01: number, reducedMotion: boolean): void;
+  update(
+    elapsedSec: number,
+    mode: 'entrance' | 'idle' | 'static' | 'demotion' | 'reclaim' | 'neutral_inspect',
+    progress01: number,
+    reducedMotion: boolean
+  ): void;
   dispose(): void;
 }
 

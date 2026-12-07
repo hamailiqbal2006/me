@@ -14,6 +14,7 @@ import {
 import { getRankPresentationToken } from '../tokens/rankIdentity.ts';
 import {
   CharacterStageCanvas,
+  type InspectionViewPreset,
   type StagePlaybackMode,
   type StageTelemetrySnapshot,
 } from './CharacterStageCanvas.tsx';
@@ -98,12 +99,23 @@ export const CharacterLabPanel: React.FC<CharacterLabPanelProps> = ({
   }, []);
 
   const stageWrapperRef = useRef<HTMLDivElement | null>(null);
-  const initialProto = getCharacterById('daredevil') ?? CHARACTER_CATALOGUE[0];
+  const urlParams = new URLSearchParams(window.location.search);
+  const reqProto = urlParams.get('proto');
+  const reqCam = (urlParams.get('cam') as InspectionViewPreset | null) ?? 'default';
+  const reqStaticInspect = urlParams.get('staticInspect') === '1';
+
+  const initialProto =
+    (reqProto ? getCharacterById(reqProto) : undefined) ??
+    getCharacterById('iron_man') ??
+    CHARACTER_CATALOGUE[0];
 
   const [selectedId, setSelectedId] = useState<string>(initialProto.id);
-  const [playbackMode, setPlaybackMode] = useState<StagePlaybackMode>('entrance');
+  const [viewPreset, setViewPreset] = useState<InspectionViewPreset>(reqCam);
+  const [playbackMode, setPlaybackMode] = useState<StagePlaybackMode>(
+    reqStaticInspect ? 'neutral_inspect' : reqCam === 'hero_pose' || reqCam === 'closeup_hands' ? 'static' : 'entrance'
+  );
   const [playbackNonce, setPlaybackNonce] = useState(1);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(reqStaticInspect || reqCam === 'hero_pose' || reqCam === 'closeup_hands');
   const [isLockedSim, setIsLockedSim] = useState(false);
   const [forceFallback, setForceFallback] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -114,7 +126,7 @@ export const CharacterLabPanel: React.FC<CharacterLabPanelProps> = ({
   const [telemetry, setTelemetry] = useState<StageTelemetrySnapshot | null>(null);
   const [spikeReport, setSpikeReport] = useState<RenderingSpikeReport | null>(null);
   const [simPeakLevel, setSimPeakLevel] = useState<number>(92);
-  const [simCurrentLevel, setSimCurrentLevel] = useState<number>(9);
+  const [simCurrentLevel, setSimCurrentLevel] = useState<number>(initialProto.level);
   const [simNotice, setSimNotice] = useState<string>('Prototype showcase ready — drag viewport to orbit.');
 
   const selectedCharacter = useMemo(
@@ -314,6 +326,7 @@ export const CharacterLabPanel: React.FC<CharacterLabPanelProps> = ({
           isLocked={isLockedSim}
           forceFallback={forceFallback}
           paused={paused}
+          viewPreset={viewPreset}
           onPlaybackComplete={(doneMode) => {
             if (doneMode === 'entrance' || doneMode === 'reclaim') {
               setPlaybackMode('idle');
@@ -411,6 +424,7 @@ export const CharacterLabPanel: React.FC<CharacterLabPanelProps> = ({
             type="button"
             data-testid="lab-replay-btn"
             onClick={() => {
+              setViewPreset('default');
               setPaused(false);
               setPlaybackMode('entrance');
               setPlaybackNonce((n) => n + 1);
@@ -434,7 +448,11 @@ export const CharacterLabPanel: React.FC<CharacterLabPanelProps> = ({
           <button
             type="button"
             data-testid="lab-pause-btn"
-            onClick={() => setPaused((p) => !p)}
+            onClick={() => {
+              setViewPreset('default');
+              setPaused((p) => !p);
+              if (playbackMode === 'neutral_inspect') setPlaybackMode('idle');
+            }}
             style={stageBtnStyle(theme, false)}
           >
             {paused ? 'Resume Idle' : 'Static Pose'}
@@ -595,6 +613,32 @@ export const CharacterLabPanel: React.FC<CharacterLabPanelProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {(
+            [
+              ['hero_pose', 'Hero Pose', 'static'],
+              ['front', 'Front', 'neutral_inspect'],
+              ['three_quarter', '3/4', 'neutral_inspect'],
+              ['side', 'Side', 'neutral_inspect'],
+              ['rear', 'Rear', 'neutral_inspect'],
+              ['closeup_helmet', 'Helmet', 'neutral_inspect'],
+              ['closeup_hands', 'Hands & Armor', 'static'],
+            ] as const
+          ).map(([preset, label, pMode]) => (
+            <button
+              key={preset}
+              type="button"
+              data-testid={`inspect-preset-${preset}`}
+              onClick={() => {
+                setViewPreset(preset);
+                setPaused(true);
+                setPlaybackMode(pMode);
+                setPlaybackNonce((n) => n + 1);
+              }}
+              style={chipActionStyle(viewPreset === preset)}
+            >
+              {label}
+            </button>
+          ))}
           <button
             type="button"
             onClick={() => triggerSimulatedLifecycle('unlock')}

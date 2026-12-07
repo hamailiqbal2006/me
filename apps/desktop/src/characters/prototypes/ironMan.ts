@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import {
-  buildArticulatedHeroRig,
-  type CharacterPrototypeController,
-  disposePrototypeHierarchy,
-} from '../sculptHelpers.ts';
-import { createChestEmblemTexture, createHeroFaceTexture } from '../textures.ts';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { CharacterPrototypeController } from '../sculptHelpers.ts';
+import { disposePrototypeHierarchy } from '../sculptHelpers.ts';
+import ironManChibiUrl from '../assets/iron_man_chibi.glb?url';
+
+export interface IronManTelemetryInfo {
+  readonly assetLoadMs: number;
+  readonly assetUrl: string;
+}
 
 function clamp01(x: number): number {
   return Math.min(1, Math.max(0, x));
@@ -16,284 +19,312 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Prototype 3 — Tony Stark (Iron Man — Bleeding Edge) — Level 45 Ascent Armor.
- * Signature visual identity: metallic crimson & brushed-gold nanotech plates locking onto a dark
- * undersuit chassis in clean sequence, radiant cyan triangular Arc Reactor + visor ignition,
- * rotating holographic HUD wrist rings, and dual palm + boot repulsor propulsion hover.
+ * Prototype — Tony Stark (Iron Man — Level 45 Ascent Chibi Collectible)
+ * Loads the offline-compiled, Catmull-Clark subdivided, 19-bone rigged binary GLB asset
+ * (`apps/desktop/src/characters/assets/iron_man_chibi.glb`) and animates skeletal bones
+ * directly with smooth anticipation, repulsor levitation, landing compression, and hero idle.
  */
-export function createIronManPrototype(): CharacterPrototypeController {
+export function createIronManPrototype(
+  onAssetLoaded?: (info: IronManTelemetryInfo) => void
+): CharacterPrototypeController {
   const root = new THREE.Group();
+  const modelHolder = new THREE.Group();
+  root.add(modelHolder);
 
-  const faceTex = createHeroFaceTexture('iron_man');
-  const chestTex = createChestEmblemTexture('iron_man');
-
-  const undersuitMat = new THREE.MeshStandardMaterial({
-    color: '#1E242E',
-    roughness: 0.42,
-    metalness: 0.72,
-  });
-  const crimsonArmor = new THREE.MeshPhysicalMaterial({
-    color: '#B51622',
-    roughness: 0.22,
-    metalness: 0.82,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.12,
-  });
-  const goldArmor = new THREE.MeshPhysicalMaterial({
-    color: '#F2BC46',
-    roughness: 0.24,
-    metalness: 0.88,
-    clearcoat: 0.85,
-  });
-  const chestPlateMat = new THREE.MeshPhysicalMaterial({
-    map: chestTex,
-    roughness: 0.2,
-    metalness: 0.82,
-    clearcoat: 0.85,
-  });
-  const helmetFaceMat = new THREE.MeshPhysicalMaterial({
-    map: faceTex,
-    roughness: 0.2,
-    metalness: 0.82,
-    clearcoat: 0.88,
-  });
-  const cyanReactorMat = new THREE.MeshStandardMaterial({
-    color: '#8CF0FF',
-    emissive: '#40C9FF',
-    emissiveIntensity: 2.2,
-    roughness: 0.1,
-    metalness: 0.2,
-  });
-  const repulsorJetMat = new THREE.MeshBasicMaterial({
-    color: '#7CE8FF',
+  // Clean subtle ground/repulsor ring effect rendered strictly during Stage 3–5 animation (opacity 0 in static views!)
+  const repulsorHaloMat = new THREE.MeshBasicMaterial({
+    color: '#63E5FF',
     transparent: true,
     opacity: 0,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
+  const repulsorGroundRing = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.56, 48), repulsorHaloMat);
+  repulsorGroundRing.rotation.x = -Math.PI / 2;
+  repulsorGroundRing.position.y = 0.015;
+  root.add(repulsorGroundRing);
 
-  const rig = buildArticulatedHeroRig({
-    scale: 1.01,
-    chestWidthScale: 1.07,
-    waistWidthScale: 0.92,
-    limbThickness: 1.0,
-    headScale: 1.0,
-    primaryMat: crimsonArmor,
-    secondaryMat: crimsonArmor,
-    gloveMat: crimsonArmor,
-    bootMat: crimsonArmor,
-    beltMat: goldArmor,
-    faceMat: helmetFaceMat,
-    torsoFrontMat: chestPlateMat,
-  });
-  root.add(rig.root);
-
-  // Snap-on armor plate overlays that start disengaged during entrance and lock onto joints cleanly
-  const armorPlates: Array<{
-    mesh: THREE.Mesh;
-    targetPos: THREE.Vector3;
-    startPos: THREE.Vector3;
-    startP: number;
-    endP: number;
-  }> = [];
-
-  const registerPlate = (
-    mesh: THREE.Mesh,
-    parent: THREE.Object3D,
-    targetPos: THREE.Vector3,
-    flyOffset: THREE.Vector3,
-    startP: number,
-    endP: number
-  ) => {
-    mesh.position.copy(targetPos);
-    mesh.castShadow = true;
-    parent.add(mesh);
-    armorPlates.push({
-      mesh,
-      targetPos: targetPos.clone(),
-      startPos: targetPos.clone().add(flyOffset),
-      startP,
-      endP,
-    });
-  };
-
-  // Sculpted Gold Shoulder Pauldrons
-  for (const [dir, shoulder] of [
-    [-1, rig.leftShoulder],
-    [1, rig.rightShoulder],
-  ] as const) {
-    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.118, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), goldArmor);
-    pauldron.scale.set(1.15, 0.85, 1.05);
-    pauldron.rotation.z = dir * -0.3;
-    registerPlate(pauldron, shoulder, new THREE.Vector3(dir * 0.02, 0.055, 0), new THREE.Vector3(dir * 0.5, 0.4, 0), 0.18, 0.34);
-  }
-
-  // Chest Armor Shroud (sleek wide hexagonal sternum framing the glowing Arc Reactor!) + Gauntlets + Thighs
-  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.06), crimsonArmor);
-  registerPlate(chestPlate, rig.chest, new THREE.Vector3(0, 0.11, 0.125), new THREE.Vector3(0, 0.2, 0.55), 0.08, 0.24);
-
-  for (const [dir, elbow, hip] of [
-    [-1, rig.leftElbow, rig.leftHip],
-    [1, rig.rightElbow, rig.rightHip],
-  ] as const) {
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.18, 12), goldArmor);
-    registerPlate(cuff, elbow, new THREE.Vector3(0, -0.14, 0), new THREE.Vector3(dir * 0.45, -0.1, 0.3), 0.28, 0.44);
-
-    const thighGold = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.09, 0.22, 12), goldArmor);
-    registerPlate(thighGold, hip, new THREE.Vector3(0, -0.18, 0.01), new THREE.Vector3(dir * 0.4, 0, 0.45), 0.36, 0.52);
-  }
-
-  // Helmet Gold Faceplate Snap Guard
-  const helmetCrest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.24), crimsonArmor);
-  registerPlate(helmetCrest, rig.head, new THREE.Vector3(0, 0.16, 0.01), new THREE.Vector3(0, 0.55, -0.35), 0.44, 0.60);
-
-  // Triangular Glowing Cyan Arc Reactor sitting prominently in front of chest armor plate
-  const arcGroup = new THREE.Group();
-  arcGroup.position.set(0, 0.11, 0.175);
-  rig.chest.add(arcGroup);
-
-  const arcCore = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.048, 0.024, 3), cyanReactorMat);
-  arcCore.rotation.x = Math.PI / 2;
-  arcCore.rotation.z = Math.PI;
-  const arcBezel = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.012, 8, 24), goldArmor);
-  arcGroup.add(arcCore, arcBezel);
-
-  // Holographic Cyan Telemetry Rings floating outside forearm / chest
-  const holoMat = new THREE.MeshBasicMaterial({
-    color: '#40C9FF',
+  // Palm & boot propulsion cones (visible strictly during airborne Stage 3 repulsor flight)
+  const jetMat = new THREE.MeshBasicMaterial({
+    color: '#7CEEFF',
     transparent: true,
-    opacity: 0.65,
+    opacity: 0,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const holoRingA = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.126, 32), holoMat);
-  holoRingA.position.set(0, -0.12, 0.09);
-  holoRingA.rotation.x = Math.PI * 0.45;
-  rig.rightElbow.add(holoRingA);
+  const bootJetL = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 16, 1, true), jetMat);
+  const bootJetR = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 16, 1, true), jetMat);
+  bootJetL.position.set(0.16, -0.18, 0.03);
+  bootJetR.position.set(-0.16, -0.18, 0.03);
+  root.add(bootJetL, bootJetR);
 
-  const holoRingB = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.395, 48, 1, 0, Math.PI * 1.4), holoMat);
-  holoRingB.position.set(0, 0.1, 0.05);
-  rig.chest.add(holoRingB);
+  // Restrained palm charge sphere (Stage 5 & idle subtle pulse)
+  const palmChargeMat = new THREE.MeshBasicMaterial({
+    color: '#80F2FF',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const palmChargeOrb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 16), palmChargeMat);
+  palmChargeOrb.visible = false;
 
-  // Palm & Boot Repulsor Exhaust Cones
-  const repulsorCones: THREE.Mesh[] = [];
-  for (const parent of [rig.leftWrist, rig.rightWrist, rig.leftAnkle, rig.rightAnkle]) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.46, 16, 1, true), repulsorJetMat);
-    cone.position.y = -0.24;
-    parent.add(cone);
-    repulsorCones.push(cone);
-  }
+  const bones: Record<string, THREE.Bone> = {};
+  const emissiveMaterials: THREE.MeshStandardMaterial[] = [];
+  let skeletonLoaded = false;
 
-  // Keep undersuit darker look on neck & abdomen
-  rig.torsoMesh.material = chestPlateMat;
+  const tLoadStart = performance.now();
+  const loader = new GLTFLoader();
+  loader.load(
+    ironManChibiUrl,
+    (gltf) => {
+      const assetRoot = gltf.scene;
+      assetRoot.traverse((obj) => {
+        if ((obj as THREE.Bone).isBone) {
+          const b = obj as THREE.Bone;
+          bones[b.name] = b;
+        }
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          // Critical: prevent SkinnedMesh frustum culling pop during articulated poses
+          mesh.frustumCulled = false;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
 
-  const applyFlightHoverPose = (hoverY: number, pulse: number) => {
-    rig.root.position.set(0, hoverY, 0);
-    // Heroic 3/4 forward-facing levitation so gold faceplate, cyan visor & Arc Reactor shine toward user
-    rig.root.rotation.set(-0.05, 0.26, 0);
+          const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          rawMats.forEach((m) => {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              if (m.name === 'CrimsonArmorSatin') {
+                m.roughness = 0.34;
+                m.metalness = 0.42;
+                m.envMapIntensity = 0.85;
+              } else if (m.name === 'WarmGoldPlate') {
+                m.roughness = 0.28;
+                m.metalness = 0.68;
+                m.envMapIntensity = 0.95;
+              } else if (m.name === 'CyanRepulsorCore') {
+                m.emissiveIntensity = 1.1;
+                if (!emissiveMaterials.includes(m)) emissiveMaterials.push(m);
+              }
+            }
+          });
+        }
+      });
 
-    rig.pelvis.position.set(0, 0.94, 0);
-    rig.pelvis.rotation.set(0.04, -0.14, 0);
-    rig.torso.rotation.set(0.02, 0, 0);
-    rig.chest.rotation.set(-0.04 + pulse * 0.02, -0.04, 0);
-    rig.head.rotation.set(0.04, -0.1, 0);
+      if (bones['HandR']) {
+        palmChargeOrb.position.set(0, -0.04, 0.09);
+        bones['HandR'].add(palmChargeOrb);
+      }
 
-    // Left forearm poised open toward camera showing Holographic HUD ring; right hand charging repulsor
-    rig.leftShoulder.rotation.set(-0.35, 0.22, 0.36);
-    rig.leftElbow.rotation.set(-0.78, 0, -0.12);
-    rig.leftWrist.rotation.set(0.25, 0, 0);
+      modelHolder.add(assetRoot);
+      skeletonLoaded = true;
+      onAssetLoaded?.({
+        assetLoadMs: Number((performance.now() - tLoadStart).toFixed(2)),
+        assetUrl: ironManChibiUrl,
+      });
+    },
+    undefined,
+    (err) => {
+      console.error('Failed to load Iron Man Chibi GLB:', err);
+    }
+  );
 
-    rig.rightShoulder.rotation.set(-0.48, -0.18, -0.45);
-    rig.rightElbow.rotation.set(-0.55, 0, 0.15);
-    rig.rightWrist.rotation.set(0.62, 0, 0);
+  const setBoneRot = (name: string, x: number, y: number, z: number) => {
+    const b = bones[name];
+    if (b) b.rotation.set(x, y, z);
+  };
 
-    rig.leftHip.rotation.set(-0.18, 0.1, 0.14);
-    rig.leftKnee.rotation.set(0.32, 0, 0);
-    rig.leftAnkle.rotation.set(0.28, 0, 0);
+  const applyNeutralInspectionPose = () => {
+    modelHolder.position.set(0, 0, 0);
+    modelHolder.rotation.set(0, 0, 0);
+    modelHolder.scale.setScalar(1);
+    for (const b of Object.values(bones)) {
+      b.rotation.set(0, 0, 0);
+    }
+    if (bones['Pelvis']) bones['Pelvis'].position.set(0, 0.56, 0);
+    // Keep neutral pose super crisp slightly open athletic stance so static front/side/rear read cleanly
+    setBoneRot('ShoulderL', 0, 0, 0.06);
+    setBoneRot('ShoulderR', 0, 0, -0.06);
+    setBoneRot('ElbowL' in bones ? 'ArmL' : 'ArmL', 0, 0, 0.06);
+    setBoneRot('ArmR', 0, 0, -0.06);
+    palmChargeOrb.visible = false;
+    jetMat.opacity = 0;
+    repulsorHaloMat.opacity = 0;
+    emissiveMaterials.forEach((m) => {
+      m.emissiveIntensity = 1.45;
+    });
+  };
 
-    rig.rightHip.rotation.set(0.06, -0.08, -0.1);
-    rig.rightKnee.rotation.set(0.14, 0, 0);
-    rig.rightAnkle.rotation.set(0.35, 0, 0);
+  /**
+   * Authoritative Collectible Hero Pose (MONOPOLY GO! inspired asymmetric heroic crouch):
+   * - Grounded wide bent-knee stance
+   * - Rotated muscular chibi barrel torso toward viewer
+   * - Extended right arm + open 5-finger palm repulsor aiming toward viewer
+   * - Left arm pulled back with clenched gauntlet fist
+   * - Massive sculpted helmet angled boldly looking at the viewer
+   */
+  const applyHeroCollectiblePose = (breath: number, extraRootY = 0, crouchCompress = 0, pulseBoost = 0) => {
+    modelHolder.position.set(0, extraRootY - crouchCompress * 0.065, 0);
+    modelHolder.rotation.set(0, 0.14, 0);
+    modelHolder.scale.setScalar(1);
+
+    if (bones['Pelvis']) {
+      bones['Pelvis'].position.set(0, 0.525 - crouchCompress * 0.04 + breath * 0.012, 0);
+      bones['Pelvis'].rotation.set(0.06, -0.22, 0);
+    }
+
+    setBoneRot('Spine', 0.08 + breath * 0.025, 0.12, 0);
+    setBoneRot('Chest', -0.04 + breath * 0.02, 0.16, -0.03);
+    // Huge chibi helmet faces camera cleanly with assertive slight downward tilt
+    setBoneRot('Head', 0.07 - breath * 0.02, -0.14, -0.05);
+
+    // Character's RIGHT arm (-X side -> Open 5-finger Repulsor Hand) projected boldly forward toward camera!
+    setBoneRot('ShoulderR', -0.12, 0.08, -0.12);
+    setBoneRot('ArmR', -1.28 + breath * 0.04, 0.12, -0.30);
+    setBoneRot('ForearmR', -0.18, 0.08, 0.06);
+    // Bend wrist UP (-0.98 rad) so viewer sees crisp round glowing Palm Repulsor + 5 splayed fingers!
+    setBoneRot('HandR', -0.98, -0.14, 0.14);
+
+    // Character's LEFT arm (+X side -> Clenched Hero Fist) pulled back dynamically in action guard!
+    setBoneRot('ShoulderL', 0.12, -0.1, 0.14);
+    setBoneRot('ArmL', 0.28 - breath * 0.03, -0.15, 0.36);
+    setBoneRot('ForearmL', -1.12, -0.08, -0.14);
+    setBoneRot('HandL', 0.12, -0.35, -0.1);
+
+    // Wide Grounded Power Squat Legs with Firm Flat Foot Contact at y ≈ 0.0
+    setBoneRot('ThighR', -0.44 - crouchCompress * 0.18, 0.16, -0.24);
+    setBoneRot('ShinR', 0.56 + crouchCompress * 0.24, 0, 0);
+    setBoneRot('FootR', -0.14 - crouchCompress * 0.06, 0.22, 0.16);
+
+    setBoneRot('ThighL', 0.18 - crouchCompress * 0.12, -0.16, 0.22);
+    setBoneRot('ShinL', 0.34 + crouchCompress * 0.2, 0, 0);
+    setBoneRot('FootL', -0.48 - crouchCompress * 0.08, -0.18, -0.14);
+
+    emissiveMaterials.forEach((m) => {
+      m.emissiveIntensity = 1.1 + pulseBoost;
+    });
   };
 
   return {
     root,
     update(elapsedSec, mode, progress01, reducedMotion) {
+      if (!skeletonLoaded) return;
+
+      // Clean un-animated neutral T/A inspect mode when `mode === 'neutral'` via cast or `static`
+      if ((mode as string) === 'neutral_inspect') {
+        applyNeutralInspectionPose();
+        return;
+      }
+
       if (reducedMotion || mode === 'static') {
-        armorPlates.forEach((ap) => {
-          ap.mesh.position.copy(ap.targetPos);
-          ap.mesh.scale.setScalar(1);
-        });
-        cyanReactorMat.emissiveIntensity = 1.9;
-        repulsorJetMat.opacity = 0.22;
-        holoMat.opacity = 0.45;
-        applyFlightHoverPose(0.22, 0);
-        rig.torsoMesh.material = chestPlateMat;
+        applyHeroCollectiblePose(0, 0, 0, 0);
+        palmChargeOrb.visible = false;
+        jetMat.opacity = 0;
+        repulsorHaloMat.opacity = 0;
         return;
       }
 
       if (mode === 'demotion') {
         const t = clamp01(progress01);
-        armorPlates.forEach((ap) => {
-          ap.mesh.position.copy(ap.targetPos);
-          ap.mesh.scale.setScalar(1);
-        });
-        applyFlightHoverPose(THREE.MathUtils.lerp(0.22, 0, t), 0);
-        cyanReactorMat.emissiveIntensity = THREE.MathUtils.lerp(1.9, 0.35, t);
-        repulsorJetMat.opacity = THREE.MathUtils.lerp(0.22, 0, t);
-        holoMat.opacity = THREE.MathUtils.lerp(0.45, 0.1, t);
+        applyHeroCollectiblePose(0, 0, t * 0.18, -t * 0.9);
+        palmChargeOrb.visible = false;
+        jetMat.opacity = 0;
+        repulsorHaloMat.opacity = 0;
         return;
       }
 
+      // 5-Stage 4.4s Entrance Choreography (Arrival -> Armor/Reactor Ignition -> Repulsor Flight -> Hero Landing -> Palm Charge & Idle Reveal)
       if (mode === 'entrance' || mode === 'reclaim') {
         const p = clamp01(progress01);
-        // Phase 1: armor plates magnetically lock in sequence onto undersuit
-        const armorLockDone = smoothstep(0.08, 0.62, p);
-        rig.torsoMesh.material = armorLockDone > 0.35 ? chestPlateMat : undersuitMat;
 
-        armorPlates.forEach((ap) => {
-          const apProgress = smoothstep(ap.startP, ap.endP, p);
-          const snap = 1 - Math.pow(1 - apProgress, 3);
-          ap.mesh.position.lerpVectors(ap.startPos, ap.targetPos, snap);
-          const impactPop = apProgress > 0.88 && apProgress < 1 ? 1.07 : 1;
-          ap.mesh.scale.setScalar((0.35 + snap * 0.65) * impactPop);
-        });
+        if (p < 0.16) {
+          // Stage 1 (0.00..0.16): Grounded arrival settle + subtle power scan
+          const sp = p / 0.16;
+          applyNeutralInspectionPose();
+          modelHolder.scale.setScalar(0.92 + sp * 0.08);
+          emissiveMaterials.forEach((m) => {
+            m.emissiveIntensity = 0.08;
+          });
+          repulsorHaloMat.opacity = sp * 0.24;
+          repulsorGroundRing.scale.setScalar(0.75 + sp * 0.25);
+        } else if (p < 0.36) {
+          // Stage 2 (0.16..0.36): Armour lock & Arc Reactor + Visor eye illumination
+          const ip = smoothstep(0.16, 0.36, p);
+          applyNeutralInspectionPose();
+          setBoneRot('Chest', -0.08 * Math.sin(ip * Math.PI), 0, 0);
+          setBoneRot('Head', 0.06 * (1 - ip), 0, 0);
+          setBoneRot('ArmL', 0, 0, 0.15 + ip * 0.18);
+          setBoneRot('ArmR', 0, 0, -0.15 - ip * 0.18);
+          emissiveMaterials.forEach((m) => {
+            m.emissiveIntensity = 0.08 + ip * 1.9;
+          });
+          repulsorHaloMat.opacity = 0.24 + Math.sin(ip * Math.PI) * 0.22;
+        } else if (p < 0.64) {
+          // Stage 3 (0.36..0.64): Repulsor flight rise with articulated flight posture
+          const fp = (p - 0.36) / 0.28;
+          const arcY = Math.sin(fp * Math.PI) * 0.72;
+          applyNeutralInspectionPose();
+          modelHolder.position.y = arcY;
+          modelHolder.rotation.y = THREE.MathUtils.lerp(0, 0.14, smoothstep(0, 1, fp));
+          setBoneRot('Spine', -0.14, 0.06, 0);
+          setBoneRot('Chest', -0.1, 0.08, 0);
+          setBoneRot('Head', -0.18, -0.06, 0);
+          setBoneRot('ArmL', 0.35, 0, 0.42);
+          setBoneRot('ForearmL', -0.3, 0, 0);
+          setBoneRot('ArmR', 0.35, 0, -0.42);
+          setBoneRot('ForearmR', -0.3, 0, 0);
+          setBoneRot('ThighL', 0.14, 0, 0.08);
+          setBoneRot('ShinL', 0.28, 0, 0);
+          setBoneRot('ThighR', -0.12, 0, -0.08);
+          setBoneRot('ShinR', 0.16, 0, 0);
 
-        // Phase 2: Cyan Arc Reactor + Visor power surge + Holo HUD ignition
-        const powerSurge = smoothstep(0.54, 0.74, p);
-        cyanReactorMat.emissiveIntensity = 0.25 + powerSurge * 2.5;
-        holoMat.opacity = powerSurge * 0.72;
-        holoRingA.rotation.z = elapsedSec * 2.4;
-        holoRingB.rotation.z = -elapsedSec * 1.1;
-
-        // Phase 3: Repulsor ignition lifts Mark suit off plinth into confident hover
-        const lift = smoothstep(0.66, 0.98, p);
-        repulsorJetMat.opacity = lift * 0.68;
-        applyFlightHoverPose(lift * 0.28, Math.sin(p * Math.PI * 3) * (1 - p));
-        repulsorCones.forEach((cone, idx) => {
-          cone.scale.y = 0.65 + Math.sin(elapsedSec * 24 + idx) * 0.15;
-        });
+          jetMat.opacity = Math.sin(fp * Math.PI) * 0.78;
+          bootJetL.position.y = arcY - 0.14;
+          bootJetR.position.y = arcY - 0.14;
+          bootJetL.scale.y = 0.8 + Math.sin(elapsedSec * 28) * 0.18;
+          bootJetR.scale.y = 0.8 + Math.cos(elapsedSec * 28) * 0.18;
+          repulsorHaloMat.opacity = 0.36;
+          repulsorGroundRing.scale.setScalar(1 + Math.sin(fp * Math.PI) * 0.65);
+        } else if (p < 0.82) {
+          // Stage 4 (0.64..0.82): Grounded hero landing + knee/torso compression bounce
+          const lp = (p - 0.64) / 0.18;
+          const dropY = (1 - smoothstep(0, 0.45, lp)) * 0.18;
+          const squash = Math.sin(clamp01((lp - 0.25) / 0.75) * Math.PI);
+          jetMat.opacity = Math.max(0, (1 - lp * 3) * 0.5);
+          applyHeroCollectiblePose(0, dropY, squash * 0.9, 0.2);
+          repulsorHaloMat.opacity = Math.sin(lp * Math.PI) * 0.48;
+          repulsorGroundRing.scale.setScalar(0.9 + lp * 1.15);
+          palmChargeOrb.visible = false;
+        } else {
+          // Stage 5 (0.82..1.00): Extended repulsor charge + settle into heroic stance
+          const rp = (p - 0.82) / 0.18;
+          const charge = Math.sin(rp * Math.PI);
+          jetMat.opacity = 0;
+          repulsorHaloMat.opacity = (1 - rp) * 0.22;
+          applyHeroCollectiblePose(0, 0, 0, charge * 0.95);
+          setBoneRot('ArmR', -1.28 - charge * 0.14, 0.12, -0.30);
+          palmChargeOrb.visible = true;
+          palmChargeMat.opacity = charge * 0.75;
+          palmChargeOrb.scale.setScalar(0.65 + charge * 0.55);
+        }
         return;
       }
 
-      // Idle: poised propulsion levitation + reactor harmonic + counter-rotating HUD holo ring
-      armorPlates.forEach((ap) => {
-        ap.mesh.position.copy(ap.targetPos);
-        ap.mesh.scale.setScalar(1);
-      });
-      rig.torsoMesh.material = chestPlateMat;
-
-      const hover = 0.24 + Math.sin(elapsedSec * 1.8) * 0.055;
-      const pulse = Math.sin(elapsedSec * 3.1);
-      applyFlightHoverPose(hover, pulse);
-      cyanReactorMat.emissiveIntensity = 1.8 + pulse * 0.45;
-      holoMat.opacity = 0.56 + Math.sin(elapsedSec * 2.2) * 0.14;
-      holoRingA.rotation.z = elapsedSec * 1.9;
-      holoRingB.rotation.z = -elapsedSec * 0.85;
-      repulsorJetMat.opacity = 0.42 + Math.sin(elapsedSec * 16) * 0.1;
-      repulsorCones.forEach((cone, idx) => {
-        cone.scale.y = 0.7 + Math.sin(elapsedSec * 18 + idx) * 0.12;
-      });
+      // Idle Animation: subtle weight shift, helmet gaze, Arc Reactor soft breathing & periodic palm glint
+      jetMat.opacity = 0;
+      repulsorHaloMat.opacity = 0;
+      const breath = Math.sin(elapsedSec * 2.1);
+      const palmWindow = Math.pow(Math.max(0, Math.sin(elapsedSec * 0.78)), 6);
+      applyHeroCollectiblePose(breath, 0, 0, breath * 0.16 + palmWindow * 0.75);
+      // Subtle heroic head adjustment & fist tension
+      if (bones['Head']) {
+        bones['Head'].rotation.y = -0.14 + Math.sin(elapsedSec * 0.95) * 0.06;
+      }
+      if (bones['ArmR']) {
+        bones['ArmR'].rotation.x = -1.28 + breath * 0.04 - palmWindow * 0.1;
+      }
+      palmChargeOrb.visible = palmWindow > 0.04;
+      palmChargeMat.opacity = palmWindow * 0.55;
+      palmChargeOrb.scale.setScalar(0.75 + palmWindow * 0.38);
     },
     dispose() {
       disposePrototypeHierarchy(root);

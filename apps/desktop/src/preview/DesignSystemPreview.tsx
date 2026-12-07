@@ -107,10 +107,16 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'characters', label: 'Character Lab', icon: 'hallOfFame', badge: '100' },
 ];
 
-export const DesignSystemPreview: React.FC = () => {
+export interface DesignSystemPreviewProps {
+  readonly initialSectionOverride?: string;
+}
+
+export const DesignSystemPreview: React.FC<DesignSystemPreviewProps> = ({
+  initialSectionOverride,
+}) => {
   const params = new URLSearchParams(window.location.search);
   const initialTheme = params.get('theme') === 'ivory' ? 'ivory' : 'carbon';
-  const initialSection = params.get('section') || 'overview';
+  const initialSection = initialSectionOverride || params.get('section') || 'overview';
   const initialReduced = params.get('reduced') === '1';
 
   const [theme, setTheme] = useState<'carbon' | 'ivory'>(initialTheme);

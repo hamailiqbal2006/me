@@ -42,6 +42,7 @@ export interface TodayWorkspaceProps {
   startupMode?: StartupAnimationMode;
   onChangeStartupMode?: (next: StartupAnimationMode) => void;
   startupPhase?: 'running' | 'exiting' | 'done';
+  onOpenCharacterLab?: () => void;
 }
 
 const RAIL_LABELS: Record<RailRouteId, string> = {
@@ -77,6 +78,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   startupMode = 'cinematic',
   onChangeStartupMode,
   startupPhase = 'done',
+  onOpenCharacterLab,
 }) => {
   const [activeRoute, setActiveRoute] = useState<RailRouteId>('today');
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -1645,6 +1647,36 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                     })}
                   </div>
                 </div>
+              )}
+
+              {import.meta.env.DEV && onOpenCharacterLab && (
+                <button
+                  type="button"
+                  data-testid="preferences-open-character-lab"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    onOpenCharacterLab();
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: 'var(--radius-secondary)',
+                    border: '1px solid var(--border-strong)',
+                    background: 'var(--surface-sunken)',
+                    color: 'var(--ink-primary)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span className="type-caption" style={{ fontWeight: 700 }}>
+                    Character Lab (Dev)
+                  </span>
+                  <span className="type-timer" style={{ fontSize: '0.7rem', color: 'var(--accent-action)', fontWeight: 700 }}>
+                    BENCHMARK →
+                  </span>
+                </button>
               )}
 
               <div className="type-caption" style={{ color: 'var(--ink-muted)', fontSize: '0.74rem', marginTop: 2 }}>

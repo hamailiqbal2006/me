@@ -9,7 +9,7 @@
 ## Project Status
 
 - **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 02.2A — Character Progression Universe & Stylized 3D Prototypes` *(Completed, awaiting visual & creative approval; Phases 00–01.5 approved)*
+- **Current Phase:** `Phase 02.2A.1 — Chibi Collectible Benchmark Correction (Iron Man)` *(Completed, awaiting explicit visual approval; Phases 00–01.5 approved)*
 - **Next Permitted Phase:** `Phase 02.2B — Expanded Character Pack & Progression Integration` *(awaiting explicit user approval)*
 
 ---
