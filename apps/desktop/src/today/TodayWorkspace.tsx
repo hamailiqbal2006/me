@@ -32,12 +32,16 @@ import {
   type InboxFilter,
 } from '../components/notifications/NotificationSystem';
 import { XpProgressionPill } from '../components/progression/XpProgressionPill';
+import type { StartupAnimationMode } from '../components/shell/LaunchSplashOverlay';
 
 export interface TodayWorkspaceProps {
   theme: 'carbon' | 'ivory';
   onToggleTheme: () => void;
   reducedMotion: boolean;
   onToggleReducedMotion: () => void;
+  startupMode?: StartupAnimationMode;
+  onChangeStartupMode?: (next: StartupAnimationMode) => void;
+  startupPhase?: 'running' | 'exiting' | 'done';
 }
 
 const RAIL_LABELS: Record<RailRouteId, string> = {
@@ -70,6 +74,9 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   onToggleTheme,
   reducedMotion,
   onToggleReducedMotion,
+  startupMode = 'cinematic',
+  onChangeStartupMode,
+  startupPhase = 'done',
 }) => {
   const [activeRoute, setActiveRoute] = useState<RailRouteId>('today');
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -122,6 +129,16 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const todayDateLabel = useMemo(() => formatTodayLocalDate(), []);
   const activeEnhanced = !reducedMotion && enhancedAnimations;
   const activeParticles = !reducedMotion && enhancedAnimations && particlesEnabled;
+
+  // Reveal TODAY. strictly once as startup enters coordinated Stage 5 exit
+  const [todayEntranceReleased, setTodayEntranceReleased] = useState(
+    () => startupPhase !== 'running'
+  );
+  useEffect(() => {
+    if (startupPhase !== 'running' && !todayEntranceReleased) {
+      setTodayEntranceReleased(true);
+    }
+  }, [startupPhase, todayEntranceReleased]);
 
   const activeFloatingNotification = centreOpen ? null : (toastQueue[0] ?? null);
 
@@ -477,11 +494,11 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
             </span>
             <MaskedTypography
               text="TODAY."
-              revealKey="today-refined"
-              reduced={reducedMotion}
+              revealKey={todayEntranceReleased ? 'today-refined-released' : 'today-refined-hold'}
+              reduced={reducedMotion || !todayEntranceReleased}
               as="h1"
               className="type-hero"
-              style={{ margin: 0 }}
+              style={{ margin: 0, opacity: todayEntranceReleased ? 1 : 0 }}
             />
           </div>
 
@@ -1568,6 +1585,67 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                   {soundEnabled ? 'ON' : 'OFF'}
                 </span>
               </button>
+
+              {onChangeStartupMode && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                    padding: '9px 12px',
+                    borderRadius: 'var(--radius-secondary)',
+                    background: 'var(--surface-interactive)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span className="type-caption" style={{ fontWeight: 600 }}>
+                      Startup animation
+                    </span>
+                    <span className="type-timer" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                      {startupMode === 'cinematic' ? '2.6S' : startupMode === 'short' ? '0.5S' : 'OFF'}
+                    </span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Startup animation mode"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, 1fr)',
+                      gap: '4px',
+                      background: 'var(--surface-sunken)',
+                      padding: '3px',
+                      borderRadius: '10px',
+                    }}
+                  >
+                    {(['cinematic', 'short', 'disabled'] as const).map((option) => {
+                      const selected = startupMode === option;
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => onChangeStartupMode(option)}
+                          className="type-caption"
+                          style={{
+                            padding: '5px 4px',
+                            borderRadius: '7px',
+                            border: 'none',
+                            cursor: 'pointer',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            background: selected ? 'var(--accent-action)' : 'transparent',
+                            color: selected ? '#111111' : 'var(--ink-secondary)',
+                            transition: reducedMotion ? 'none' : 'background-color 140ms ease, color 140ms ease',
+                          }}
+                        >
+                          {option === 'cinematic' ? 'Cinematic' : option === 'short' ? 'Short' : 'Off'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="type-caption" style={{ color: 'var(--ink-muted)', fontSize: '0.74rem', marginTop: 2 }}>
                 Shortcuts: N add task · Alt+N Inbox · Alt+F focus

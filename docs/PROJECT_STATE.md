@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-07  
 **Canonical Project Root:** `d:\ME`  
-**Current Phase:** `Phase 02.1.1 — Progression Validation & Rank Colour Correction (Completed — Pending Approval)`  
+**Current Phase:** `Phase 02.1.2 — Cinematic Application Startup Experience (Completed — Pending Visual Approval)`  
 **Next Permitted Phase:** `Phase 02.2 — Sculptural Rank Artwork & Badge Identity` *(do not start until explicit approval)*  
 
 ---
@@ -97,3 +97,13 @@
 - **Six Genuine Exploit Vulnerabilities Resolved (`packages/progression/src/policy.ts`, `ledger.ts`):** Added custom `challengeId` deduplication; added domain-level duplicate penalty blocking for missed commitments & abandonment events; bounded `reverseTaskCompletion` restoration across both original and restoration day buckets (`250 XP/day` invariant); prevented assessment overflow leakage across days and cross-day upgrade slot bypassing; added strict IANA timezone + UTC civil `localDate` anti-spoofing (supporting legitimate midnight-spanning intervals); hardened merged overlap unions, finite numeric telemetry checks, trimmed fingerprints, and out-of-order delayed rolling 7-day `250 XP` penalty window enforcement.
 - **Anti-Farming Simulation Audit (`packages/progression/src/simulator.ts`):** Quantified the exact `69.56%` (`275,927,400 / 396,663,750` XP) policy block breakdown and proved `0` exploitation XP accepted (`120,736,350` XP policy-accepted came strictly from legitimate completed tasks/minutes/assessments within daily limits, and `64,864,800` XP actually credited after `205,920` max cap clamping).
 - **21-Scenario Adversarial Suite & Native Tauri Verification:** Added `packages/progression/tests/adversarial.test.ts` (`5/5` groups covering all 21 adversarial scenarios; `22/22` progression tests + `1/1` rank token test passing) and captured live `me-desktop.exe` native Tauri screenshots (`docs/qa/phase-02.1.1/`) confirming untouched `Today.` workspace and crisp Carbon / Warm Ivory rank cards.
+
+---
+
+### Phase 02.1.2 — Cinematic Application Startup Experience (`ME. — Formation`) (Completed — Pending Visual Approval)
+
+- **Refactored Startup Overlay (`LaunchSplashOverlay.tsx`) & Motion Tokens (`tokens.ts`):** Upgraded the ~740ms reveal into `ME. — Formation` (~`2.60s` cinematic default: Stage 1 Emergence `0–450ms`, Stage 2 Curved Particle Formation `340–1060ms`, Stage 3 Wordmark Completion + Vermilion Period Gesture `900–1380ms`, Stage 4 Tagline Reveal `1120–1920ms`, Stage 5 Ghost-Free Scrim Dissolve + Synchronized `TODAY.` Reveal `1920–2600ms`), with Warm Ivory `#2B2823` transition plane avoiding white flash.
+- **Reused Particle Canvas (`ParticleBurstLayer.tsx`):** Added `emitFormationSequence`, `emitFormationPeriodAccent`, and `clearAll()` to the existing DPR-aware `<canvas>` engine (zero duplicate particle engine, zero confetti/rainbow, zero idle RAF loops after settle/skip).
+- **Preferences, Non-Replay & Skip Support (`App.tsx`, `TodayWorkspace.tsx`):** Persisted `Startup animation` (`Cinematic`, `Short` ~`520ms`, `Off`) in `Preferences` (`localStorage` `me.startup.mode`), suppressed splash replay during theme/inbox/DS/minimize toggles, honored OS & toggle Reduced Motion (`~420ms` pure opacity fade), left initialization unblocked underneath, and enabled instant skip via click or `Escape`/`Space`/`Enter`.
+- **Live Tauri Recordings & Measured Performance (`docs/qa/phase-02.1.2/`):** Captured continuous `.mp4`/`.gif` recordings & keyframes across Carbon (`56.5 FPS` avg / `16.9ms` p95), Warm Ivory (`58.4 FPS` / `16.9ms` p95), Narrow `480×520` (`59.0 FPS`), Short (`55.4 FPS`), Reduced Motion (`54.6 FPS`), Skip (`55.9 FPS`), Disabled, plus `1920×1080` / `1366×768` / `1280×800@125%` / `960×640@150%` / `480×520` (`0` overflow, `0` console/page errors, `0` idle canvas pixels). Refinement removed early shared-rail flyout ghosting across `TODAY.`/`Today's schedule` verified in Stage 5 keyframes.
+- **Known Limitations:** Visual QA ran via WebView2 CDP screencast in debug `me-desktop.exe`; software/remote desktop GPUs or battery-saver throttled WebView2 instances may run below 60 Hz cleanly within the wall-clock timeline, and `me.startup.mode` persistence uses `localStorage` until SQLite preferences storage lands in Phase 05.

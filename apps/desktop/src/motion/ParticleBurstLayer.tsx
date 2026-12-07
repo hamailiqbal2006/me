@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
-type ParticleKind = 'stream' | 'spark' | 'orbital';
+type ParticleKind = 'stream' | 'spark' | 'orbital' | 'formation' | 'period-accent';
 
 interface Particle {
   kind: ParticleKind;
@@ -23,9 +23,19 @@ interface Particle {
   rotation: number;
   rotSpeed: number;
   color: string;
+  shape?: 'square' | 'diamond' | 'trace';
   delayMs: number;
   ageMs: number;
   lifeMs: number;
+}
+
+export interface FormationAnchorBox {
+  centerX: number;
+  centerY: number;
+  width: number;
+  height: number;
+  periodX: number;
+  periodY: number;
 }
 
 export interface ParticleBurstHandle {
@@ -34,24 +44,29 @@ export interface ParticleBurstHandle {
     getTarget: () => { x: number; y: number } | null
   ) => void;
   emitAllComplete: (origin: { x: number; y: number }) => void;
+  emitFormationSequence: (anchor: FormationAnchorBox) => void;
+  emitFormationPeriodAccent: (point: { x: number; y: number }) => void;
+  clearAll: () => void;
 }
 
 export interface ParticleBurstLayerProps {
   reducedMotion?: boolean;
   enabled?: boolean;
   suppressed?: boolean; // True during active learning or focus sessions
+  zIndex?: number;
 }
 
 // Restrained ME. particle palette (no rainbow/confetti)
 const STREAM_COLORS = ['#6F9D83', '#8BC4A3', '#F2EFE6', '#D9BD86'] as const;
-const MAX_PARTICLES = 44;
+const FORMATION_COLORS = ['#F2EFE6', '#F2EFE6', '#D7D3C9', '#FF5934', '#9A968B'] as const;
+const MAX_PARTICLES = 56;
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 export const ParticleBurstLayer = React.forwardRef<ParticleBurstHandle, ParticleBurstLayerProps>(
-  ({ reducedMotion = false, enabled = true, suppressed = false }, ref) => {
+  ({ reducedMotion = false, enabled = true, suppressed = false, zIndex = 75 }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const particlesRef = useRef<Particle[]>([]);
     const rafRef = useRef<number | null>(null);
@@ -118,7 +133,74 @@ export const ParticleBurstLayer = React.forwardRef<ParticleBurstHandle, Particle
           p.prevY = p.y;
           p.rotation += p.rotSpeed * (dt / 16);
 
-          if (p.kind === 'stream') {
+          if (p.kind === 'formation') {
+            // Two-phase controlled emergence (0..0.28) then curved Bézier convergence (0.28..1.0)
+            const convergeT = t < 0.28 ? 0 : (t - 0.28) / 0.72;
+            const eased = easeInOutCubic(convergeT);
+            const inv = 1 - eased;
+            const destX = p.targetX ?? p.startX;
+            const destY = p.targetY ?? p.startY;
+
+            p.x = inv * inv * p.startX + 2 * inv * eased * p.ctrlX + eased * eased * destX;
+            p.y = inv * inv * p.startY + 2 * inv * eased * p.ctrlY + eased * eased * destY;
+
+            // Gentle emergence from darkness, crisp peak through flight, clean absorption near typography
+            const alpha =
+              t < 0.22
+                ? (t / 0.22) * 0.9
+                : t > 0.84
+                ? ((1 - t) / 0.16) * 0.9
+                : 0.9;
+            const scale =
+              t < 0.22
+                ? 0.4 + (t / 0.22) * 0.65
+                : t > 0.78
+                ? Math.max(0.18, 1.05 - ((t - 0.78) / 0.22) * 0.87)
+                : 1.05;
+
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, Math.min(0.92, alpha));
+
+            // Short crisp directional trace while converging
+            const dx = p.x - p.prevX;
+            const dy = p.y - p.prevY;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 0.6 && t >= 0.28) {
+              const tailScale = Math.min(0.6, 16 / Math.max(1, dist));
+              const tailX = p.x - dx * tailScale;
+              const tailY = p.y - dy * tailScale;
+              const grad = ctx.createLinearGradient(tailX, tailY, p.x, p.y);
+              grad.addColorStop(0, 'transparent');
+              grad.addColorStop(1, p.color);
+              ctx.strokeStyle = grad;
+              ctx.lineWidth = Math.max(1, p.size * 0.36 * scale);
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(tailX, tailY);
+              ctx.lineTo(p.x, p.y);
+              ctx.stroke();
+            }
+
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rotation);
+            const s = p.size * scale;
+            ctx.fillStyle = p.color;
+            if (p.shape === 'trace') {
+              ctx.beginPath();
+              ctx.roundRect(-s * 0.8, -Math.max(1, s * 0.28), s * 1.6, Math.max(1.8, s * 0.56), 1);
+              ctx.fill();
+            } else if (p.shape === 'diamond') {
+              ctx.rotate(Math.PI / 4);
+              ctx.beginPath();
+              ctx.roundRect(-s * 0.48, -s * 0.48, s * 0.96, s * 0.96, 1);
+              ctx.fill();
+            } else {
+              ctx.beginPath();
+              ctx.roundRect(-s / 2, -s / 2, s, s, Math.min(1.6, s * 0.28));
+              ctx.fill();
+            }
+            ctx.restore();
+          } else if (p.kind === 'stream') {
             const liveTarget = p.getTargetCenter?.();
             const destX = (liveTarget ? liveTarget.x : p.targetX ?? p.startX) + p.targetJitterX;
             const destY = (liveTarget ? liveTarget.y : p.targetY ?? p.startY) + p.targetJitterY;
@@ -346,8 +428,113 @@ export const ParticleBurstLayer = React.forwardRef<ParticleBurstHandle, Particle
           particlesRef.current = [...particlesRef.current, ...next].slice(-MAX_PARTICLES);
           startLoop();
         },
+
+        emitFormationSequence(anchor) {
+          if (reducedMotion || !enabled || document.hidden) return;
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          // Clamp orbital dispersion proportionally for compact viewports (e.g., 480x520)
+          const rx = Math.min(vw * 0.36, Math.max(115, anchor.width * 1.38));
+          const ry = Math.min(vh * 0.28, Math.max(76, anchor.height * 1.65));
+
+          const letterTargets = [
+            { x: anchor.centerX - anchor.width * 0.28, y: anchor.centerY - anchor.height * 0.14 },
+            { x: anchor.centerX - anchor.width * 0.24, y: anchor.centerY + anchor.height * 0.14 },
+            { x: anchor.centerX + anchor.width * 0.04, y: anchor.centerY - anchor.height * 0.12 },
+            { x: anchor.centerX + anchor.width * 0.06, y: anchor.centerY + anchor.height * 0.12 },
+            { x: anchor.periodX, y: anchor.periodY },
+          ];
+
+          const next: Particle[] = [];
+          const count = 32;
+          for (let i = 0; i < count; i++) {
+            const theta = (Math.PI * 2 * i) / count + ((i % 2 === 0 ? 1 : -1) * 0.11);
+            const ringScale = 0.72 + (i % 4) * 0.12;
+            const startX = anchor.centerX + Math.cos(theta) * rx * ringScale;
+            const startY = anchor.centerY + Math.sin(theta) * ry * ringScale;
+            const target = letterTargets[i % letterTargets.length];
+
+            // Curved vortex sweep tangent vector before curving into wordmark glyph anchor
+            const midX = (startX + target.x) * 0.5;
+            const midY = (startY + target.y) * 0.5;
+            const perpSign = i % 2 === 0 ? 1 : -1;
+            const dx = target.x - startX;
+            const dy = target.y - startY;
+            const ctrlX = midX - dy * 0.32 * perpSign;
+            const ctrlY = midY + dx * 0.32 * perpSign;
+
+            const shapes: Array<'square' | 'diamond' | 'trace'> = ['square', 'diamond', 'trace'];
+            next.push({
+              kind: 'formation',
+              x: startX,
+              y: startY,
+              prevX: startX,
+              prevY: startY,
+              startX,
+              startY,
+              targetX: target.x + ((i % 3) - 1) * 5,
+              targetY: target.y + (((i + 1) % 3) - 1) * 4,
+              targetJitterX: 0,
+              targetJitterY: 0,
+              ctrlX,
+              ctrlY,
+              vx: 0,
+              vy: 0,
+              size: i % 5 === 0 ? 4.4 : 2.3 + (i % 3) * 0.85,
+              rotation: theta,
+              rotSpeed: (i % 2 === 0 ? 1 : -1) * 0.06,
+              color: FORMATION_COLORS[i % FORMATION_COLORS.length],
+              shape: shapes[i % shapes.length],
+              delayMs: (i % 8) * 34,
+              ageMs: 0,
+              lifeMs: 880 + (i % 4) * 55,
+            });
+          }
+
+          particlesRef.current = [...particlesRef.current, ...next].slice(-MAX_PARTICLES);
+          startLoop();
+        },
+
+        emitFormationPeriodAccent(point) {
+          if (reducedMotion || !enabled || document.hidden) return;
+          const next: Particle[] = [];
+          const count = 6;
+          for (let i = 0; i < count; i++) {
+            const angle = (Math.PI * 2 * i) / count + 0.25;
+            const speed = 1.65 + (i % 2) * 0.75;
+            next.push({
+              kind: 'spark',
+              x: point.x,
+              y: point.y,
+              prevX: point.x,
+              prevY: point.y,
+              startX: point.x,
+              startY: point.y,
+              targetJitterX: 0,
+              targetJitterY: 0,
+              ctrlX: 0,
+              ctrlY: 0,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              size: 2.6,
+              rotation: 0,
+              rotSpeed: 0,
+              color: i % 2 === 0 ? '#FF5934' : '#F2EFE6',
+              delayMs: i * 14,
+              ageMs: 0,
+              lifeMs: 280 + (i % 2) * 50,
+            });
+          }
+          particlesRef.current = [...particlesRef.current, ...next].slice(-MAX_PARTICLES);
+          startLoop();
+        },
+
+        clearAll() {
+          particlesRef.current = [];
+          stopLoop();
+        },
       }),
-      [reducedMotion, enabled, suppressed, startLoop]
+      [reducedMotion, enabled, suppressed, startLoop, stopLoop]
     );
 
     return (
@@ -361,7 +548,7 @@ export const ParticleBurstLayer = React.forwardRef<ParticleBurstHandle, Particle
           width: '100vw',
           height: '100vh',
           pointerEvents: 'none',
-          zIndex: 75,
+          zIndex,
         }}
       />
     );

@@ -1,9 +1,31 @@
 import { useEffect, useState } from 'react';
-import { LaunchSplashOverlay } from './components/shell/LaunchSplashOverlay';
+import {
+  LaunchSplashOverlay,
+  type StartupAnimationMode,
+} from './components/shell/LaunchSplashOverlay';
 import { WindowChromeStrip } from './components/shell/WindowChromeStrip';
 import { MeMotionProvider } from './motion/MotionPrimitives';
 import { DesignSystemPreview } from './preview/DesignSystemPreview';
 import { TodayWorkspace } from './today/TodayWorkspace';
+
+const STARTUP_STORAGE_KEY = 'me.startup.mode';
+
+function resolveInitialStartupMode(): StartupAnimationMode {
+  const params = new URLSearchParams(window.location.search);
+  const query = params.get('startup');
+  if (query === 'cinematic' || query === 'short' || query === 'disabled' || query === 'off') {
+    return query === 'off' ? 'disabled' : query;
+  }
+  try {
+    const stored = window.localStorage.getItem(STARTUP_STORAGE_KEY);
+    if (stored === 'cinematic' || stored === 'short' || stored === 'disabled') {
+      return stored;
+    }
+  } catch {
+    // localStorage optional in restricted environments
+  }
+  return 'cinematic';
+}
 
 export function App() {
   const params = new URLSearchParams(window.location.search);
@@ -14,6 +36,19 @@ export function App() {
   const [viewMode, setViewMode] = useState<'today' | 'ds'>(initialMode);
   const [theme, setTheme] = useState<'carbon' | 'ivory'>(initialTheme);
   const [reducedMotion, setReducedMotion] = useState(initialReduced);
+  const [startupMode, setStartupMode] = useState<StartupAnimationMode>(resolveInitialStartupMode);
+  const [startupPhase, setStartupPhase] = useState<'running' | 'exiting' | 'done'>(() =>
+    resolveInitialStartupMode() === 'disabled' ? 'done' : 'running'
+  );
+
+  const handleChangeStartupMode = (next: StartupAnimationMode) => {
+    setStartupMode(next);
+    try {
+      window.localStorage.setItem(STARTUP_STORAGE_KEY, next);
+    } catch {
+      // ignore persistence error
+    }
+  };
 
   // Documented developer-only shortcut: Ctrl+Shift+D toggles Design System Preview
   useEffect(() => {
@@ -34,7 +69,13 @@ export function App() {
   return (
     <MeMotionProvider forceReducedMotion={reducedMotion}>
       <WindowChromeStrip reducedMotion={reducedMotion} />
-      <LaunchSplashOverlay reducedMotion={reducedMotion} />
+      <LaunchSplashOverlay
+        mode={startupMode}
+        theme={theme}
+        reducedMotion={reducedMotion}
+        appReady
+        onPhaseChange={setStartupPhase}
+      />
 
       {viewMode === 'ds' ? (
         <div style={{ position: 'relative', paddingTop: 32 }}>
@@ -66,6 +107,9 @@ export function App() {
           onToggleTheme={() => setTheme((t) => (t === 'carbon' ? 'ivory' : 'carbon'))}
           reducedMotion={reducedMotion}
           onToggleReducedMotion={() => setReducedMotion((r) => !r)}
+          startupMode={startupMode}
+          onChangeStartupMode={handleChangeStartupMode}
+          startupPhase={startupPhase}
         />
       )}
     </MeMotionProvider>

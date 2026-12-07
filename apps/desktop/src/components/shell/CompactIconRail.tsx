@@ -99,6 +99,7 @@ export const CompactIconRail: React.FC<CompactIconRailProps> = ({
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', width: '100%' }}>
         <MeTooltip text="ME. — Become who you intend to be." placement="right" reducedMotion={reducedMotion}>
           <div
+            data-rail-wordmark="true"
             style={{
               width: 44,
               height: 38,
