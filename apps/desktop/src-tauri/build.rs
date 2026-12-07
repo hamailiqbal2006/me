@@ -1,4 +1,3 @@
-#[cfg(feature = "spike-s01-sqlcipher")]
 fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).expect("create sqlcipher source copy directory");
     for entry in std::fs::read_dir(from).expect("read sqlcipher-src source directory") {
@@ -12,7 +11,6 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-#[cfg(feature = "spike-s01-sqlcipher")]
 fn build_sqlcipher_libtomcrypt() {
     let out_dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let dir = out_dir.join("sqlcipher_src");
@@ -54,12 +52,13 @@ fn build_sqlcipher_libtomcrypt() {
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         println!("cargo:rustc-link-lib=advapi32");
+        println!("cargo:rustc-link-lib=crypt32");
+        println!("cargo:rustc-link-lib=bcrypt");
+        println!("cargo:rustc-link-lib=winhttp");
     }
 }
 
 fn main() {
-    #[cfg(feature = "spike-s01-sqlcipher")]
     build_sqlcipher_libtomcrypt();
-
     tauri_build::build()
 }

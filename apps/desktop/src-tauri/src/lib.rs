@@ -1,4 +1,23 @@
+mod learn_store;
+mod migrations;
+mod vault_key;
+mod youtube_meta;
+
 use serde::Serialize;
+use std::sync::Arc;
+use tauri::{Manager, State};
+
+use learn_store::{
+    CompleteSessionInput, CompleteSessionOutcome, CreateCourseInput,
+    LearningContentReferenceDto, LearningCourseAggregateDto, LearningStore,
+    RecordWatchTickInput, RegenerateFuturePlanInput, SaveCheckpointInput,
+    TodayLearningOverviewDto, UpsertNoteInput, WatchTickPersistedSummary,
+};
+use youtube_meta::YouTubeMetadataResponse;
+
+struct AppLearningState {
+    store: Arc<LearningStore>,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -6,6 +25,14 @@ pub struct SpikeReportSummary {
     pub app_version: String,
     pub platform: String,
     pub s01_note: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LearningStorageStatus {
+    pub encrypted_cipher: String,
+    pub api_key_configured: bool,
+    pub db_initialized: bool,
 }
 
 #[tauri::command]
@@ -17,7 +44,165 @@ fn get_phase01_runtime_info() -> SpikeReportSummary {
     }
 }
 
-#[cfg(all(test, feature = "spike-s01-sqlcipher"))]
+#[tauri::command]
+fn get_learning_storage_status(state: State<'_, AppLearningState>) -> LearningStorageStatus {
+    LearningStorageStatus {
+        encrypted_cipher: "SQLCipher AES-256-CBC (Windows DPAPI DEK)".to_string(),
+        api_key_configured: vault_key::has_youtube_api_key(&state.store.vault_dir),
+        db_initialized: state.store.db_path.exists(),
+    }
+}
+
+#[tauri::command]
+fn set_youtube_api_key(state: State<'_, AppLearningState>, api_key: String) -> Result<LearningStorageStatus, String> {
+    vault_key::save_youtube_api_key(&state.store.vault_dir, &api_key)?;
+    Ok(get_learning_storage_status(state))
+}
+
+#[tauri::command]
+fn clear_youtube_api_key(state: State<'_, AppLearningState>) -> Result<LearningStorageStatus, String> {
+    vault_key::clear_youtube_api_key(&state.store.vault_dir)?;
+    Ok(get_learning_storage_status(state))
+}
+
+#[tauri::command]
+async fn fetch_youtube_metadata(
+    state: State<'_, AppLearningState>,
+    video_id: Option<String>,
+    playlist_id: Option<String>,
+) -> Result<YouTubeMetadataResponse, String> {
+    let vault_dir = state.store.vault_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = vault_key::load_youtube_api_key(&vault_dir)?;
+        youtube_meta::resolve_youtube_metadata(video_id.as_deref(), playlist_id.as_deref(), key.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Metadata worker task failed: {e}"))?
+}
+
+#[tauri::command]
+fn create_course_with_plan(
+    state: State<'_, AppLearningState>,
+    input: CreateCourseInput,
+) -> Result<LearningCourseAggregateDto, String> {
+    state.store.create_course_with_plan(input)
+}
+
+#[tauri::command]
+fn list_courses(
+    state: State<'_, AppLearningState>,
+    today_local_date: Option<String>,
+) -> Result<Vec<LearningCourseAggregateDto>, String> {
+    state.store.list_courses(today_local_date.as_deref())
+}
+
+#[tauri::command]
+fn get_course_aggregate(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    today_local_date: Option<String>,
+) -> Result<LearningCourseAggregateDto, String> {
+    state
+        .store
+        .get_course_aggregate(&course_id, today_local_date.as_deref())
+}
+
+#[tauri::command]
+fn save_playback_checkpoint(
+    state: State<'_, AppLearningState>,
+    input: SaveCheckpointInput,
+) -> Result<(), String> {
+    state.store.save_playback_checkpoint(input)
+}
+
+#[tauri::command]
+fn record_watched_interval(
+    state: State<'_, AppLearningState>,
+    input: RecordWatchTickInput,
+) -> Result<WatchTickPersistedSummary, String> {
+    state.store.record_watched_interval(input)
+}
+
+#[tauri::command]
+fn complete_learning_session(
+    state: State<'_, AppLearningState>,
+    input: CompleteSessionInput,
+) -> Result<CompleteSessionOutcome, String> {
+    state.store.complete_learning_session(input)
+}
+
+#[tauri::command]
+fn update_course_meta_or_status(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    title: Option<String>,
+    status: Option<String>,
+    updated_at_utc: String,
+) -> Result<LearningCourseAggregateDto, String> {
+    state.store.update_course_meta_or_status(
+        &course_id,
+        title.as_deref(),
+        status.as_deref(),
+        &updated_at_utc,
+    )
+}
+
+#[tauri::command]
+fn update_session_state(
+    state: State<'_, AppLearningState>,
+    session_id: String,
+    new_state: String,
+    updated_at_utc: String,
+) -> Result<(), String> {
+    state
+        .store
+        .update_session_state(&session_id, &new_state, &updated_at_utc)
+}
+
+#[tauri::command]
+fn regenerate_future_sessions(
+    state: State<'_, AppLearningState>,
+    input: RegenerateFuturePlanInput,
+) -> Result<LearningCourseAggregateDto, String> {
+    state.store.regenerate_future_sessions(input)
+}
+
+#[tauri::command]
+fn delete_course_atomic(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+) -> Result<(), String> {
+    state.store.delete_course_atomic(&course_id)
+}
+
+#[tauri::command]
+fn upsert_course_content_ref(
+    state: State<'_, AppLearningState>,
+    input: UpsertNoteInput,
+) -> Result<LearningContentReferenceDto, String> {
+    state.store.upsert_course_content_ref(input)
+}
+
+#[tauri::command]
+fn delete_course_content_ref(
+    state: State<'_, AppLearningState>,
+    note_id: String,
+) -> Result<(), String> {
+    state.store.delete_course_content_ref(&note_id)
+}
+
+#[tauri::command]
+fn get_today_learning_overview(
+    state: State<'_, AppLearningState>,
+    today_local_date: String,
+    recent_7_dates: Vec<String>,
+) -> Result<TodayLearningOverviewDto, String> {
+    state
+        .store
+        .get_today_learning_overview(&today_local_date, &recent_7_dates)
+}
+
+#[cfg(test)]
 mod s01_sqlcipher_tests {
     use rusqlite::Connection;
     use std::path::PathBuf;
@@ -28,7 +213,6 @@ mod s01_sqlcipher_tests {
         db_path.push("me_s01_synthetic_test.db");
         let _ = std::fs::remove_file(&db_path);
 
-        // 1. Create and populate synthetic encrypted database
         {
             let conn = Connection::open(&db_path).expect("open encrypted db");
             conn.pragma_update(None, "key", "me-synthetic-s01-key-256")
@@ -40,7 +224,6 @@ mod s01_sqlcipher_tests {
             .expect("create and insert synthetic row");
         }
 
-        // 2. Verify raw file bytes do not expose plaintext
         let raw_bytes = std::fs::read(&db_path).expect("read raw db bytes");
         assert!(!raw_bytes.starts_with(b"SQLite format 3\0"), "SQLite header should be encrypted");
         assert!(
@@ -48,7 +231,6 @@ mod s01_sqlcipher_tests {
             "Plaintext payload must not appear in raw file"
         );
 
-        // 3. Verify opening without key fails
         {
             let conn = Connection::open(&db_path).expect("open raw handle");
             let res: Result<String, _> =
@@ -56,7 +238,6 @@ mod s01_sqlcipher_tests {
             assert!(res.is_err(), "Reading without key must fail");
         }
 
-        // 4. Verify opening with wrong key fails
         {
             let conn = Connection::open(&db_path).expect("open handle for wrong key");
             conn.pragma_update(None, "key", "wrong-key-value")
@@ -66,7 +247,6 @@ mod s01_sqlcipher_tests {
             assert!(res.is_err(), "Reading with wrong key must fail");
         }
 
-        // 5. Verify opening with correct key succeeds
         {
             let conn = Connection::open(&db_path).expect("open handle for correct key");
             conn.pragma_update(None, "key", "me-synthetic-s01-key-256")
@@ -84,7 +264,36 @@ mod s01_sqlcipher_tests {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_phase01_runtime_info])
+        .setup(|app| {
+            let base_dir = app
+                .path()
+                .app_local_data_dir()
+                .map_err(|e| format!("Failed resolving app_local_data_dir: {e}"))?;
+            let me_data_dir = base_dir.join("learning_vault");
+            let store = Arc::new(LearningStore::new(&me_data_dir));
+            app.manage(AppLearningState { store });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_phase01_runtime_info,
+            get_learning_storage_status,
+            set_youtube_api_key,
+            clear_youtube_api_key,
+            fetch_youtube_metadata,
+            create_course_with_plan,
+            list_courses,
+            get_course_aggregate,
+            save_playback_checkpoint,
+            record_watched_interval,
+            complete_learning_session,
+            update_course_meta_or_status,
+            update_session_state,
+            regenerate_future_sessions,
+            delete_course_atomic,
+            upsert_course_content_ref,
+            delete_course_content_ref,
+            get_today_learning_overview,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running ME. desktop application");
 }

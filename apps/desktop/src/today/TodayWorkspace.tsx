@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
-import type { CalendarEvent, LevelState, PrayerRecord, Task } from '@me/contracts';
+import type { CalendarEvent, LevelState, PrayerRecord, Task, TodayLearningOverview } from '@me/contracts';
+import { formatSecondsClock } from '@me/learn';
+import { LearnWorkspace } from '../learn/LearnWorkspace';
+import {
+  type CompleteSessionOutcome,
+  getTodayLearningOverview,
+  isTauriRuntime,
+} from '../learn/learningApi';
 import { MeIcon } from '../icons/MeIcon';
 import {
   AnimatedNumber,
@@ -100,9 +107,15 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const particleRef = useRef<ParticleBurstHandle | null>(null);
   const celebratedTotalRef = useRef<number>(0);
 
-  // Learning surface interactive play/pause + clean secondary expansion
+  // Learning surface interactive play/pause + live encrypted course overview
   const [learningPlaying, setLearningPlaying] = useState(false);
   const [sessionExpanded, setSessionExpanded] = useState(false);
+  const [learningOverview, setLearningOverview] = useState<TodayLearningOverview | null>(null);
+  const [learningLoaded, setLearningLoaded] = useState(false);
+  const [learnDeepLink, setLearnDeepLink] = useState<{
+    courseId: string;
+    sessionId?: string;
+  } | null>(null);
 
   // Quick Task Creation disclosure
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -127,7 +140,60 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const [particlesEnabled, setParticlesEnabled] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
-  const featured = mockTodayService.getFeaturedLearningSession();
+  const inTauri = isTauriRuntime();
+  const demoFeatured = mockTodayService.getFeaturedLearningSession();
+  const featured = useMemo(() => {
+    if (!inTauri) {
+      return {
+        isLive: false,
+        hasCourse: true,
+        courseId: undefined as string | undefined,
+        sessionId: undefined as string | undefined,
+        courseTitle: `${demoFeatured.courseTitle} (Demo)`,
+        upNextTimeLabel: demoFeatured.upNextTimeLabel,
+        sessionProgressLabel: demoFeatured.sessionProgressLabel,
+        remainingLabel: demoFeatured.remainingLabel,
+        progressPercent: demoFeatured.progressPercent,
+        resumePositionLabel: demoFeatured.resumePositionLabel,
+        notesAnchoredCount: demoFeatured.notesAnchoredCount,
+      };
+    }
+
+    if (learningOverview?.hasActiveCourses && learningOverview.nextCourseTitle) {
+      const remSec = learningOverview.remainingDurationSec ?? 0;
+      const remMin = Math.max(1, Math.ceil(remSec / 60));
+      return {
+        isLive: true,
+        hasCourse: true,
+        courseId: learningOverview.nextCourseId,
+        sessionId: learningOverview.nextSessionId,
+        courseTitle: learningOverview.nextCourseTitle,
+        upNextTimeLabel: `Up next · ${learningOverview.scheduledTimeLabel ?? 'Today'}`,
+        sessionProgressLabel: `Session ${String(learningOverview.nextSessionNumber ?? 1).padStart(2, '0')} of ${String(learningOverview.totalSessions ?? 1).padStart(2, '0')}`,
+        remainingLabel: `${remMin} min remaining`,
+        progressPercent: learningOverview.courseProgressPercent ?? 0,
+        resumePositionLabel:
+          learningOverview.resumePositionSec !== undefined
+            ? formatSecondsClock(learningOverview.resumePositionSec)
+            : '00:00:00',
+        notesAnchoredCount: learningOverview.notesCount ?? 0,
+      };
+    }
+
+    return {
+      isLive: true,
+      hasCourse: false,
+      courseId: undefined as string | undefined,
+      sessionId: undefined as string | undefined,
+      courseTitle: 'Start a Course.',
+      upNextTimeLabel: learningLoaded ? 'No active courses scheduled' : 'Loading encrypted plans...',
+      sessionProgressLabel: 'Import any YouTube video or playlist',
+      remainingLabel: 'Encrypted local syllabus',
+      progressPercent: 0,
+      resumePositionLabel: '00:00:00',
+      notesAnchoredCount: 0,
+    };
+  }, [demoFeatured, inTauri, learningLoaded, learningOverview]);
   const todayDateLabel = useMemo(() => formatTodayLocalDate(), []);
   const activeEnhanced = !reducedMotion && enhancedAnimations;
   const activeParticles = !reducedMotion && enhancedAnimations && particlesEnabled;
@@ -242,6 +308,18 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+  const refreshLearningOverview = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const ov = await getTodayLearningOverview();
+      setLearningOverview(ov);
+    } catch {
+      // Keep cleanly resilient if DB uninitialized yet
+    } finally {
+      setLearningLoaded(true);
+    }
+  }, []);
+
   useEffect(() => {
     void (async () => {
       const res = await mockTodayService.getTodayTimeline('2026-12-07');
@@ -250,8 +328,45 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         setEvents(res.data.events);
         setPrayers(res.data.prayers);
       }
+      await refreshLearningOverview();
     })();
-  }, []);
+  }, [refreshLearningOverview]);
+
+  useEffect(() => {
+    if (activeRoute === 'today') {
+      void refreshLearningOverview();
+    }
+  }, [activeRoute, refreshLearningOverview]);
+
+  // Deduplicated in-app reminder for learning sessions starting within 10 minutes
+  useEffect(() => {
+    if (!learningOverview?.todaySessions.length) return;
+    const nowMs = Date.now();
+    for (const s of learningOverview.todaySessions) {
+      if (s.state === 'completed' || s.state === 'paused') continue;
+      const startMs = Date.parse(s.scheduledStartUtc);
+      if (!Number.isFinite(startMs)) continue;
+      const deltaMin = (startMs - nowMs) / 60000;
+      if (deltaMin >= -5 && deltaMin <= 10) {
+        pushNotification(
+          'learning_reminder',
+          'Learning session up next.',
+          `${s.courseTitle} · ${s.sessionTitle}`,
+          {
+            dedupeKey: `learn_t10:${s.sessionId}`,
+            recordInCentre: true,
+            persistent: false,
+            durationMs: 4200,
+            actionLabel: 'Open',
+            onAction: () => {
+              setLearnDeepLink({ courseId: s.courseId, sessionId: s.sessionId });
+              setActiveRoute('learn');
+            },
+          }
+        );
+      }
+    }
+  }, [learningOverview, pushNotification]);
 
   useEffect(() => {
     if (!focusRunning || focusSeconds <= 0) return;
@@ -440,9 +555,41 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     }
   };
 
+  const handleAwardLearningXp = useCallback(
+    (outcome: CompleteSessionOutcome, courseTitle: string) => {
+      const result = mockTodayService.awardLearningSessionXp(
+        outcome.xpPendingEventId,
+        outcome.xpEligibleMinutes
+      );
+      setLevelState(result.levelState);
+      if (result.deltaXp > 0) {
+        setLastXpDelta(result.deltaXp);
+        setXpPulseId((v) => v + 1);
+        setXpArrivalPulseId((v) => v + 1);
+        soundFeedback.playCompletionChime(soundEnabled);
+        pushNotification(
+          'xp_earned',
+          `+${result.deltaXp} XP earned.`,
+          `${courseTitle} verified study`,
+          { dedupeKey: `xp:${outcome.xpPendingEventId}`, persistent: false }
+        );
+      }
+    },
+    [pushNotification, soundEnabled]
+  );
+
+  const openCourseOrLearn = useCallback((courseId?: string, sessionId?: string) => {
+    if (courseId) {
+      setLearnDeepLink({ courseId, sessionId });
+    }
+    setActiveRoute('learn');
+  }, []);
+
   const handleSelectRail = (route: RailRouteId) => {
-    // Only navigate to genuinely implemented destinations; never mis-highlight the rail
     if (IMPLEMENTED_RAIL_ROUTES.has(route)) {
+      if (route === 'learn') {
+        setLearnDeepLink(null);
+      }
       setActiveRoute(route);
       return;
     }
@@ -488,11 +635,30 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       />
 
       <main ref={workspaceRef} className="me-today-canvas">
+        {activeRoute === 'learn' ? (
+          <LearnWorkspace
+            requestedCourseId={learnDeepLink?.courseId ?? null}
+            requestedSessionId={learnDeepLink?.sessionId ?? null}
+            onConsumeNavigationRequest={() => setLearnDeepLink(null)}
+            onAwardLearningXp={handleAwardLearningXp}
+            onOverviewRefreshed={(ov) => setLearningOverview(ov)}
+            onNotify={(variant, title, detail, opts) => {
+              const mappedVariant =
+                variant === 'learning' ? 'learning_reminder' : variant;
+              pushNotification(mappedVariant, title, detail, {
+                dedupeKey: opts?.dedupeKey,
+                persistent: opts?.persistent,
+                recordInCentre: true,
+              });
+            }}
+          />
+        ) : (
+        <>
         {/* REFINED HEADER: Live Local Date + TODAY. + Mineral Green XP Pill + Inbox Bell */}
         <header className="me-today-header">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-              {todayDateLabel} · Sample schedule
+              {todayDateLabel} · {featured.isLive ? 'Encrypted local vault' : 'Sample schedule'}
             </span>
             <MaskedTypography
               text="TODAY."
@@ -657,14 +823,18 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                     </div>
 
                     {/* Prominent Circular Play/Pause Button */}
-                    <MeTooltip text={learningPlaying ? 'Pause session' : 'Resume session'}>
+                    <MeTooltip text={featured.hasCourse ? 'Open learning player' : 'Add YouTube course'}>
                       <m.button
                         type="button"
-                        aria-label={learningPlaying ? 'Pause learning session' : 'Play learning session'}
+                        aria-label={featured.hasCourse ? 'Open learning session player' : 'Add YouTube course'}
                         whileHover={reducedMotion ? undefined : { scale: 1.04 }}
                         whileTap={reducedMotion ? undefined : { scale: 0.94 }}
                         transition={ME_TRANSITION.snap}
                         onClick={() => {
+                          if (featured.isLive) {
+                            openCourseOrLearn(featured.courseId, featured.sessionId);
+                            return;
+                          }
                           const next = !learningPlaying;
                           setLearningPlaying(next);
                           pushNotification(
@@ -695,7 +865,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       >
                         <AnimatePresence mode="wait" initial={false}>
                           <m.span
-                            key={learningPlaying ? 'pause' : 'play'}
+                            key={featured.hasCourse ? (learningPlaying ? 'pause' : 'play') : 'add'}
                             initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.78 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.78 }}
@@ -703,10 +873,10 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             style={{ display: 'inline-flex' }}
                           >
                             <MeIcon
-                              name={learningPlaying ? 'pause' : 'play'}
+                              name={featured.hasCourse ? (learningPlaying ? 'pause' : 'play') : 'add'}
                               size={22}
                               color="#FFFFFF"
-                              label={learningPlaying ? 'Pause' : 'Play'}
+                              label={featured.hasCourse ? 'Play' : 'Add'}
                             />
                           </m.span>
                         </AnimatePresence>
@@ -749,14 +919,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
-                          pushNotification(
-                            'learning_reminder',
-                            'Session workspace',
-                            'Full YouTube player arrives in Phase 03.',
-                            { dedupeKey: 'open-learn-workspace', persistent: false, durationMs: 3200 }
-                          )
-                        }
+                        onClick={() => openCourseOrLearn(featured.courseId, featured.sessionId)}
                         style={{
                           background: '#FFFFFF',
                           color: '#111111',
@@ -768,7 +931,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                           cursor: 'pointer',
                         }}
                       >
-                        Open session
+                        {featured.hasCourse ? 'Open session' : 'Go to Learn'}
                       </button>
                     </div>
                   </CollapsibleSurface>
@@ -914,7 +1077,54 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
 
                   {/* Unboxed Chronological Schedule List */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {tasks.map((task, idx) => {
+                    {(learningOverview?.todaySessions ?? []).map((ls) => (
+                      <button
+                        key={ls.sessionId}
+                        type="button"
+                        onClick={() => openCourseOrLearn(ls.courseId, ls.sessionId)}
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
+                          alignItems: 'center',
+                          gap: '12px',
+                          padding: '11px 12px',
+                          borderRadius: 'var(--radius-secondary)',
+                          background: 'var(--notif-tint-cobalt)',
+                          border: '1px solid rgba(66, 99, 235, 0.28)',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span className="type-timer" style={{ fontSize: '0.8rem', color: 'var(--accent-learn)' }}>
+                          {formatClock(ls.scheduledStartUtc)}
+                        </span>
+                        <span
+                          style={{
+                            width: 22,
+                            height: 22,
+                            borderRadius: '8px',
+                            background: ls.state === 'completed' ? 'var(--me-mineral)' : 'var(--me-cobalt)',
+                            color: '#FFFFFF',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <MeIcon name={ls.state === 'completed' ? 'complete' : 'learn'} size={13} color="#FFFFFF" />
+                        </span>
+                        <span style={{ minWidth: 0 }}>
+                          <span style={{ display: 'block', fontWeight: 600, fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {ls.courseTitle} — {ls.sessionTitle}
+                          </span>
+                        </span>
+                        <span className="type-mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+                          {ls.durationMinutes}m
+                        </span>
+                      </button>
+                    ))}
+                    {tasks
+                      .filter((t) => !(featured.isLive && t.id === '0193f8a0-1004-7000-8000-000000000004'))
+                      .map((task, idx) => {
                       const done = task.status === 'completed';
                       const isCurrent = !done && task.id === highlightedTaskId;
                       const isJustCompleted = Boolean(recentCompletedIds[task.id]);
@@ -1403,6 +1613,8 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
               </div>
             </div>
           </ProgressiveReveal>
+        </>
+        )}
         </main>
 
         {/* Top-Centre Floating Notification Capsule & Right-Side INBOX. Drawer */}

@@ -1,0 +1,110 @@
+use rusqlite::Connection;
+use std::fs;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::vault_key::SealedHexKey;
+
+struct Migration {
+    version: i64,
+    name: &'static str,
+    sql: &'static str,
+}
+
+const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "0001_learning_foundation",
+    sql: include_str!("../migrations/0001_learning_foundation.sql"),
+}];
+
+fn epoch_utc_iso_now() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!("epoch-{secs}")
+}
+
+/// Opens the SQLCipher database with the DPAPI-unsealed 256-bit DEK, verifies SQLCipher codec
+/// availability (fail-closed if cipher_version is missing), and executes atomic forward-only
+/// migrations with pre-migration encrypted backup copies.
+pub fn open_and_migrate(db_path: &Path, key: &SealedHexKey) -> Result<Connection, String> {
+    if let Some(parent) = db_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed creating DB parent directory: {e}"))?;
+    }
+
+    let existed_before_open = db_path.exists();
+    let conn = Connection::open(db_path).map_err(|e| format!("Failed opening SQLCipher database: {e}"))?;
+
+    let pragma_key = format!("PRAGMA key = \"{}\";", key.as_sqlcipher_pragma_hex());
+    conn.execute_batch(&pragma_key)
+        .map_err(|e| format!("Failed applying SQLCipher key: {e}"))?;
+
+    let cipher_version: String = conn
+        .query_row("PRAGMA cipher_version;", [], |row| row.get(0))
+        .map_err(|e| format!("SQLCipher cipher verification failed (refusing plaintext fallback): {e}"))?;
+    if cipher_version.trim().is_empty() {
+        return Err("SQLCipher cipher_version returned empty; refusing unencrypted storage.".to_string());
+    }
+
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;",
+    )
+    .map_err(|e| format!("Failed verifying database key or pragmas (wrong key or corrupt DB): {e}"))?;
+
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            applied_at_utc TEXT NOT NULL
+        );",
+    )
+    .map_err(|e| format!("Failed ensuring schema_migrations table: {e}"))?;
+
+    let current_version: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations;",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("Failed querying schema version: {e}"))?;
+
+    let pending: Vec<&Migration> = MIGRATIONS
+        .iter()
+        .filter(|m| m.version > current_version)
+        .collect();
+
+    if !pending.is_empty() && existed_before_open {
+        let backup_dir = db_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("backups");
+        fs::create_dir_all(&backup_dir).map_err(|e| format!("Failed creating backup directory: {e}"))?;
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let backup_file = backup_dir.join(format!("pre_v{}_{secs}.db.bak", pending[0].version));
+        fs::copy(db_path, &backup_file)
+            .map_err(|e| format!("Failed backing up encrypted DB before migration: {e}"))?;
+    }
+
+    for mig in pending {
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| format!("Failed starting migration v{} transaction: {e}", mig.version))?;
+        tx.execute_batch(mig.sql)
+            .map_err(|e| format!("Migration {} failed: {e}", mig.name))?;
+        tx.execute(
+            "INSERT INTO schema_migrations (version, name, applied_at_utc) VALUES (?1, ?2, ?3);",
+            rusqlite::params![mig.version, mig.name, epoch_utc_iso_now()],
+        )
+        .map_err(|e| format!("Recording migration {} failed: {e}", mig.name))?;
+        tx.commit()
+            .map_err(|e| format!("Committing migration {} failed: {e}", mig.name))?;
+    }
+
+    Ok(conn)
+}

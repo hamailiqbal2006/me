@@ -9,8 +9,8 @@
 ## Project Status
 
 - **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 02.2A.1 — Chibi Collectible Benchmark Correction (Iron Man)` *(Completed, awaiting explicit visual approval; Phases 00–01.5 approved)*
-- **Next Permitted Phase:** `Phase 02.2B — Expanded Character Pack & Progression Integration` *(awaiting explicit user approval)*
+- **Current Phase:** `Phase 03.1 — YouTube Learning Workspace & Functional Learning Engine` *(Functional encrypted YouTube syllabus, playback checkpoints & Today integration implemented; Character Lab deferred cleanly)*
+- **Next Permitted Phase:** `PDF / Document Learning Workspace & Full Chronos Scheduling Vertical Slice`
 
 ---
 
@@ -18,8 +18,9 @@
 
 - `packages/contracts/` — Canonical TypeScript domain models (22 entities + Phase 02.1 progression + Phase 02.2A character contracts) & typed service interfaces (`@me/contracts`).
 - `packages/progression/` — Pure isolated deterministic progression engine (`@me/progression`): XP math curve, reward/penalty policy evaluators, append-only ledger, exhaustive validator, and 10,500-profile synthetic simulator.
-- `packages/characters/` — Modular 100-level Marvel progression character pack (`@me/characters`): catalogue definitions (`1–100`), pure projection state resolvers, offline budget metrics, and 100-entry asset provenance registry.
-- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring the refined **Today** workspace (default), isolated Vibrant Rank Identity tokens (`src/tokens/rankIdentity.ts`), and developer-only Design System Preview (`Ctrl+Shift+D` or `?view=ds`, including lazy-loaded `CHARACTER LAB.`).
+- `packages/characters/` — Modular 100-level Marvel progression character pack (`@me/characters`): catalogue definitions (`1–100`), pure projection state resolvers, offline budget metrics, and 100-entry asset provenance registry *(deferred until final character exhibition slice)*.
+- `packages/learn/` — Pure YouTube URL validator, integer-second video/playlist segmentation, DST/leap-safe scheduler, and seek-resistant watched-interval progress engine (`@me/learn`).
+- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring `TODAY.`, `LEARN.` (`src/learn/` backed by default SQLCipher AES-256-CBC + Windows DPAPI vault in `src-tauri/src/`), isolated Vibrant Rank Identity tokens, and developer-only Design System Preview (`Ctrl+Shift+D` or `?view=ds`).
 - `docs/` — Authoritative project specifications.
 
 ---
@@ -39,3 +40,4 @@ All Phase 00 specifications live in [`docs/`](./docs/):
 9. [Decision Log](./docs/DECISION_LOG.md) — Architectural Decision Records (`ADR-001` through `ADR-022`).
 10. [Progression Specification](./docs/PROGRESSION_SPEC.md) — Authoritative Phase 02.1 XP curve (`T(L) = 100(L-1) + 20(L-1)^2`), 6-tier rank identity, 100-level table, reward/penalty policies, anti-farming rules, and 10,500-profile simulation calibration.
 11. [Character Progression Specification](./docs/CHARACTER_PROGRESSION_SPEC.md) — Authoritative Phase 02.2A 100-level Marvel character universe, pure unlock/reclaim/demotion projection rules, empirical WebGL2 architecture spike, 6 stylized animated 3D collectible prototypes, and asset provenance/licensing registry.
+12. [Functional Learning Engine Specification](./docs/LEARNING_SPEC.md) — Authoritative Phase 03.1 YouTube course import, segmentation, calendar scheduling, watched-interval completion verification, Windows DPAPI + SQLCipher encrypted storage, and `LEARN.` studio specification.

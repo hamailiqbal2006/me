@@ -94,3 +94,12 @@
 ### 2.17 Logging & Zero-Telemetry Rule
 - Structured local diagnostic logs strictly redact: Privacy Vault fields, task/habit titles (logged as IDs only in release builds), file paths containing usernames where unnecessary, passphrases, and pairing tokens.
 - Zero external analytics, crash reporters, or cloud telemetry SDKs.
+
+---
+
+## 3. Phase 03.1 Implemented Desktop Storage & Network Controls (`apps/desktop/src-tauri/`)
+
+- **DPAPI-Sealed 256-Bit DEK (`src/vault_key.rs`):** Generates random 32-byte keys with Windows `BCryptGenRandom` (`BCRYPT_USE_SYSTEM_PREFERRED_RNG`) and seals both `db.key.dpapi` and optional `youtube_api.key.dpapi` via Windows `CryptProtectData` (`CRYPTPROTECT_UI_FORBIDDEN`). Refuses to overwrite missing keys or fall back to plaintext SQLite if an encrypted DB already exists (`fail-closed`).
+- **Always-On SQLCipher Encryption (`Cargo.toml`, `build.rs`, `src/migrations.rs`):** Compiles `sqlcipher-src` `420.0.0` + LibTomCrypt statically into default Tauri desktop builds, verifies `PRAGMA cipher_version;` on every open, enables `PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;`, creates `backups/pre_v<N>_<epoch>.db.bak` before forward-only schema migrations, and runs transactions atomically.
+- **Native Rust HTTPS Pinning (`src/youtube_meta.rs`):** Executes metadata requests exclusively via Windows native TLS (`WinHttp`) to hardcoded hosts `www.youtube.com` and `www.googleapis.com` using strictly character-validated YouTube IDs, sanitizing text fields and never exposing any API key to the WebView frontend.
+- **Rust Defense-in-Depth Completion Check (`src/learn_store.rs`):** Independently merges `watched_intervals` and verifies `>= 90%` coverage per segment before recording `learning_completions` and blocking duplicate session completion calls.

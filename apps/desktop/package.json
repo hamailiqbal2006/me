@@ -17,6 +17,7 @@
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@me/characters": "*",
     "@me/contracts": "*",
+    "@me/learn": "*",
     "@tauri-apps/api": "^2.13.0",
     "motion": "^15.0.1",
     "react": "^19.3.1",

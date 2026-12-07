@@ -137,3 +137,14 @@ Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `
 - **Direction Transition:** Replaces abstract geometric rank trophies with stylized 3D-cartoon animated character collectibles spanning Levels `1–100` across the locked 6 rank tiers (full spec in [`CHARACTER_PROGRESSION_SPEC.md`](./CHARACTER_PROGRESSION_SPEC.md)).
 - **Visual-First Collectibles Stage:** Dominant viewport (`>70%` area) on Carbon `#111111` or Warm Ivory `#F2EFE6`, pairing bold `Archivo 900` character headers and minimal tier/level pills with 6 bottom prototype cards (`Daredevil`, `Spider-Man`, `Iron Man`, `Thor`, `Scarlet Witch`, `Galactus`), orbit drag controls, replay/skip/static toggles, Reduced Motion static hero settle, and collapsible WebGL2 diagnostics & provenance inspection inside `DesignSystemPreview.tsx` (`?view=ds&section=characters`).
 - **Workspace Restraint Preserved:** `Today` (`TodayWorkspace.tsx`), Mineral Green workspace XP bars, and Navigation Rail remain untouched, and Three.js is lazy-loaded (`0 KB` overhead on default workspace launch).
+
+---
+
+## 12. `LEARN.` Studio Workspace (`Phase 03.1`)
+
+- **Shared Shell & Navigation (`CompactIconRail.tsx`):** `IMPLEMENTED_RAIL_ROUTES` activates `'learn'` alongside `'today'`, switching seamlessly between `TODAY.` and `LEARN.` inside the shared frameless shell with identical Cobalt (`#4263EB`), Mineral Green (`#6F9D83`), Vermilion (`#FF5934`), Carbon (`#151515`), and Warm Ivory (`#F2EFE6`) tokens.
+- **Dedicated In-App Study Studio (`apps/desktop/src/learn/`):**
+  - `LearnWorkspace.tsx`: Bold `Archivo` `LEARN.` masthead, SQLCipher vault pill, DPAPI-sealed optional YouTube API key popover, uncluttered empty-vault onboarding card, dominant Cobalt **Continue Learning** surface, `Active | Completed | Paused | Archived` collection filters, and real 7-day SQLCipher verified watch telemetry.
+  - `AddCourseModal.tsx`: Five-step guided wizard validating HTTPS YouTube links, fetching official metadata (or manual duration / playlist fallback), configuring weekdays, daily duration, and target pacing, previewing segmented plans with conflict warnings, and saving atomically.
+  - `CourseDetailView.tsx`: Syllabus schedule inspection, `Study Early`, inline commitment rescheduling (`regenerateFutureSessions` preserving completed sessions), Pause/Resume/Archive/Rename/Delete controls, and timestamped study notes.
+  - `LearningPlayerView.tsx`: Full `16:9` official YouTube IFrame stage (`minHeight: 270px`), checkpoint resume (`Resume Study`), multi-video playlist segment continuation, seek-skip warning feedback, compliant `Error 101/150` external browser fallback, live coverage bar, and Mineral Green **`SESSION COMPLETE.`** surface.

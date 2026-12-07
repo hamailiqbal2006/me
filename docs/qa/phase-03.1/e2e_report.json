@@ -1,0 +1,54 @@
+{
+  "steps": {
+    "emptyTodayHasNoFakeLlm": true,
+    "emptyLearnReached": true,
+    "fetchedYouTubeOembed": true,
+    "run1WatchedProgressText": "Coverage: 38%",
+    "resumeTimestampPersisted": true,
+    "resumedPlayerReady": true,
+    "sessionCompletedShown": true,
+    "todayReflectedCompletedLearning": true,
+    "completedPersistedAfterSecondRestart": true,
+    "playlistNoKeyHonestFallback": true,
+    "deleteCourseRestoredEmptyState": true
+  },
+  "viewports": [
+    {
+      "w": 1920,
+      "h": 1080,
+      "scrollW": 1920,
+      "innerW": 1920,
+      "overflowX": false
+    },
+    {
+      "w": 1366,
+      "h": 768,
+      "scrollW": 1366,
+      "innerW": 1366,
+      "overflowX": false
+    },
+    {
+      "w": 1280,
+      "h": 800,
+      "scrollW": 1280,
+      "innerW": 1280,
+      "overflowX": false
+    },
+    {
+      "w": 960,
+      "h": 640,
+      "scrollW": 952,
+      "innerW": 960,
+      "overflowX": false
+    },
+    {
+      "w": 480,
+      "h": 520,
+      "scrollW": 472,
+      "innerW": 480,
+      "overflowX": false
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": []
+}

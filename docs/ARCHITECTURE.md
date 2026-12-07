@@ -156,11 +156,12 @@ d:\ME\
 ├── packages\
 │   ├── contracts\               # Canonical TypeScript/JSON Schema contracts & fixtures (Phase 01+)
 │   ├── progression\             # Pure isolated deterministic progression domain engine (Phase 02.1+)
-│   └── characters\              # Modular character catalogue, provenance & pure progression projections (Phase 02.2A+)
+│   ├── characters\              # Modular character catalogue, provenance & pure progression projections (Phase 02.2A+)
+│   └── learn\                   # Pure YouTube URL, segmentation, DST scheduler & progress tracker engine (Phase 03.1+)
 ├── apps\
 │   ├── desktop\                 # Tauri v2 + React + TypeScript + Rust core (Phase 01+)
-│   │   ├── src\                 # Kinetic Editorial UI, isolated rankIdentity tokens, lazy 3D Character Lab
-│   │   └── src-tauri\           # Rust modular monolith core + SQLCipher + Win32 bridges
+│   │   ├── src\                 # Kinetic Editorial UI, LEARN. Studio (src/learn/), rankIdentity tokens, lazy Character Lab
+│   │   └── src-tauri\           # Rust modular monolith core + SQLCipher (vault_key, migrations, learn_store, youtube_meta)
 │   └── android\                 # Native Kotlin + Jetpack Compose companion (Phase 02/05+)
 └── .gitignore
 ```

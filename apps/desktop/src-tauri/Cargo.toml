@@ -12,16 +12,16 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-cc = { version = "1", optional = true }
-sqlcipher-src = { version = "420.0.0", optional = true }
+cc = "1"
+sqlcipher-src = "420.0.0"
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.43.0", default-features = false, features = ["sqlcipher"], optional = true }
-libsqlite3-sys = { version = "0.40.0", default-features = false, features = ["sqlcipher", "bundled_bindings"], optional = true }
+rusqlite = { version = "0.43.0", default-features = false, features = ["sqlcipher"] }
+libsqlite3-sys = { version = "0.40.0", default-features = false, features = ["sqlcipher", "bundled_bindings"] }
 
 [features]
 default = []
-spike-s01-sqlcipher = ["dep:rusqlite", "dep:libsqlite3-sys", "dep:cc", "dep:sqlcipher-src"]
+spike-s01-sqlcipher = []

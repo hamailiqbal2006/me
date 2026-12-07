@@ -1,0 +1,282 @@
+import type { IanaTimezone, LocalDateString, UtcIsoString, UuidV7 } from './models.ts';
+
+export type YouTubeSourceKind = 'youtube_video' | 'youtube_playlist';
+export type FutureDocumentSourceKind = 'pdf_document' | 'epub_book' | 'text_notes';
+export type LearningSourceKind = YouTubeSourceKind | FutureDocumentSourceKind;
+
+export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sun ... 6 = Sat
+
+export type CourseStatus = 'active' | 'paused' | 'completed' | 'archived';
+
+export type LearningSessionStatus =
+  | 'upcoming'
+  | 'ready'
+  | 'in_progress'
+  | 'completed'
+  | 'missed'
+  | 'paused'
+  | 'rescheduled';
+
+export type VideoAvailabilityStatus = 'available' | 'unavailable' | 'private' | 'excluded';
+
+export type MetadataProviderKind = 'youtube_oembed' | 'youtube_data_api_v3' | 'manual';
+
+/**
+ * Typed position union decoupling future PDF/Text sources from YouTube timestamps.
+ */
+export type SourceLearningPosition =
+  | {
+      readonly kind: 'video_seconds';
+      readonly videoId: string;
+      readonly positionSec: number;
+    }
+  | {
+      readonly kind: 'document_page';
+      readonly pageNumber: number;
+      readonly totalPages: number;
+    }
+  | {
+      readonly kind: 'text_section';
+      readonly chapterIndex: number;
+      readonly charOffset: number;
+    };
+
+export interface ParsedYouTubeUrl {
+  readonly valid: boolean;
+  readonly rejectionReason?: string;
+  readonly canonicalUrl?: string;
+  readonly normalizedSourceKey?: string;
+  readonly detectedKind?: 'video' | 'playlist' | 'video_with_playlist';
+  readonly videoId?: string;
+  readonly playlistId?: string;
+  readonly startTimestampSec?: number;
+}
+
+export interface ChapterMarker {
+  readonly title: string;
+  readonly startSec: number;
+  readonly endSec: number;
+}
+
+export interface SourceVideoDescriptor {
+  readonly id: string;
+  readonly orderIndex: number;
+  readonly videoId: string;
+  readonly title: string;
+  readonly channelName?: string;
+  readonly durationSec: number;
+  readonly thumbnailUrl?: string;
+  readonly availability: VideoAvailabilityStatus;
+  readonly chapters?: readonly ChapterMarker[];
+}
+
+export interface YouTubeMetadataResult {
+  readonly provider: MetadataProviderKind;
+  readonly sourceKind: YouTubeSourceKind;
+  readonly normalizedSourceKey: string;
+  readonly canonicalUrl: string;
+  readonly title: string;
+  readonly channelName: string;
+  readonly thumbnailUrl?: string;
+  readonly videos: readonly SourceVideoDescriptor[];
+  readonly totalDurationSec: number;
+  readonly missingDurationVideosCount: number;
+  readonly unavailableVideosCount: number;
+  readonly apiKeyConfigured: boolean;
+  readonly requiresManualDuration: boolean;
+  readonly warningMessage?: string;
+}
+
+export interface SegmentBoundaryInput {
+  readonly sourceVideoId: string;
+  readonly videoId: string;
+  readonly videoTitle: string;
+  readonly orderIndex: number;
+  readonly durationSec: number;
+  readonly startOffsetSec?: number;
+  readonly chapters?: readonly ChapterMarker[];
+}
+
+export interface PlannedSessionSegment {
+  readonly id: string;
+  readonly orderIndex: number;
+  readonly sourceVideoId: string;
+  readonly videoId: string;
+  readonly videoTitle: string;
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly durationSec: number;
+  readonly chapterLabel?: string;
+  readonly sourcePosition: SourceLearningPosition;
+}
+
+export interface PlannedLearningSession {
+  readonly id: string;
+  readonly sessionNumber: number;
+  readonly title: string;
+  readonly totalDurationSec: number;
+  readonly segments: readonly PlannedSessionSegment[];
+}
+
+export interface ScheduledLearningSession extends PlannedLearningSession {
+  readonly courseId: UuidV7;
+  readonly planId: UuidV7;
+  readonly scheduledDateLocal: LocalDateString;
+  readonly scheduledStartUtc: UtcIsoString;
+  readonly scheduledEndUtc: UtcIsoString;
+  readonly timezoneId: IanaTimezone;
+  readonly state: LearningSessionStatus;
+  readonly completedAtUtc?: UtcIsoString;
+  readonly actualElapsedSec: number;
+  readonly verifiedCoverageSec: number;
+  readonly coveragePercent: number;
+  readonly assessmentStatus: 'not_implemented' | 'pending' | 'passed';
+  readonly xpPendingEventId?: string;
+}
+
+export interface ScheduleConflict {
+  readonly scheduledDateLocal: LocalDateString;
+  readonly requestedStartUtc: UtcIsoString;
+  readonly requestedEndUtc: UtcIsoString;
+  readonly conflictingTitle: string;
+  readonly conflictingCourseId?: string;
+}
+
+export interface LearningScheduleConfig {
+  readonly startDateLocal: LocalDateString;
+  readonly selectedWeekdays: readonly WeekdayIndex[];
+  readonly preferredTimeLocal: string; // HH:MM (24h)
+  readonly timezoneId: IanaTimezone;
+  readonly targetCompletionDateLocal?: LocalDateString;
+}
+
+export interface GeneratedLearningPlan {
+  readonly planId: string;
+  readonly segmentationMode: 'fixed_duration' | 'chapter_assisted';
+  readonly dailyMinutes: number;
+  readonly totalDurationSec: number;
+  readonly totalSessions: number;
+  readonly startDateLocal: LocalDateString;
+  readonly estimatedCompletionDateLocal: LocalDateString;
+  readonly selectedWeekdays: readonly WeekdayIndex[];
+  readonly preferredTimeLocal: string;
+  readonly timezoneId: IanaTimezone;
+  readonly sessions: readonly ScheduledLearningSession[];
+  readonly conflicts: readonly ScheduleConflict[];
+}
+
+export interface WatchedTimeInterval {
+  readonly startSec: number;
+  readonly endSec: number;
+}
+
+export interface SegmentWatchSummary {
+  readonly segmentId: string;
+  readonly videoId: string;
+  readonly segmentStartSec: number;
+  readonly segmentEndSec: number;
+  readonly coveredSec: number;
+  readonly totalSec: number;
+  readonly coveragePercent: number;
+  readonly mergedIntervals: readonly WatchedTimeInterval[];
+}
+
+export interface LearningPlaybackCheckpoint {
+  readonly sessionId: UuidV7;
+  readonly courseId: UuidV7;
+  readonly segmentId: string;
+  readonly videoId: string;
+  readonly positionSec: number;
+  readonly playbackRate: number;
+  readonly furthestReachedSec: number;
+  readonly lastPlayerState: number;
+  readonly updatedAtUtc: UtcIsoString;
+}
+
+export interface LearningCompletionRecord {
+  readonly id: string;
+  readonly sessionId: UuidV7;
+  readonly courseId: UuidV7;
+  readonly completedAtUtc: UtcIsoString;
+  readonly verifiedContentSec: number;
+  readonly actualElapsedSec: number;
+  readonly sourceCoveragePercent: number;
+  readonly xpPendingEventId: string;
+  readonly xpEligibleMinutes: number;
+  readonly xpSyncState: 'pending_progression_persistence';
+}
+
+export interface LearningContentReference {
+  readonly id: string;
+  readonly courseId: UuidV7;
+  readonly sessionId?: UuidV7;
+  readonly sourceKind: 'user_notes' | 'user_transcript' | 'course_document';
+  readonly title: string;
+  readonly contentText: string;
+  readonly anchorSec?: number;
+  readonly createdAtUtc: UtcIsoString;
+}
+
+export interface LearningCourseAggregate {
+  readonly id: UuidV7;
+  readonly title: string;
+  readonly sourceKind: LearningSourceKind;
+  readonly sourceUrl: string;
+  readonly normalizedSourceKey: string;
+  readonly channelName: string;
+  readonly thumbnailUrl?: string;
+  readonly status: CourseStatus;
+  readonly dailyTargetMinutes: number;
+  readonly preferredStartTimeLocal: string;
+  readonly selectedWeekdays: readonly WeekdayIndex[];
+  readonly startDateLocal: LocalDateString;
+  readonly targetCompletionDateLocal?: LocalDateString;
+  readonly timezoneId: IanaTimezone;
+  readonly totalDurationSec: number;
+  readonly completedSessionsCount: number;
+  readonly totalSessionsCount: number;
+  readonly verifiedCoveredSec: number;
+  readonly completionPercent: number;
+  readonly createdAtUtc: UtcIsoString;
+  readonly updatedAtUtc: UtcIsoString;
+  readonly videos: readonly SourceVideoDescriptor[];
+  readonly sessions: readonly ScheduledLearningSession[];
+  readonly checkpoints: Readonly<Record<string, LearningPlaybackCheckpoint>>;
+  readonly notes: readonly LearningContentReference[];
+}
+
+export interface TodayLearningOverview {
+  readonly hasActiveCourses: boolean;
+  readonly nextCourseId?: UuidV7;
+  readonly nextCourseTitle?: string;
+  readonly nextCourseThumbnail?: string;
+  readonly nextSessionId?: UuidV7;
+  readonly nextSessionTitle?: string;
+  readonly nextSessionNumber?: number;
+  readonly totalSessions?: number;
+  readonly scheduledTimeLabel?: string;
+  readonly scheduledDateLocal?: LocalDateString;
+  readonly remainingDurationSec?: number;
+  readonly courseProgressPercent?: number;
+  readonly resumePositionSec?: number;
+  readonly notesCount?: number;
+  readonly todaySessions: readonly {
+    readonly courseId: UuidV7;
+    readonly courseTitle: string;
+    readonly sessionId: UuidV7;
+    readonly sessionNumber: number;
+    readonly totalSessions: number;
+    readonly sessionTitle: string;
+    readonly scheduledStartUtc: UtcIsoString;
+    readonly scheduledEndUtc: UtcIsoString;
+    readonly durationMinutes: number;
+    readonly state: LearningSessionStatus;
+  }[];
+  readonly stats: {
+    readonly totalVerifiedLearningSec: number;
+    readonly completedSessionsCount: number;
+    readonly activeCoursesCount: number;
+    readonly completedCoursesCount: number;
+    readonly weeklyActivityMinutes: readonly { readonly dateLocal: LocalDateString; readonly minutes: number }[];
+  };
+}

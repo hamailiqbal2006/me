@@ -166,3 +166,10 @@ textarea {
     align-items: flex-start;
   }
 }
+
+.me-yt-stage iframe {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  border: 0;
+}

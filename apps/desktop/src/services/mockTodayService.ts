@@ -373,6 +373,33 @@ export class MockTodayService implements IChronosService {
     return { ...this.levelState };
   }
 
+  awardLearningSessionXp(
+    eventId: string,
+    eligibleMinutes: number
+  ): { levelState: LevelState; deltaXp: number } {
+    if (this.processedKeys.has(eventId)) {
+      return { levelState: { ...this.levelState }, deltaXp: 0 };
+    }
+    this.processedKeys.add(eventId);
+    const boundedDelta = Math.max(1, Math.min(120, Math.round(eligibleMinutes)));
+    const nextTotal = this.levelState.totalNetXp + boundedDelta;
+    let nextInto = this.levelState.xpIntoCurrentLevel + boundedDelta;
+    let nextLevel = this.levelState.currentLevel;
+    const req = this.levelState.xpRequiredForNextLevel;
+    if (nextInto >= req) {
+      nextInto -= req;
+      nextLevel += 1;
+    }
+    this.levelState = {
+      ...this.levelState,
+      currentLevel: nextLevel,
+      highestLevelReached: Math.max(this.levelState.highestLevelReached, nextLevel),
+      totalNetXp: nextTotal,
+      xpIntoCurrentLevel: nextInto,
+    };
+    return { levelState: { ...this.levelState }, deltaXp: boundedDelta };
+  }
+
   togglePrayerStatus(prayerId: UuidV7): PrayerRecord[] {
     this.prayers = this.prayers.map((p) => {
       if (p.id !== prayerId) return p;

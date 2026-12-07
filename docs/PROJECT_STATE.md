@@ -1,9 +1,9 @@
 # ME. — Project State
 
-**Last Updated:** 2026-12-07  
+**Last Updated:** 2026-12-08  
 **Canonical Project Root:** `d:\ME`  
-**Current Phase:** `Phase 02.1.2 — Cinematic Application Startup Experience (Completed — Pending Visual Approval)`  
-**Next Permitted Phase:** `Phase 02.2 — Sculptural Rank Artwork & Badge Identity` *(do not start until explicit approval)*  
+**Current Phase:** `Phase 03.1 — YouTube Learning Workspace & Functional Learning Engine (Completed — Pending User Review)`  
+**Next Permitted Phase:** `PDF / Document Learning Workspace & Chronos Planning Vertical Slice` *(or resumption of deferred character phases per priority roadmap)*  
 
 ---
 
@@ -127,3 +127,13 @@
 - **Chibi Collectible Benchmark (`Iron Man` Only):** Sculpted `~2.35`-head proportions (`44%` large multi-layered crimson/gold helmet with carved brow chevron, cyan eye bezels, ear discs & jawline vent; `32%` broad barrel chest with proud circular beveled Arc Reactor & dorsal airbrake pack; oversized 5-finger articulated hands with clenched left fist & glowing right palm repulsor; `25%` compact bent-knee legs & flared sabatons on a red/gold/cyan-rimmed collectible plinth), paired with a 5-stage `4.4s` skeletal entrance & alive idle animation inside `CHARACTER LAB.`. Remaining five prototypes and 94 catalogue characters were untouched intentionally.
 - **Dev-Only Review Accessibility (`TodayWorkspace.tsx`, `App.tsx`):** Added `Character Lab (Dev)` entry inside the `Preferences` popover guarded strictly by `import.meta.env.DEV` (stripped from production builds; ordinary `Today` startup remains untouched with `0 KB` Three.js/GLB payload).
 - **Measured Native Verification (`docs/qa/phase-02.2a.1/`):** Captured all 8 required static inspection views, 5-stage entrance & idle `.mp4`/`.gif`, Carbon & Warm Ivory, Reduced Motion, Preferences entry flow, and side-by-side comparison vs rejected Iron Man inside live `me-desktop.exe` (`60 FPS · 16.5–16.8 ms`, `107,192` rendered triangles, `2.2 ms` GLB load, `28.8 MB` JS heap, `0` console/page errors).
+
+---
+
+### Phase 03.1 — YouTube Learning Workspace & Functional Learning Engine (Completed — Pending User Review)
+
+- **Priority Pivot Recorded:** Character progression art/UI, Hall of Fame, and reward ceremonies remain deferred without modifying frozen Phase `02.2A.1` or `@me/progression` assets.
+- **Learning Contracts & Pure Domain Engine (`packages/contracts/src/learning.ts`, `packages/learn/`):** Implemented strict HTTPS/official-host YouTube URL validation & canonical normalization (`urlParser.ts`), deterministic integer-second single-video & multi-video playlist segmentation with optional user-supplied chapter assist (`segmentation.ts`), weekday/leap-year/DST-safe IANA calendar scheduling & conflict detection (`scheduler.ts`), and seek-resistant watched-interval merging requiring `>= 90%` per-segment and overall coverage (`progressTracker.ts`), verified across `15/15` unit & seeded property tests (`node --test`).
+- **Default Encrypted SQLCipher + Windows DPAPI Vault (`apps/desktop/src-tauri/`):** Promoted `sqlcipher-src` `420.0.0` + `rusqlite` `0.43.0` + LibTomCrypt into default `me-desktop` builds paired with `BCryptGenRandom` + Windows DPAPI `CryptProtectData` sealing (`vault_key.rs`), pre-migration encrypted backups & exclusive transactions (`migrations.rs`, `0001_learning_foundation.sql`), server-side interval-merge completion checks & transactional CRUD (`learn_store.rs`), and WinHTTP TLS YouTube `oEmbed` / optional DPAPI-stored Data API v3 metadata resolution (`youtube_meta.rs`), verified across `4/4` Rust tests.
+- **`LEARN.` Workspace, YouTube Player & Live `Today` Integration (`apps/desktop/src/learn/`, `CompactIconRail.tsx`, `TodayWorkspace.tsx`):** Enabled `'learn'` on `CompactIconRail`, shipped empty-vault onboarding, 5-step guided course wizard (`AddCourseModal.tsx`), syllabus/reschedule/notes manager (`CourseDetailView.tsx`), dedicated `16:9` official `YT.Player` studio (`LearningPlayerView.tsx` with checkpoint resume, playlist continuation, `Error 101/150` fallback, and Mineral Green `SESSION COMPLETE.` view), live SQLCipher bindings on `TODAY.` (replacing fake `'LLM Fundamentals.'` mock copy when running inside Tauri), and in-app reminders + XP bridging (`docs/LEARNING_SPEC.md`, `docs/qa/phase-03.1/`).
+- **Live Native `me-desktop.exe` E2E Verification (`docs/qa/phase-03.1/`):** Verified clean empty vault -> real `M7lc1UVf-VE` `oEmbed` import -> plan creation -> live playback & pause -> close & relaunch persistence (`Resume at 00:00:11`) -> resume playback to `91%` coverage & completion -> live `TODAY.` & `+1 XP` update -> second restart persistence -> Warm Ivory & responsive `1920x1080`..`480x520` zero overflow -> zero-key playlist manual fallback & atomic deletion (`0` console/page errors).

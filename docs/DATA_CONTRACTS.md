@@ -248,3 +248,15 @@ Added modular character catalogue, projection, and asset-provenance interfaces c
 - **Animation & Asset Linking:** `CharacterAssetReference` (`prototypeKey`, `hasInteractive3dPrototype`, `fallbackMode`, `lazyModulePath`), `CharacterAnimationProfile` (`entranceKey`, `idleKey`, `promotionKey`, `demotionKey`, `recoveryKey`, `reducedMotionMode`), `CharacterAccentColors`.
 - **Lifecycle Projections:** `CharacterUnlockRecord` (`firstUnlockedAtUtc`, `unlockCount`, `lastReclaimedAtUtc`), `CharacterTransitionDirective` (`none | first_unlock | reclaim | demotion_transition`, `skippable: true`), `CharacterProgressionProjection`.
 - **Governance & Provenance:** `AssetLicenseStatus` (`procedural_prototype_only_unlicensed_ip`), `AssetProvenanceEntry`, `CharacterThemePackManifest`.
+
+---
+
+## 7. Phase 03.1 Functional Learning Workspace & SQLCipher Contracts (`packages/contracts/src/learning.ts`)
+
+Added functional vertical-slice contracts consumed by `@me/learn`, Rust Tauri persistence (`learn_store.rs`, `0001_learning_foundation.sql`), and `LEARN.` desktop views:
+
+- **Source Polymorphism:** `YouTubeSourceKind` (`'youtube_video' | 'youtube_playlist'`), `FutureDocumentSourceKind` (`'pdf_document' | 'epub_book' | 'text_notes'`), `LearningSourceKind`, and `SourceLearningPosition` discriminated union (`video_seconds` | `document_page` | `text_section`).
+- **URL & Metadata:** `ParsedYouTubeUrl`, `ChapterMarker`, `SourceVideoDescriptor`, `VideoAvailabilityStatus` (`'available' | 'unavailable' | 'private' | 'excluded'`), `MetadataProviderKind` (`'youtube_oembed' | 'youtube_data_api_v3' | 'manual'`), `YouTubeMetadataResult`.
+- **Segmentation & Scheduling:** `SegmentBoundaryInput`, `PlannedSessionSegment`, `PlannedLearningSession`, `ScheduledLearningSession`, `ScheduleConflict`, `LearningScheduleConfig`, `GeneratedLearningPlan`.
+- **Checkpoints, Coverage & Completion:** `WatchedTimeInterval`, `SegmentWatchSummary`, `LearningPlaybackCheckpoint`, `LearningCompletionRecord` (`xpPendingEventId`, `xpEligibleMinutes`, `xpSyncState`), `LearningContentReference`.
+- **Workspace Aggregates & Today Bridge:** `LearningCourseAggregate`, `TodayLearningOverview`.
