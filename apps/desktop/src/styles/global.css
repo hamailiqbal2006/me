@@ -86,3 +86,41 @@ textarea {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Kinetic Editorial Today Workspace Layout */
+.me-today-shell {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.me-today-canvas {
+  padding: clamp(20px, 2.2vw, 32px) clamp(20px, 2.8vw, 44px) 32px;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 1.8vw, 24px);
+  width: 100%;
+}
+
+.me-today-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border-strong);
+  padding-bottom: 16px;
+}
+
+.me-today-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: clamp(14px, 1.6vw, 22px);
+  align-items: stretch;
+}
+
+@media (max-width: 900px) {
+  .me-today-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

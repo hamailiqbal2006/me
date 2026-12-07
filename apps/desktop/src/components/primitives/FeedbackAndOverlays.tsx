@@ -5,9 +5,22 @@ import { MeButton, MeIconButton } from './BrandAndButtons';
 
 export const MeTooltip: React.FC<{
   text: string;
+  placement?: 'top' | 'right';
   children: React.ReactNode;
-}> = ({ text, children }) => {
+}> = ({ text, placement = 'top', children }) => {
   const [visible, setVisible] = useState(false);
+  const posStyle: React.CSSProperties =
+    placement === 'right'
+      ? {
+          left: 'calc(100% + 10px)',
+          top: '50%',
+          transform: 'translateY(-50%)',
+        }
+      : {
+          bottom: 'calc(100% + 6px)',
+          left: '50%',
+          transform: 'translateX(-50%)',
+        };
   return (
     <span
       style={{ position: 'relative', display: 'inline-flex' }}
@@ -23,9 +36,7 @@ export const MeTooltip: React.FC<{
           className="type-caption"
           style={{
             position: 'absolute',
-            bottom: 'calc(100% + 6px)',
-            left: '50%',
-            transform: 'translateX(-50%)',
+            ...posStyle,
             whiteSpace: 'nowrap',
             padding: '5px 9px',
             background: 'var(--me-logo-bg)',

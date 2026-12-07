@@ -145,8 +145,9 @@ export const MaskedTypography: React.FC<{
   revealKey?: string | number;
   reduced?: boolean;
   className?: string;
+  style?: React.CSSProperties;
   as?: 'h1' | 'h2' | 'h3' | 'div' | 'span';
-}> = ({ text, revealKey, reduced, className, as = 'div' }) => {
+}> = ({ text, revealKey, reduced, className, style, as = 'div' }) => {
   const isReduced = useEffectiveReducedMotion(reduced);
   const Tag = m[as];
   return (
@@ -154,6 +155,7 @@ export const MaskedTypography: React.FC<{
       <Tag
         key={revealKey ?? text}
         className={className}
+        style={style}
         initial={isReduced ? { y: 0, opacity: 1 } : { y: '105%', opacity: 0 }}
         animate={{ y: '0%', opacity: 1 }}
         transition={isReduced ? { duration: 0 } : ME_TRANSITION.reveal}
@@ -302,9 +304,16 @@ export const DialogMotionSurface: React.FC<{
 export const AnimatedProgressTrack: React.FC<{
   progress: number; // 0..100
   accent?: string;
+  trackBackground?: string;
   height?: number;
   reduced?: boolean;
-}> = ({ progress, accent = 'var(--me-cobalt)', height = 6, reduced }) => {
+}> = ({
+  progress,
+  accent = 'var(--me-cobalt)',
+  trackBackground = 'var(--surface-sunken)',
+  height = 6,
+  reduced,
+}) => {
   const isReduced = useEffectiveReducedMotion(reduced);
   const clamped = Math.max(0, Math.min(100, progress)) / 100;
   return (
@@ -312,8 +321,8 @@ export const AnimatedProgressTrack: React.FC<{
       style={{
         width: '100%',
         height,
-        background: 'var(--surface-sunken)',
-        border: '1px solid var(--border-hairline)',
+        background: trackBackground,
+        border: trackBackground === 'var(--surface-sunken)' ? '1px solid var(--border-hairline)' : 'none',
         overflow: 'hidden',
       }}
     >

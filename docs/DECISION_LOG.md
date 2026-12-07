@@ -68,3 +68,8 @@
 - **Decision:** Use React 19.3.1, TypeScript 7.0.2, Vite 8.4.1 (Rolldown/Oxc native minifier), `@vitejs/plugin-react` 6.3.1, `motion` 15.0.1 (`LazyMotion`), and Tauri v2 (`tauri` 2.13.0, `tauri-build` 2.8.0).
 - **Alternatives Considered:** Legacy Vite 6 + esbuild explicit minifier (caused missing `esbuild` error in Vite 8 until switched to boolean `minify`); Tauri 3 alpha (rejected for stability).
 - **Reasoning:** Clean, lockfile-pinned, zero-vulnerability frontend dependency tree (`37` total npm packages) with sub-second production builds (~310 ms).
+
+### ADR-014: Phase 01.1 Kinetic Editorial Visual Correction (Today Prototype & Compact Rail)
+- **Decision:** Replace the text-heavy documentation preview default with an authentic **Kinetic Editorial Today Workspace** (`TodayWorkspace.tsx`) backed by typed mock services (`MockTodayService` implementing `IChronosService`) and a compact `72px` icon-led vertical navigation rail (`CompactIconRail.tsx`), keeping the Phase 01 Design System Preview accessible via a developer-only `DS` rail action.
+- **Alternatives Considered:** Keeping the wide text sidebar and documentation boxes as the primary shell; using accents only as small badges/outlines.
+- **Reasoning:** Phase 01 review rightly identified the documentation preview as overly administrative. Switching to bold architectural colour surfaces (`#4263EB` Electric Cobalt learning surface, `#FF5934` Vermilion daily completion & focus block, `#6F9D83` Mineral Green protected faith strip, `#D9BD86` Champagne retention strip, `#111111` compact icon rail & upcoming monolith) with oversized `Archivo 900` display typography delivers the intended Kinetic Editorial identity without prose clutter.

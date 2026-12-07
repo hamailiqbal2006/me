@@ -9,7 +9,7 @@
 ## Project Status
 
 - **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 01 — Kinetic Editorial Design System` *(Completed, awaiting visual & technical approval)*
+- **Current Phase:** `Phase 01.1 — Kinetic Editorial Today Prototype` *(Completed, awaiting visual approval)*
 - **Next Permitted Phase:** `Phase 02 — Progression Spec & Sculptural Assets Approval` *(awaiting explicit user approval)*
 
 ---
