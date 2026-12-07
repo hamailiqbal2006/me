@@ -53,3 +53,18 @@
 - **Decision:** Faith Engine (`PrayerRecord`, Quran/Ramadan) and sensitive `PrivateHabit` records—plus approved rest/illness/emergency windows—cannot emit negative `XpTransaction` events or trigger tier demotion.
 - **Alternatives Considered:** Unified punitive streak/XP scoring across every module.
 - **Reasoning:** Religious obligations and sensitive personal habits require reverence, psychological safety, and privacy; punitive gamification causes shame spirals and undermines honest logging.
+
+### ADR-011: Phase 01 Typography & Custom Geometric Iconography
+- **Decision:** Bundle `@fontsource/archivo` (weights 400–900), `@fontsource/inter` (400–700), and `@fontsource/jetbrains-mono` (400, 700) locally under SIL OFL 1.1; implement a zero-dependency bespoke 24×24 SVG icon system (`MeIcon`) instead of an external icon pack.
+- **Alternatives Considered:** Google Fonts CDN (rejected for offline-first privacy); `lucide-react` generic strokes (rejected to maintain distinct ME. geometric identity); `@fontsource/syne` (stops at 800 weight and exhibits excessive horizontal expansion on tight tabular numerals).
+- **Reasoning:** `Archivo` provides true 800/900 weights with tight grotesk tracking and crisp numerals compatible with `ME.`; `Inter` ensures display-scaling legibility; `JetBrains Mono` guarantees non-jittering `tabular-nums` timers; zero runtime font network calls.
+
+### ADR-012: Windows SQLCipher via LibTomCrypt (`sqlcipher-src`) Instead of System OpenSSL
+- **Decision:** Compile SQLCipher 4.20.0 against its bundled `libtomcrypt` 1.18.2 provider via `sqlcipher-src` + `cc` in `build.rs` and link `rusqlite` (`sqlcipher`) + `libsqlite3-sys` (`sqlcipher,bundled_bindings`) on Windows.
+- **Alternatives Considered:** `rusqlite` `bundled-sqlcipher` (failed on Windows without `OPENSSL_DIR`); `bundled-sqlcipher-vendored-openssl` (requires external Perl + NASM); dropping full-DB encryption.
+- **Reasoning:** Empirically validated in Spike **S01**: produces genuine encrypted SQLCipher databases with zero OpenSSL/Perl/NASM prerequisites on developer machines and no security downgrade.
+
+### ADR-013: Phase 01 Vite 8 + React 19 + Tauri v2 Build Alignment
+- **Decision:** Use React 19.3.1, TypeScript 7.0.2, Vite 8.4.1 (Rolldown/Oxc native minifier), `@vitejs/plugin-react` 6.3.1, `motion` 15.0.1 (`LazyMotion`), and Tauri v2 (`tauri` 2.13.0, `tauri-build` 2.8.0).
+- **Alternatives Considered:** Legacy Vite 6 + esbuild explicit minifier (caused missing `esbuild` error in Vite 8 until switched to boolean `minify`); Tauri 3 alpha (rejected for stability).
+- **Reasoning:** Clean, lockfile-pinned, zero-vulnerability frontend dependency tree (`37` total npm packages) with sub-second production builds (~310 ms).

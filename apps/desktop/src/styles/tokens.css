@@ -1,0 +1,190 @@
+:root {
+  /* ==========================================================================
+     ME. APPROVED COLOUR PALETTE (LOCKED)
+     ========================================================================== */
+  --me-logo-bg: #111111;
+  --me-carbon: #151515;
+  --me-ivory: #F2EFE6;
+  --me-vermilion: #FF5934;
+  --me-cobalt: #4263EB;
+  --me-mineral: #6F9D83;
+  --me-champagne: #D9BD86;
+
+  /* ==========================================================================
+     ACCESSIBILITY-VERIFIED SEMANTIC ACCENT PAIRS
+     - Vermilion (#FF5934) uses #111111 dark ink (~5.6:1 contrast, AA pass).
+     - Mineral Green (#6F9D83) uses #111111 dark ink (~6.1:1 contrast, AA pass).
+     - Champagne (#D9BD86) uses #111111 dark ink (~10.3:1 contrast, AAA pass).
+     - Electric Cobalt (#4263EB) solid fill uses #FFFFFF light ink (~5.1:1 AA).
+     ========================================================================== */
+  --me-on-vermilion: #111111;
+  --me-on-mineral: #111111;
+  --me-on-champagne: #111111;
+  --me-on-cobalt: #FFFFFF;
+
+  /* ==========================================================================
+     TYPOGRAPHY FAMILIES (SIL OFL, LOCALLY BUNDLED)
+     ========================================================================== */
+  --font-display: 'Archivo', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* ==========================================================================
+     SPACING SCALE (4px BASE)
+     ========================================================================== */
+  --space-1: 0.25rem;  /* 4px */
+  --space-2: 0.5rem;   /* 8px */
+  --space-3: 0.75rem;  /* 12px */
+  --space-4: 1rem;     /* 16px */
+  --space-5: 1.5rem;   /* 24px */
+  --space-6: 2rem;     /* 32px */
+  --space-7: 3rem;     /* 48px */
+  --space-8: 4rem;     /* 64px */
+
+  /* ==========================================================================
+     RADII & BORDERS (SHARP EDITORIAL GEOMETRY)
+     ========================================================================== */
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --border-thin: 1px;
+  --border-medium: 2px;
+
+  /* ==========================================================================
+     Z-INDEX LAYERS
+     ========================================================================== */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-popover: 40;
+  --z-modal: 60;
+  --z-toast: 80;
+}
+
+/* ============================================================================
+   CARBON FOUNDATION (DEFAULT DARK EDITORIAL THEME)
+   ============================================================================ */
+[data-theme='carbon'] {
+  --surface-canvas: #151515;
+  --surface-sunken: #111111;
+  --surface-elevated: #1D1D1B;
+  --surface-interactive: #242422;
+  --surface-hover: #2C2C29;
+
+  --border-hairline: #2D2D2A;
+  --border-strong: #4A4944;
+  --border-focus: #F2EFE6;
+
+  --ink-primary: #F2EFE6;
+  --ink-secondary: #BBB7AC; /* ~9.0:1 on #151515 */
+  --ink-muted: #8E8A80;     /* ~5.1:1 on #151515 (WCAG AA) */
+  --ink-inverse: #151515;
+
+  --accent-action: var(--me-vermilion);
+  --accent-learn: #7894FF; /* High-contrast cobalt ink on #151515 (~6.2:1) */
+  --accent-learn-fill: var(--me-cobalt);
+  --accent-complete: var(--me-mineral);
+  --accent-prestige: var(--me-champagne);
+}
+
+/* ============================================================================
+   WARM IVORY EDITORIAL LIGHT THEME
+   ============================================================================ */
+[data-theme='ivory'] {
+  --surface-canvas: #F2EFE6;
+  --surface-sunken: #E7E2D5;
+  --surface-elevated: #FAF8F2;
+  --surface-interactive: #EAE5D9;
+  --surface-hover: #DFD9CA;
+
+  --border-hairline: #CFC9BA;
+  --border-strong: #8F897B;
+  --border-focus: #151515;
+
+  --ink-primary: #151515;
+  --ink-secondary: #413F3A; /* ~9.2:1 on #F2EFE6 */
+  --ink-muted: #625E56;     /* ~5.5:1 on #F2EFE6 (WCAG AA) */
+  --ink-inverse: #F2EFE6;
+
+  --accent-action: #C93818; /* Darkened vermilion ink on Ivory (~5.1:1 AA) */
+  --accent-learn: #2D4ED4;  /* Darkened cobalt ink on Ivory (~5.8:1 AA) */
+  --accent-learn-fill: var(--me-cobalt);
+  --accent-complete: #386950; /* Darkened mineral ink on Ivory (~5.6:1 AA) */
+  --accent-prestige: #785D26; /* Darkened champagne ink on Ivory (~5.4:1 AA) */
+}
+
+/* ============================================================================
+   TYPOGRAPHY TOKENS
+   ============================================================================ */
+.type-wordmark {
+  font-family: var(--font-display);
+  font-weight: 900;
+  letter-spacing: -0.06em;
+  line-height: 0.88;
+  text-transform: uppercase;
+}
+
+.type-hero {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(2.5rem, 4.5vw, 4.25rem);
+  letter-spacing: -0.04em;
+  line-height: 0.94;
+}
+
+.type-workspace {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.625rem, 2.4vw, 2.25rem);
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.type-metric {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(2.25rem, 3.8vw, 3.5rem);
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+  font-variant-numeric: tabular-nums;
+}
+
+.type-section {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.0625rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.type-body {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 0.9375rem;
+  letter-spacing: -0.005em;
+  line-height: 1.5;
+}
+
+.type-label {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.6875rem;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.type-caption {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+}
+
+.type-timer {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
