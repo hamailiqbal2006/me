@@ -233,10 +233,9 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     const course=courses.find(c=>c.id===heroSelectionId&&!needsCourseRepair(c))??nextCourse;
     if(!course)return null;
     const slot=courseDashboardSlot(course,clockNow);
-    const todayCompleted=slot.completedToday;
-    const completedSession=todayCompleted?course.sessions.filter(s=>s.state==='completed'&&s.scheduledDateLocal===new Intl.DateTimeFormat('en-CA',{timeZone:course.timezoneId,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(clockNow))).at(-1):undefined;
-    const session=completedSession??slot.session;
-    return {course,slot,session,resolution:resolveLearningAction(course,session?.id),selected:Boolean(heroSelectionId)};
+    const session=slot.completedSession??slot.session;
+    // Display chronology without bypassing an existing unfinished learning/exam action.
+    return {course,slot,session,resolution:resolveLearningAction(course,slot.completedSession?.id),selected:Boolean(heroSelectionId)};
   },[courses,heroSelectionId,nextCourse,clockNow]);
 
   const openResolution = (
@@ -571,18 +570,18 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 <button
                   type="button"
                   data-testid="hero-start-session-btn"
-                  onClick={() => openResolution(heroTarget.course,undefined,heroTarget.session?.id)}
+                  onClick={() => openResolution(heroTarget.course,undefined,heroTarget.resolution.sessionId)}
                   style={{
                     padding: '11px 22px',
                     borderRadius: '12px',
                     border: 'none',
-                    background: heroTarget.slot.completedToday?'#6F9D83':'#FFFFFF',
+                    background: heroTarget.slot.completedToday||heroTarget.course.status==='completed'?'#6F9D83':'#FFFFFF',
                     color: '#111111',
                     fontWeight: 800,
                     cursor: 'pointer',
                   }}
                 >
-                  {heroTarget.slot.completedToday?'Completed':heroTarget.resolution.primaryLabel}
+                  {heroTarget.slot.completedToday||heroTarget.course.status==='completed'?'Completed':heroTarget.resolution.primaryLabel}
                 </button>
                 <button
                   type="button"
@@ -697,10 +696,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 {filteredCourses.map((c) => {
                   const isRepair = needsCourseRepair(c);
                   const slot=courseDashboardSlot(c,clockNow);
-                  const today=new Intl.DateTimeFormat('en-CA',{timeZone:c.timezoneId,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(clockNow));
-                  const completed=slot.completedToday?c.sessions.filter(s=>s.state==='completed'&&s.scheduledDateLocal===today).at(-1):undefined;
-                  const target=completed??slot.session;
-                  const res = resolveLearningAction(c,target?.id);
+                  const target=slot.completedSession??slot.session;
+                  const res = resolveLearningAction(c,slot.completedSession?.id);
                   const shortName = getCourseDisplayTitle(c);
                   return (
                     <div
@@ -788,7 +785,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         <MeButton
                           variant={isRepair ? 'primary' : slot.completedToday||c.status==='completed'?'complete':'learn'}
                           size="sm"
-                          onClick={() => openResolution(c,undefined,target?.id)}
+                          onClick={() => openResolution(c,undefined,res.sessionId)}
                         >
                           {slot.completedToday||c.status==='completed'?'Completed':res.primaryLabel}
                         </MeButton>
