@@ -28,6 +28,7 @@ export function SessionTutor({material,courseTitle,sessionNumber,sessionId}:{mat
  const [revisionReady,setRevisionReady]=useState(false);
  const [storageNotice,setStorageNotice]=useState('');
  const [references,setReferences]=useState<Reference[]>([]);
+ const [researchConflicts,setResearchConflicts]=useState<string[]>([]);
  const [researching,setResearching]=useState(false);
  const referenceCache=useRef(new Map<string,Promise<KnowledgeGraph>>());
  const request=useRef(0);
@@ -52,7 +53,11 @@ export function SessionTutor({material,courseTitle,sessionNumber,sessionId}:{mat
     return {id,graph:await pending};
    }catch(err){referenceCache.current.delete(id);return {id,error:toUserFriendlyError(err)};}
   }));
-  if(active.current&&nonce===request.current){setReferences(results);setResearching(false);}
+  if(active.current&&nonce===request.current){
+   setReferences(results);setResearching(false);
+   const opposing=t.derived?.claims.some(c=>results.some(r=>r.graph&&compareReferenceClaim(c,r.graph)==='opposite-claim'));
+   if(opposing)setResearchConflicts(prev=>prev.includes(t.id)?prev:[...prev,t.id]);
+  }
  }
  function choose(t:Topic){setSelectedId(t.id);setQuiz([]);setGraded(false);setNotice('');void research(t);}
  function all(){request.current++;setResearching(false);setReferences([]);setSelectedId(null);setQuiz([]);setGraded(false);setNotice('');}
@@ -64,13 +69,13 @@ export function SessionTutor({material,courseTitle,sessionNumber,sessionId}:{mat
  }
  function questionsFor(t:Topic,seed:number):Question[]{
   // A detected source contradiction disables the associated topic quiz.
-  if(t.derived?.conflicts.length)return [];
+  if(t.derived?.conflicts.length||researchConflicts.includes(t.id))return [];
   if(t.authored)return makeTopicQuiz(authored,t.authored.id,seed).map(q=>({...q,id:t.id+':'+q.id,topicId:t.id}));
   if(!t.derived)return [];
   return buildKnowledgeQuiz(graph,t.derived.id,seed).map(q=>({...q,id:t.id+':'+q.id,topicId:t.id}));
  }
  function startQuiz(t?:Topic,weak=false){
-  if(grading||!revisionReady)return;
+  if(grading||!revisionReady||researching)return;
   const seed=Math.floor(Math.random()*2147483647);
   const selectedTopics=t?[t]:weak?revisionTopics(records).flatMap(id=>topics.filter(x=>x.id===id)):topics;
   const questions=selectedTopics.flatMap((x,i)=>questionsFor(x,seed+i)).slice(0,30);
@@ -119,7 +124,7 @@ export function SessionTutor({material,courseTitle,sessionNumber,sessionId}:{mat
     {topics.map(t=><MeButton key={t.id} variant={selectedId===t.id?'learn':'secondary'} size="sm" disabled={grading} onClick={()=>choose(t)}>{t.title}</MeButton>)}
    </div>
    {!quiz.length&&<>
-    {!selected&&<article><strong>Session overview</strong><p>The recognized material covers {topics.map(t=>t.title).join(', ')}. Choose a topic for a focused explanation.</p></article>}
+    {!selected&&<article><strong>Session overview</strong><p>Here are the main ideas ME could establish from this session. Select any topic to understand it in more detail.</p><ul style={{margin:0,paddingLeft:18,display:'grid',gap:6}}>{topics.filter(t=>!t.derived?.conflicts.length).slice(0,5).map(t=><li key={t.id}>{t.authored?.simple??(t.derived?.claims[0]?explainKnowledgeClaim(t.derived.claims[0]):t.title)}</li>)}</ul>{topics.length>5&&<small>More concepts are explained individually below.</small>}</article>}
     {show.map(t=><article key={t.id}>
      <h3 style={{margin:0}}>{t.title}</h3>
      {t.authored?<><p>{t.authored.simple}</p><p><strong>Example: </strong>{t.authored.example}</p><p><strong>Remember: </strong>{t.authored.remember}</p>{t.authored.formula&&<code>{t.authored.formula}</code>}<small>Authored teaching reference: {t.authored.source}</small></>:<small>Source-derived explanation · not independently verified</small>}
@@ -128,8 +133,8 @@ export function SessionTutor({material,courseTitle,sessionNumber,sessionId}:{mat
      {t.derived?.relatedIds.length? <small>Related topics: {t.derived.relatedIds.join(', ')}</small>:null}
      {!selected&&<MeButton variant="ghost" size="sm" onClick={()=>choose(t)}>Explain topic</MeButton>}
     </article>)}
-    {selected&&<article><strong>Trusted references</strong>{researching?<p role="status">Checking official sources…</p>:!references.length?<p>No matching source is registered for this subject.</p>:references.map(r=><div key={r.id}><small style={{overflowWrap:'anywhere'}}>{KNOWLEDGE_REFERENCE_REGISTRY[r.id]}</small>{r.error?<p>Reference unavailable.</p>:<><p>Official page retrieved. Exact claim comparison only; no general semantic verification.</p>{selected.derived?.claims.map(c=><small key={c.id} style={{display:'block'}}>{c.subject} · {c.relation}: {r.graph?compareReferenceClaim(c,r.graph):'not-established'}</small>)}{r.graph?.topics.filter(t=>t.id===selected.derived?.id).flatMap(t=>t.claims).slice(0,3).map(c=><p key={c.id}>{explainKnowledgeClaim(c)}</p>)}</>}</div>)}<MeButton variant="secondary" size="sm" disabled={researching} onClick={()=>void research(selected)}>Check sources again</MeButton></article>}
-    <MeButton variant="learn" disabled={!revisionReady||researching} onClick={()=>startQuiz(selected)}>{selected?'Test me on this topic':'Test me on this session'}</MeButton>
+    {selected&&<article><strong>Trusted references</strong>{researching?<p role="status">Checking official sources…</p>:!references.length?<p>No matching source is registered for this subject.</p>:references.map(r=><div key={r.id}><small style={{overflowWrap:'anywhere'}}>{KNOWLEDGE_REFERENCE_REGISTRY[r.id]}</small>{r.error?<p>Reference unavailable.</p>:<><p>Official page retrieved. Exact claim comparison only; no general semantic verification.</p>{selected.derived?.claims.map(c=><small key={c.id} style={{display:'block'}}>{c.subject} · {c.relation}: {r.graph?compareReferenceClaim(c,r.graph):'not-established'}</small>)}{r.graph?.topics.filter(t=>t.id===selected.derived?.id||t.title.toLowerCase()===selected.title.toLowerCase()).flatMap(t=>t.claims).slice(0,3).map(c=><p key={c.id}>{explainKnowledgeClaim(c)}</p>)}</>}</div>)}{researchConflicts.includes(selected.id)&&<p role="alert" style={{color:'var(--me-vermilion)'}}>An opposing claim was found in a registered reference. Practice questions for this topic are blocked until the material is reviewed.</p>}<MeButton variant="secondary" size="sm" disabled={researching} onClick={()=>void research(selected)}>Check sources again</MeButton></article>}
+    <MeButton variant="learn" disabled={!revisionReady||researching||Boolean(selected&&researchConflicts.includes(selected.id))} onClick={()=>startQuiz(selected)}>{selected?'Test me on this topic':'Test me on this session'}</MeButton>
     {revisionTopics(records).some(id=>topics.some(t=>t.id===id))&&<MeButton variant="secondary" onClick={()=>startQuiz(undefined,true)}>Revise weak topics</MeButton>}
    </>}
    {quiz.length>0&&<div style={{display:'grid',gap:12}}><strong>Practice quiz · {quiz.length} questions · no XP</strong>{quiz.map((q,i)=><article key={q.id}><strong>{i+1}. {q.prompt}</strong>{q.options.map((o,j)=><button type="button" key={j} disabled={graded||grading} aria-pressed={answers[q.id]===j} onClick={()=>setAnswers(a=>({...a,[q.id]:j}))} className="me-tutor-option" style={{borderColor:graded&&j===q.correctIndex?'var(--me-mineral)':answers[q.id]===j?'var(--accent-learn)':'var(--border-hairline)'}}>{String.fromCharCode(65+j)}. {o}</button>)}{graded&&<><p>{q.explanation}</p>{q.claim&&<small>Lecture evidence · {sourceTime(q.claim.evidence.startSec)}</small>}{q.source&&<small>{q.source}</small>}</>}</article>)}
