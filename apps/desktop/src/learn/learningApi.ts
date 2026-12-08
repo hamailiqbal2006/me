@@ -836,3 +836,6 @@ export async function cancelLocalLlmGeneration(): Promise<void> {
 }
 
 export async function fetchTeachingReference(sourceId:string):Promise<string>{assertTauri();return invoke<string>('fetch_teaching_reference',{sourceId});}
+
+export async function getTutorRevision(sessionId:string):Promise<string>{assertTauri();return invoke<string>('get_tutor_revision',{sessionId});}
+export async function saveTutorRevision(sessionId:string,stateJson:string):Promise<void>{assertTauri();await invoke('save_tutor_revision',{sessionId,stateJson});}
