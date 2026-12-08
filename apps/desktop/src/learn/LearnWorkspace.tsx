@@ -61,6 +61,7 @@ export interface LearnWorkspaceProps {
   readonly onAwardLearningXp?: (outcome: CompleteSessionOutcome, courseTitle: string) => void;
   readonly onOverviewRefreshed?: (overview: TodayLearningOverview) => void;
   readonly onOpenLearningSettings?: () => void;
+  readonly showTutorThoughts?: boolean;
   readonly onPlayingStateChange?: (playing: boolean) => void;
   readonly onExamStateChange?: (examRunning: boolean) => void;
   readonly onExamResultRecorded?: (result: ExamResultRecord) => Promise<void> | void;
@@ -84,6 +85,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   onAwardLearningXp,
   onOverviewRefreshed,
   onOpenLearningSettings,
+  showTutorThoughts=true,
   onPlayingStateChange,
   onExamStateChange,
   onExamResultRecorded,
@@ -268,7 +270,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   };
 
 
-  if(tutorOpen) return <AskMeWorkspace courses={courses} onClose={()=>setTutorOpen(false)}/>;
+  if(tutorOpen) return <AskMeWorkspace courses={courses} showThoughts={showTutorThoughts} initialContext={heroTarget?.session?{courseId:heroTarget.course.id,sessionId:heroTarget.session.id}:undefined} onClose={()=>setTutorOpen(false)}/>;
 
   if (selectedCourse && activeSession) {
     return (
