@@ -13,3 +13,5 @@ export * from './assessmentGenerator.ts';
 export * from './examEngine.ts';
 
 export * from './examPracticeFixtures.ts';
+
+export * from './dashboardSchedule.ts';
