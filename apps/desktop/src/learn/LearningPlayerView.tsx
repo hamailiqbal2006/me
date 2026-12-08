@@ -95,6 +95,8 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     return 'watch';
   });
 
+  const [conductRequested, setConductRequested] = useState(false);
+  const [learningFinished, setLearningFinished] = useState(false);
   const [segmentIndex, setSegmentIndex] = useState(initialSegmentIndex);
   const activeSegment = session.segments[segmentIndex] ?? session.segments[0];
   const [segmentEndOverrideSec, setSegmentEndOverrideSec] = useState<number | null>(null);
@@ -392,7 +394,8 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         const fresh = await getCourseAggregate(course.id);
         await onSessionUpdatedRef.current(fresh);
         if (hasExamStage) {
-          setViewPhase('exam');
+          // Pause at the verified boundary. The learner explicitly starts the exam.
+          setLearningFinished(true);
         }
         return;
       }
@@ -884,9 +887,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   if (viewPhase === 'exam') {
     return (
       <ExamSessionView
+        autoStart={conductRequested}
         course={course}
         session={session}
         onBackToPlayer={(jumpSec) => {
+          setConductRequested(false);
           setViewPhase('watch');
           if (typeof jumpSec === 'number' && Number.isFinite(jumpSec)) {
             setCurrentTimeSec(jumpSec);
@@ -941,6 +946,27 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   }
 
   const relativeClock = formatSessionRelativeClock(verifiedSec, targetQuotaSec);
+  const examUnlocked = hasExamStage && (learningFinished || eligibleForCompletion || ['content_complete','exam_ready','exam_active','completed'].includes(session.state));
+  const conductExam = async () => {
+    if (!examUnlocked || completing || runtimeMismatch || recoveringGapRef.current) return;
+    setCompleting(true);
+    setCompleteError(null);
+    try {
+      ytRef.current?.pauseVideo();
+      if (!(await flushWatchedQueue())) throw new Error('Your learning progress could not be saved. Try again.');
+      await flushCheckpoint(YT_PLAYER_STATE.PAUSED);
+      const rec = await recoverSessionBoundaryGap(course.id, session.id);
+      if (rec.mode !== 'eligible_for_content_complete' && !['completed','exam_ready','exam_active'].includes(session.state)) {
+        setLearningFinished(false);
+        setEligibleForCompletion(false);
+        setBoundaryRecovery({mode:rec.mode,segmentId:rec.segmentId,resumeTargetSec:rec.resumeTargetSec,missingSec:rec.missingSec,message:rec.message});
+        return;
+      }
+      setConductRequested(session.state !== 'completed');
+      setViewPhase('exam');
+    } catch(err) { setCompleteError(toUserFriendlyError(err)); }
+    finally { setCompleting(false); }
+  };
   const availSkipMin = Math.floor(skipBudget.remainingSec / 60);
   const availSkipSec = skipBudget.remainingSec % 60;
 
@@ -1003,26 +1029,6 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               Saving…
             </span>
           )}
-          <span
-            className="type-mono"
-            data-testid="player-session-clock"
-            title={
-              activeSegment
-                ? `Video ${formatSecondsClock(currentTimeSec)} / ${formatSecondsClock(effectiveSegEndSec)}`
-                : undefined
-            }
-            style={{
-              fontSize: '0.88rem',
-              fontWeight: 700,
-              color: 'var(--ink-primary)',
-              padding: '5px 10px',
-              borderRadius: '8px',
-              background: 'var(--surface-elevated)',
-              border: '1px solid var(--border-hairline)',
-            }}
-          >
-            {relativeClock}
-          </span>
 
           <MeButton
             variant={notesOpen ? 'learn' : 'secondary'}
@@ -1033,27 +1039,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             Notes{sessionNotes.length > 0 ? ` (${sessionNotes.length})` : ''}
           </MeButton>
 
-          <MeButton
-            variant={eligibleForCompletion ? 'complete' : 'secondary'}
-            size="sm"
-            data-testid="player-complete-btn"
-            disabled={(!eligibleForCompletion && session.assessmentStatus !== 'ready') || completing || Boolean(runtimeMismatch)}
-            onClick={() => (hasExamStage ? void runBoundaryRecoveryCheck() : void handleCompleteSession())}
-          >
-            {session.state === 'completed'
-              ? hasExamStage
-                ? 'View Result'
-                : 'Completed'
-              : completing
-              ? 'Finishing…'
-              : eligibleForCompletion || session.assessmentStatus === 'ready'
-              ? hasExamStage
-                ? session.assessmentStatus === 'ready'
-                  ? 'Start Exam'
-                  : 'Prepare Exam'
-                : 'Complete Session'
-              : `${formatHumanDuration(missingSec)} left`}
-          </MeButton>
+
         </div>
       </div>
 
@@ -1377,7 +1363,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         </div>
       )}
 
-      {/* Calm Controls Bar + Progress Strip + Skip Allowance Menu */}
+      {/* Session-local study controls stay outside the official YouTube iframe. */}
       <div
         style={{
           padding: '14px 18px',
@@ -1527,8 +1513,9 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             )}
           </div>
 
-          <div className="type-caption" style={{ color: 'var(--ink-secondary)' }} data-testid="player-coverage-pct">
-            {coveragePercent}% covered · Future boundary {formatSecondsClock(effectiveSegEndSec)}
+          <div style={{display:'flex',alignItems:'baseline',gap:8,flexWrap:'wrap'}}>
+            <span className="type-caption" style={{color:'var(--ink-secondary)'}}>SESSION PROGRESS</span>
+            <span className="type-mono" data-testid="player-session-clock" style={{fontSize:'clamp(1rem,2.2vw,1.5rem)',fontWeight:800,color:'var(--ink-primary)'}}>{relativeClock}</span>
           </div>
         </div>
 
@@ -1551,6 +1538,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           />
         </div>
 
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+          <span className="type-caption" data-testid="player-coverage-pct" style={{color:'var(--ink-secondary)'}}>{Math.min(100,coveragePercent)}% studied · {examUnlocked ? 'Learning complete' : `${formatHumanDuration(missingSec)} remaining`}</span>
+          {(examUnlocked || !hasExamStage) && <MeButton variant="complete" data-testid="player-complete-btn" disabled={completing || Boolean(runtimeMismatch) || (!hasExamStage && !eligibleForCompletion)} onClick={()=>hasExamStage?void conductExam():void handleCompleteSession()}>{completing?'Opening…':session.state==='completed'?'View Result':hasExamStage?'Conduct Exam':'Complete Session'}</MeButton>}
+        </div>
+        {examUnlocked && <div data-testid="lecture-complete-exam-cta" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,padding:'12px 14px',borderRadius:12,background:'var(--notif-tint-mineral)',color:'var(--ink-primary)'}}><div><strong>Learning complete.</strong><div className="type-caption" style={{color:'var(--ink-secondary)'}}>30 questions · 15 minutes</div></div><MeButton variant="learn" onClick={()=>void conductExam()} disabled={completing || Boolean(runtimeMismatch)}>Conduct Exam</MeButton></div>}
         {skipNotice && (
           <div style={{ fontSize: '0.82rem', color: 'var(--me-champagne)' }}>{skipNotice}</div>
         )}
