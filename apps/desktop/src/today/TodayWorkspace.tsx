@@ -141,6 +141,8 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
 
   // Settings / Preferences popover with General & Learning YouTube Integration tabs
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tutorThoughts,setTutorThoughts]=useState(()=>{try{return localStorage.getItem('me.tutor.thoughts')!=='off';}catch{return true;}});
+  function toggleTutorThoughts(){const next=!tutorThoughts;setTutorThoughts(next);try{localStorage.setItem('me.tutor.thoughts',next?'on':'off');}catch{/* preference remains active for this run */}}
   const [settingsTab, setSettingsTab] = useState<'general' | 'learning'>('general');
   const [enhancedAnimations, setEnhancedAnimations] = useState(true);
   const [particlesEnabled, setParticlesEnabled] = useState(true);
@@ -684,6 +686,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       <main ref={workspaceRef} className="me-today-canvas">
         {activeRoute === 'learn' ? (
           <LearnWorkspace
+            showTutorThoughts={tutorThoughts}
             navigationRequest={learnNavRequest}
             resetHomeNonce={learnHomeResetNonce}
             onConsumeNavigationRequest={() => setLearnNavRequest(null)}
@@ -1870,6 +1873,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
 
               {settingsTab === 'learning' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <button type="button" role="switch" aria-checked={tutorThoughts} data-testid="settings-tutor-thoughts" onClick={toggleTutorThoughts} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,textAlign:'left',padding:'10px 12px',border:'1px solid var(--border-hairline)',borderRadius:'var(--radius-secondary)',background:'var(--surface-interactive)',color:'var(--ink-primary)',cursor:'pointer'}}><span><strong>Show ME thoughts</strong><br/><small>Research and processing steps</small></span><span style={{color:tutorThoughts?'var(--accent-complete)':'var(--ink-muted)',fontWeight:700}}>{tutorThoughts?'ON':'OFF'}</span></button>
                   <div
                     style={{
                       display: 'flex',

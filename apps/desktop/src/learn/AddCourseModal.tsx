@@ -1,3 +1,5 @@
+import './learnStudio.css';
+import { StudyTimePicker } from './StudyTimePicker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   GeneratedLearningPlan,
@@ -12,6 +14,7 @@ import {
   createInitialImportContext,
   DEFAULT_EXAM_DURATION_MINUTES,
   formatDisplayDate,
+  formatStudyTime12h,
   formatHumanDuration,
   formatSecondsClock,
   getCourseDisplayTitle,
@@ -76,6 +79,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   onOpenLearningSettings,
 }) => {
   const [stage, setStage] = useState<WizardStage>('import');
+  const [sourceDetailsOpen, setSourceDetailsOpen] = useState(false);
 
   // Stage 1: Source & Automatic Verification State Machine
   const [urlInput, setUrlInput] = useState('');
@@ -108,7 +112,6 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
 
   // Stage 3 & Save
   const [advancedScheduleOpen, setAdvancedScheduleOpen] = useState(false);
-  const [conflictAcknowledged, setConflictAcknowledged] = useState(false);
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -119,6 +122,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   const verifyPlayerRef = useRef<YtPlayerInstance | null>(null);
   const timezoneId = useMemo(() => getLocalIanaTimezone(), []);
   const todayLocal = useMemo(() => getLocalTodayDateString(), []);
+  const tomorrowLocal = useMemo(() => { const d = new Date(); d.setDate(d.getDate()+1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }, []);
 
   const parsedUrl = useMemo(() => parseAndNormalizeYouTubeUrl(urlInput), [urlInput]);
 
@@ -139,6 +143,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     if (!open) {
       cleanupVerifyPlayer();
       setStage('import');
+      setSourceDetailsOpen(false);
       setUrlInput('');
       setImportCtx(createInitialImportContext(''));
       setPlaylistImportScope('playlist');
@@ -158,7 +163,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
       setAllowPastStartToday(false);
       setPreferChapters(false);
       setAdvancedScheduleOpen(false);
-      setConflictAcknowledged(false);
+      
       setShowAllSessions(false);
       setSubmitError(null);
     }
@@ -458,9 +463,9 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         if (s.state === 'completed') continue;
         out.push({
           courseId: c.id,
-          title: `${getCourseDisplayTitle(c)} · ${s.title}`,
+          title: getCourseDisplayTitle(c),
           startUtc: s.scheduledStartUtc,
-          endUtc: s.reservedEndUtc ?? s.scheduledEndUtc,
+          endUtc: new Date(Math.max(Date.parse(s.reservedEndUtc ?? s.scheduledEndUtc), Date.parse(s.scheduledEndUtc) + (s.examDurationSec ?? 900)*1000)).toISOString(),
           kind: 'course_overlap',
         });
       }
@@ -572,7 +577,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     totalSelectedDurationSec > 0 &&
     courseTitle.trim().length > 0;
 
-  const canProceedToConfirm = Boolean(authoritativePlanResult.plan && !authoritativePlanResult.error);
+  const canProceedToConfirm = Boolean(authoritativePlanResult.plan && !authoritativePlanResult.error && (!todayTimeAlreadyPassed || allowPastStartToday));
 
   const handleApplyManualFallback = () => {
     const secs = parseManualHmsDuration(manualHmsInput);
@@ -617,7 +622,9 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   };
 
   const handleCreateCourse = async () => {
-    if (!authoritativePlanResult.plan || !canProceedToCommit) return;
+    if (!authoritativePlanResult.plan || !canProceedToCommit || saving) return;
+    if (todayTimeAlreadyPassed && !allowPastStartToday) { setSubmitError('Choose Start Today or Start Tomorrow before adding the course.'); return; }
+    if (authoritativePlanResult.plan.conflicts.length) { setSubmitError('Choose an available study time before adding this course.'); return; }
     setSaving(true);
     setSubmitError(null);
     try {
@@ -658,6 +665,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         nowLocalDate: todayLocal,
       });
 
+      if (finalPlan.conflicts.length) throw new Error('Your schedule overlaps an existing commitment. Choose another time.');
       const isSingleOverride =
         parsedUrl.detectedKind === 'video_with_playlist' && playlistImportScope === 'single_video';
       const sourceKind =
@@ -715,6 +723,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     importCtx.state === 'VALIDATING_URL' ||
     importCtx.state === 'FETCHING_METADATA' ||
     importCtx.state === 'WAITING_FOR_PLAYER' ||
+    importCtx.state === 'WAITING_FOR_USER_GESTURE' ||
     importCtx.state === 'VERIFYING_DURATION';
 
   return (
@@ -736,9 +745,9 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         zIndex: 92,
       }}
     >
-      <div
+      <div className="me-import-shell"
         style={{
-          width: 'min(740px, 100%)',
+          width: 'min(620px, 100%)',
           maxHeight: 'calc(100vh - 64px)',
           background: 'var(--surface-elevated)',
           border: '1px solid var(--border-strong)',
@@ -781,7 +790,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                             : 'var(--ink-muted)',
                       }}
                     >
-                      {i + 1}. {step.toUpperCase()}
+                      {i + 1}. {step === 'import' ? 'LINK' : step === 'commit' ? 'SCHEDULE' : 'REVIEW'}
                     </span>
                     {i < 2 && <span style={{ color: 'var(--border-strong)' }}>·</span>}
                   </React.Fragment>
@@ -793,15 +802,15 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 margin: 0,
                 fontFamily: 'var(--font-display)',
                 fontWeight: 800,
-                fontSize: '1.35rem',
-                letterSpacing: '-0.02em',
+                fontSize: 'clamp(1.4rem,2.8vw,2rem)',
+                letterSpacing: '-0.045em',
               }}
             >
               {stage === 'import'
-                ? 'Import YouTube Course.'
+                ? 'Add a lecture.'
                 : stage === 'commit'
-                  ? 'Set Your Study Pace.'
-                  : 'Review & Create Plan.'}
+                  ? 'Schedule.'
+                  : 'Review your plan.'}
             </h2>
           </div>
 
@@ -827,7 +836,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         </div>
 
         {/* Scrollable Content Region */}
-        <div
+        <div className="me-import-form"
           style={{
             flex: 1,
             overflowY: 'auto',
@@ -841,7 +850,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             <>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <label className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                  YouTube Video or Playlist Link
+                  YouTube link
                 </label>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <input
@@ -868,7 +877,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                         })
                       );
                     }}
-                    placeholder="https://www.youtube.com/watch?v=... or playlist?list=..."
+                    placeholder="Paste a video or playlist link"
                     style={{
                       flex: '1 1 260px',
                       padding: '11px 14px',
@@ -886,10 +895,12 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     disabled={isVerifying || !urlInput.trim()}
                     onClick={() => void runImportFetch()}
                   >
-                    {isVerifying ? 'Verifying...' : 'Verify Link'}
+                    {isVerifying ? 'Loading…' : 'Load Lecture'}
                   </MeButton>
                 </div>
               </div>
+
+              {isVerifying && <div className="me-link-check" role="status"><span>{importCtx.state==='WAITING_FOR_USER_GESTURE'?'Press Play in the preview to confirm the duration.':'Checking your lecture…'}</span><div className="me-link-check-track" aria-hidden="true"/></div>}
 
               {/* Explicit Video vs Playlist Choice for watch?v=...&list=... URLs */}
               {parsedUrl.valid && parsedUrl.detectedKind === 'video_with_playlist' && (
@@ -963,12 +974,10 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                     <span className="type-caption" style={{ fontWeight: 700, color: 'var(--accent-learn)' }}>
                       {importCtx.state === 'WAITING_FOR_USER_GESTURE'
-                        ? 'Click Play once below to read the exact video duration.'
-                        : `Reading exact YouTube duration (${nextVideoNeedingPlayer?.title ?? 'video'})...`}
+                        ? 'Press Play to verify the duration.'
+                        : 'Lecture preview'}
                     </span>
-                    <span className="type-timer" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                      AUTO CHECK
-                    </span>
+
                   </div>
                   <div
                     ref={playerHostRef}
@@ -1067,7 +1076,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           }}
                         >
                           {importCtx.state === 'VERIFIED' ? 'VERIFIED' : 'PROVISIONAL DRAFT'} ·{' '}
-                          {formatHumanDuration(totalSelectedDurationSec)} ({formatSecondsClock(totalSelectedDurationSec)})
+                          {formatHumanDuration(totalSelectedDurationSec)}
                         </span>
                       </div>
                       <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
@@ -1077,8 +1086,11 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: '10px' }}>
-                    <div>
+                  <div style={{minWidth:0,display:'grid',gap:8}}>
+                    <label className="type-caption" style={{fontWeight:700}}>Course name</label>
+                    <input type="text" data-testid="add-course-short-title-input" value={shortTitle} onChange={e=>setShortTitle(e.target.value)} placeholder={suggestShortCourseTitle(courseTitle)} style={{width:'100%',boxSizing:'border-box',padding:'11px 12px',borderRadius:10,border:'1px solid var(--border-strong)',background:'var(--surface-elevated)',color:'var(--ink-primary)',fontSize:'1rem',fontWeight:700}}/>
+                    <button type="button" onClick={()=>setSourceDetailsOpen(v=>!v)} className="type-caption" style={{textAlign:'left',border:0,background:'transparent',color:'var(--ink-secondary)',padding:0,cursor:'pointer'}}>{sourceDetailsOpen?'Hide source details':'Source details ▾'}</button>
+                    {sourceDetailsOpen && <div><div>
                       <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
                         Full Source Title
                       </label>
@@ -1098,29 +1110,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           boxSizing: 'border-box',
                         }}
                       />
-                    </div>
-                    <div>
-                      <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
-                        Short Display Name
-                      </label>
-                      <input
-                        type="text"
-                        data-testid="add-course-short-title-input"
-                        value={shortTitle}
-                        onChange={(e) => setShortTitle(e.target.value)}
-                        placeholder={suggestShortCourseTitle(courseTitle)}
-                        style={{
-                          width: '100%',
-                          padding: '9px 12px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--border-strong)',
-                          background: 'var(--surface-elevated)',
-                          color: 'var(--ink-primary)',
-                          fontSize: '0.88rem',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                    </div>
+                    </div></div>}
                   </div>
 
                   {/* Start-from-timestamp prompt if URL contained ?t=... */}
@@ -1282,441 +1272,46 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
           )}
 
           {stage === 'commit' && (
-            <>
-              {/* Authoritative Mutually Exclusive Scheduling Mode Switcher */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <span className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                  How should your sessions be planned?
-                </span>
-                <div
-                  role="radiogroup"
-                  aria-label="Scheduling mode"
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: '10px',
-                  }}
-                >
-                  {(
-                    [
-                      {
-                        mode: 'fixed_duration',
-                        title: 'Daily Study Pace',
-                        desc: 'Choose fixed minutes per session; calculates finish date automatically.',
-                      },
-                      {
-                        mode: 'target_deadline',
-                        title: 'Finish by Target Date',
-                        desc: 'Pick a deadline; calculates the exact daily session duration required.',
-                      },
-                    ] as const
-                  ).map((opt) => {
-                    const active = schedulingMode === opt.mode;
-                    return (
-                      <button
-                        key={opt.mode}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        data-testid={`mode-${opt.mode}`}
-                        onClick={() => setSchedulingMode(opt.mode)}
-                        style={{
-                          textAlign: 'left',
-                          padding: '12px 14px',
-                          borderRadius: '12px',
-                          border: active
-                            ? '1.5px solid var(--accent-learn)'
-                            : '1px solid var(--border-hairline)',
-                          background: active ? 'var(--notif-tint-cobalt)' : 'var(--surface-sunken)',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '4px',
-                        }}
-                      >
-                        <span className="type-caption" style={{ fontWeight: 800, color: 'var(--ink-primary)' }}>
-                          {opt.title}
-                        </span>
-                        <span className="type-caption" style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
-                          {opt.desc}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Mode A: Fixed Daily Duration (Minimum 30m ordinary policy) */}
-              {schedulingMode === 'fixed_duration' ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    {[30, 45, 60, 90, 120].map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        data-testid={`pace-preset-${m}`}
-                        onClick={() => {
-                          setDailyMinutes(m);
-                          setCustomMinutesText(String(m));
-                        }}
-                        className="type-timer"
-                        style={{
-                          padding: '8px 13px',
-                          borderRadius: '10px',
-                          border:
-                            dailyMinutes === m
-                              ? '1.5px solid var(--accent-learn)'
-                              : '1px solid var(--border-hairline)',
-                          background: dailyMinutes === m ? 'var(--accent-learn)' : 'var(--surface-sunken)',
-                          color: dailyMinutes === m ? '#FFFFFF' : 'var(--ink-primary)',
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {m}m
-                      </button>
-                    ))}
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <input
-                        type="number"
-                        min={30}
-                        max={720}
-                        aria-label="Custom daily minutes"
-                        data-testid="pace-custom-input"
-                        value={customMinutesText}
-                        onChange={(e) => {
-                          setCustomMinutesText(e.target.value);
-                          const n = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(n) && n >= 30 && n <= 720) {
-                            setDailyMinutes(n);
-                          }
-                        }}
-                        style={{
-                          width: 72,
-                          padding: '7px 10px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--border-strong)',
-                          background: 'var(--surface-sunken)',
-                          color: 'var(--ink-primary)',
-                          fontFamily: 'var(--font-mono)',
-                        }}
-                      />
-                      <span className="type-caption">min/day (min 30m)</span>
-                    </div>
-                  </div>
-
-                  {dailyMinutes > PRACTICAL_DAILY_WARNING_MINUTES && (
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        background: 'var(--notif-tint-champagne)',
-                        fontSize: '0.8rem',
-                      }}
-                    >
-                      Heavy daily commitment ({dailyMinutes} min/day exceeds 4 hours). Consider spreading sessions across more days.
-                    </div>
-                  )}
-
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={compareDeadlineEnabled}
-                      onChange={(e) => setCompareDeadlineEnabled(e.target.checked)}
-                    />
-                    <span className="type-caption">Compare finish date against a target deadline (keeps {dailyMinutes}m/day fixed)</span>
-                  </label>
-
-                  {compareDeadlineEnabled && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <input
-                        type="date"
-                        min={startDateLocal}
-                        value={targetDateLocal}
-                        onChange={(e) => setTargetDateLocal(e.target.value)}
-                        style={{
-                          alignSelf: 'flex-start',
-                          padding: '8px 10px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--border-strong)',
-                          background: 'var(--surface-sunken)',
-                          color: 'var(--ink-primary)',
-                        }}
-                      />
-                      {authoritativePlanResult.plan?.exceedsTargetDeadline && deadlineAnalysis && (
-                        <div
-                          style={{
-                            padding: '10px 12px',
-                            borderRadius: '10px',
-                            background: 'var(--notif-tint-champagne)',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '8px',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <span className="type-caption" style={{ fontSize: '0.8rem' }}>
-                            At {dailyMinutes} min/day you finish {formatDisplayDate(authoritativePlanResult.plan.estimatedCompletionDateLocal)}, after {formatDisplayDate(targetDateLocal)} (would need {deadlineAnalysis.requiredDailyMinutes} min/day).
-                          </span>
-                          {deadlineAnalysis.feasible && (
-                            <MeButton
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => setSchedulingMode('target_deadline')}
-                            >
-                              Switch to Target Deadline ({deadlineAnalysis.requiredDailyMinutes}m/day)
-                            </MeButton>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                /* Mode B: Target Deadline */
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <label className="type-caption" style={{ fontWeight: 700 }}>
-                      Target Completion Date
-                    </label>
-                    <input
-                      type="date"
-                      data-testid="target-deadline-input"
-                      min={startDateLocal}
-                      value={targetDateLocal}
-                      onChange={(e) => setTargetDateLocal(e.target.value)}
-                      style={{
-                        padding: '8px 12px',
-                        borderRadius: '10px',
-                        border: '1px solid var(--border-strong)',
-                        background: 'var(--surface-sunken)',
-                        color: 'var(--ink-primary)',
-                      }}
-                    />
-                  </div>
-                  {deadlineAnalysis && (
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        background: deadlineAnalysis.feasible
-                          ? deadlineAnalysis.exceedsPracticalWarning
-                            ? 'var(--notif-tint-champagne)'
-                            : 'var(--notif-tint-mineral)'
-                          : 'rgba(255, 89, 52, 0.14)',
-                        color: deadlineAnalysis.feasible ? 'var(--ink-primary)' : 'var(--me-vermilion)',
-                        fontSize: '0.82rem',
-                      }}
-                    >
-                      {deadlineAnalysis.feasible
-                        ? `${deadlineAnalysis.eligibleStudyDatesCount} study days between ${formatDisplayDate(startDateLocal)} and ${formatDisplayDate(targetDateLocal)} -> ${deadlineAnalysis.requiredDailyMinutes} min/day required.${
-                            deadlineAnalysis.exceedsPracticalWarning ? ' Heavy pace (>4h/day).' : ''
-                          }`
-                        : deadlineAnalysis.infeasibilityReason}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Clean Collapsible Advanced Scheduling (Days, Start Date, Study Time, Chapters) */}
-              <div
-                style={{
-                  borderRadius: '12px',
-                  border: '1px solid var(--border-hairline)',
-                  background: 'var(--surface-sunken)',
-                  padding: '10px 14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
-                  <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                    Schedule: <strong>{selectedWeekdays.length === 7 ? 'Every day' : `${selectedWeekdays.length} days/wk`}</strong> ·{' '}
-                    <strong>{preferredTimeLocal}</strong> · Starts {formatDisplayDate(startDateLocal)}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="add-course-advanced-schedule-toggle"
-                    onClick={() => setAdvancedScheduleOpen((v) => !v)}
-                    className="type-caption"
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--accent-learn)',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {advancedScheduleOpen ? 'Hide options ▲' : 'Advanced scheduling ▾'}
-                  </button>
-                </div>
-
-                {advancedScheduleOpen && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', paddingTop: '4px' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <label className="type-caption" style={{ fontWeight: 700 }}>
-                        Study Days
-                      </label>
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                        {WEEKDAYS.map((wd) => {
-                          const active = selectedWeekdays.includes(wd.day);
-                          return (
-                            <button
-                              key={wd.day}
-                              type="button"
-                              onClick={() => {
-                                setSelectedWeekdays((prev) =>
-                                  prev.includes(wd.day)
-                                    ? prev.filter((d) => d !== wd.day)
-                                    : [...prev, wd.day]
-                                );
-                              }}
-                              className="type-caption"
-                              style={{
-                                padding: '6px 9px',
-                                borderRadius: '8px',
-                                border: 'none',
-                                background: active ? 'var(--ink-primary)' : 'var(--surface-elevated)',
-                                color: active ? 'var(--ink-inverse)' : 'var(--ink-secondary)',
-                                fontWeight: 700,
-                                fontSize: '0.74rem',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {wd.short}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                      <div style={{ flex: 1 }}>
-                        <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
-                          Start Date
-                        </label>
-                        <input
-                          type="date"
-                          min={todayLocal}
-                          value={startDateLocal}
-                          onChange={(e) => setStartDateLocal(e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '8px 10px',
-                            borderRadius: '10px',
-                            border: '1px solid var(--border-strong)',
-                            background: 'var(--surface-elevated)',
-                            color: 'var(--ink-primary)',
-                            boxSizing: 'border-box',
-                          }}
-                        />
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
-                          Study Time
-                        </label>
-                        <input
-                          type="time"
-                          value={preferredTimeLocal}
-                          onChange={(e) => {
-                            setPreferredTimeLocal(e.target.value);
-                            setConflictAcknowledged(false);
-                          }}
-                          style={{
-                            width: '100%',
-                            padding: '8px 10px',
-                            borderRadius: '10px',
-                            border: '1px solid var(--border-strong)',
-                            background: 'var(--surface-elevated)',
-                            color: 'var(--ink-primary)',
-                            boxSizing: 'border-box',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {todayTimeAlreadyPassed && (
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    background: 'var(--surface-sunken)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '8px',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <span className="type-caption" style={{ fontSize: '0.78rem' }}>
-                    {preferredTimeLocal} has already passed today. Start anyway or shift first session to tomorrow?
-                  </span>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <MeButton
-                      variant={allowPastStartToday ? 'learn' : 'secondary'}
-                      size="sm"
-                      onClick={() => setAllowPastStartToday(true)}
-                    >
-                      Start Today
-                    </MeButton>
-                    <MeButton
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        const d = new Date();
-                        d.setDate(d.getDate() + 1);
-                        setStartDateLocal(
-                          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-                        );
-                      }}
-                    >
-                      Start Tomorrow
-                    </MeButton>
-                  </div>
-                </div>
-              )}
-
-              {hasAnyChapters && (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={preferChapters}
-                    onChange={(e) => setPreferChapters(e.target.checked)}
-                  />
-                  <span className="type-caption">Snap session breaks near chapter markers</span>
-                </label>
-              )}
-
-              {authoritativePlanResult.plan && (
-                <div
-                  data-testid="commit-live-summary"
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: '12px',
-                    background: 'var(--surface-sunken)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '10px',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <span className="type-caption" style={{ fontWeight: 700 }}>
-                    {authoritativePlanResult.plan.totalSessions} sessions ·{' '}
-                    {authoritativePlanResult.plan.dailyMinutes} min learning + {DEFAULT_EXAM_DURATION_MINUTES} min exam = {authoritativePlanResult.plan.dailyMinutes + DEFAULT_EXAM_DURATION_MINUTES} min total
-                  </span>
-                  <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                    Estimated Finish: {formatDisplayDate(authoritativePlanResult.plan.estimatedCompletionDateLocal)}
-                  </span>
-                </div>
-              )}
-            </>
+            <div className="me-schedule-flow">
+              <div className="me-schedule-course"><strong>{shortTitle || suggestShortCourseTitle(courseTitle)}</strong><span className="type-caption">{formatHumanDuration(totalSelectedDurationSec)} total</span></div>
+              <section className="me-schedule-section">
+                <label className="type-caption" style={{fontWeight:700}}>Daily lecture</label>
+                {schedulingMode === 'fixed_duration' ? <div className="me-duration-choices" role="group" aria-label="Daily lecture duration">
+                  {[30,45,60,90,120].map(m=><button type="button" key={m} data-testid={`pace-preset-${m}`} aria-pressed={dailyMinutes===m} onClick={()=>{setDailyMinutes(m);setCustomMinutesText(String(m));setSubmitError(null);}}>{m}m</button>)}
+                </div> : <div className="me-schedule-row"><span>Finish by</span><input type="date" data-testid="target-deadline-input" min={startDateLocal} value={targetDateLocal} onChange={e=>setTargetDateLocal(e.target.value)}/></div>}
+                <span className="type-caption" style={{color:'var(--ink-secondary)'}}>{schedulingMode==='target_deadline' && deadlineAnalysis?.feasible ? deadlineAnalysis.requiredDailyMinutes : dailyMinutes} min lecture + 15 min exam</span>
+                {dailyMinutes>PRACTICAL_DAILY_WARNING_MINUTES&&schedulingMode==='fixed_duration'&&<span className="type-caption">Heavy daily commitment.</span>}
+              </section>
+              <section className="me-schedule-section">
+                <div className="me-schedule-row"><label className="type-caption" style={{fontWeight:700}}>Study time</label><StudyTimePicker value={preferredTimeLocal} onChange={value=>{setPreferredTimeLocal(value);setAllowPastStartToday(false);setSubmitError(null);}}/></div>
+                {authoritativePlanResult.plan?.conflicts.length ? (()=> {
+                  const plan=authoritativePlanResult.plan;
+                  const first=plan.conflicts[0];
+                  const occupied=existingCommitments.find(c=>c.title===first.conflictingTitle&&Date.parse(c.startUtc)<Date.parse(first.requestedEndUtc)&&Date.parse(c.endUtc)>Date.parse(first.requestedStartUtc));
+                  const fmt=(utc:string)=>new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:timezoneId}).format(new Date(utc));
+                  const free=suggestConflictFreeTimeSlots({sampleDatesLocal:plan.sessions.map(s=>s.scheduledDateLocal),timezoneId,blockDurationSec:(plan.dailyMinutes+DEFAULT_EXAM_DURATION_MINUTES)*60,existingCommitments,preferredTimeLocal});
+                  return <div className="me-conflict-inline" role="alert" data-testid="add-course-conflict-banner"><strong>{occupied?'Time unavailable':'Adjust study time'}</strong><span>{occupied?occupied.title+' · '+fmt(occupied.startUtc)+' – '+fmt(occupied.endUtc):first.conflictingTitle}</span>{free.length>0?<div className="me-suggested-times">{free.map(time=><button key={time} type="button" onClick={()=>{setPreferredTimeLocal(time);setAllowPastStartToday(false);setSubmitError(null);}}>{formatStudyTime12h(time)}</button>)}</div>:<span>Choose another time or study day.</span>}</div>;
+                })():null}
+              </section>
+              <div className="me-schedule-row"><label className="type-caption" style={{fontWeight:700}}>Start</label><div className="me-start-choices">
+                <button type="button" aria-pressed={startDateLocal===todayLocal&&(!todayTimeAlreadyPassed||allowPastStartToday)} onClick={()=>{setStartDateLocal(todayLocal);setAllowPastStartToday(true);}}>Today</button>
+                <button type="button" aria-pressed={startDateLocal===tomorrowLocal} onClick={()=>{setStartDateLocal(tomorrowLocal);setAllowPastStartToday(false);}}>Tomorrow</button>
+              </div></div>
+              {todayTimeAlreadyPassed&&!allowPastStartToday&&<span className="type-caption">Today's selected time has passed. Choose a start day.</span>}
+              <button type="button" className="me-schedule-more" data-testid="add-course-advanced-schedule-toggle" aria-expanded={advancedScheduleOpen} onClick={()=>setAdvancedScheduleOpen(v=>!v)}><span>{selectedWeekdays.length===7?'Every day':selectedWeekdays.length+' days/week'}{startDateLocal!==todayLocal&&startDateLocal!==tomorrowLocal?' · '+formatDisplayDate(startDateLocal):''}</span><span>{advancedScheduleOpen?'Less −':'More options +'}</span></button>
+              {advancedScheduleOpen&&<div className="me-schedule-advanced">
+                <label className="type-caption">Study days</label><div className="me-weekday-choices">{WEEKDAYS.map(w=><button key={w.day} type="button" aria-pressed={selectedWeekdays.includes(w.day)} onClick={()=>setSelectedWeekdays(prev=>prev.includes(w.day)?prev.filter(d=>d!==w.day):[...prev,w.day])}>{w.short}</button>)}</div>
+                <div className="me-schedule-row"><label className="type-caption">Start date</label><input type="date" min={todayLocal} value={startDateLocal} onChange={e=>{setStartDateLocal(e.target.value);setAllowPastStartToday(false);}}/></div>
+                <div className="me-schedule-row"><span className="type-caption">Plan by</span><select aria-label="Scheduling mode" value={schedulingMode} onChange={e=>setSchedulingMode(e.target.value as SchedulingMode)}><option value="fixed_duration">Daily duration</option><option value="target_deadline">Target date</option></select></div>
+                {schedulingMode==='fixed_duration'&&<div className="me-schedule-row"><label className="type-caption">Custom minutes</label><input type="number" min={30} max={720} aria-label="Custom daily minutes" data-testid="pace-custom-input" value={customMinutesText} onChange={e=>{setCustomMinutesText(e.target.value);const n=Number(e.target.value);if(Number.isInteger(n)&&n>=30&&n<=720)setDailyMinutes(n);}}/></div>}
+                {schedulingMode==='fixed_duration'&&<label className="type-caption"><input type="checkbox" checked={compareDeadlineEnabled} onChange={e=>setCompareDeadlineEnabled(e.target.checked)}/> Compare with a deadline</label>}
+                {schedulingMode==='fixed_duration'&&compareDeadlineEnabled&&<input aria-label="Compare deadline" type="date" min={startDateLocal} value={targetDateLocal} onChange={e=>setTargetDateLocal(e.target.value)}/>}
+                {hasAnyChapters&&<label className="type-caption"><input type="checkbox" checked={preferChapters} onChange={e=>setPreferChapters(e.target.checked)}/> Use chapter boundaries</label>}
+                {deadlineAnalysis&&!deadlineAnalysis.feasible&&<span role="alert" className="type-caption">{deadlineAnalysis.infeasibilityReason}</span>}
+              </div>}
+              {authoritativePlanResult.error&&<div className="me-conflict-inline" role="alert">{authoritativePlanResult.error}</div>}
+              {authoritativePlanResult.plan&&<div className="me-schedule-summary" data-testid="commit-live-summary"><span><strong>{authoritativePlanResult.plan.totalSessions}</strong> sessions</span><span>Finish <strong>{formatDisplayDate(authoritativePlanResult.plan.estimatedCompletionDateLocal)}</strong></span></div>}
+            </div>
           )}
 
           {stage === 'confirm' && authoritativePlanResult.plan && (
@@ -1766,85 +1361,6 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 ))}
               </div>
 
-              {authoritativePlanResult.plan.conflicts.length > 0 && (() => {
-                const freeSuggestions = suggestConflictFreeTimeSlots({
-                  sampleDatesLocal: authoritativePlanResult.plan.sessions.map((s) => s.scheduledDateLocal),
-                  timezoneId,
-                  blockDurationSec:
-                    (authoritativePlanResult.plan.dailyMinutes + DEFAULT_EXAM_DURATION_MINUTES) * 60,
-                  existingCommitments,
-                  preferredTimeLocal,
-                });
-                return (
-                  <div
-                    data-testid="add-course-conflict-banner"
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      background: 'var(--notif-tint-champagne)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '10px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                      <span className="type-caption" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                        {authoritativePlanResult.plan.conflicts.length}{' '}
-                        {authoritativePlanResult.plan.conflicts.length === 1
-                          ? 'schedule conflict'
-                          : 'schedule conflicts'}{' '}
-                        — overlaps {authoritativePlanResult.plan.conflicts[0].conflictingTitle} (
-                        {formatDisplayDate(authoritativePlanResult.plan.conflicts[0].scheduledDateLocal)})
-                      </span>
-                      {freeSuggestions.length > 0 && (
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span className="type-caption" style={{ fontSize: '0.74rem', color: 'var(--ink-secondary)' }}>
-                            Move to free slot:
-                          </span>
-                          {freeSuggestions.map((slot) => (
-                            <button
-                              key={slot}
-                              type="button"
-                              onClick={() => {
-                                setPreferredTimeLocal(slot);
-                                setConflictAcknowledged(false);
-                              }}
-                              style={{
-                                padding: '3px 9px',
-                                borderRadius: '8px',
-                                border: '1px solid var(--me-cobalt)',
-                                background: 'var(--surface-elevated)',
-                                color: 'var(--accent-learn)',
-                                fontSize: '0.76rem',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {slot}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '4px', cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          data-testid="add-course-ack-conflict"
-                          checked={conflictAcknowledged}
-                          onChange={(e) => setConflictAcknowledged(e.target.checked)}
-                        />
-                        <span className="type-caption" style={{ fontSize: '0.78rem' }}>
-                          Keep overlapping slot anyway
-                        </span>
-                      </label>
-                    </div>
-                    <MeButton variant="secondary" size="sm" onClick={() => setStage('commit')}>
-                      Adjust Schedule
-                    </MeButton>
-                  </div>
-                );
-              })()}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1875,7 +1391,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                   {(showAllSessions
                     ? authoritativePlanResult.plan.sessions
                     : [
-                        ...authoritativePlanResult.plan.sessions.slice(0, 6),
+                        ...authoritativePlanResult.plan.sessions.slice(0, 3),
                         ...(authoritativePlanResult.plan.sessions.length > 8
                           ? [
                               authoritativePlanResult.plan.sessions[
@@ -1890,7 +1406,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                         authoritativePlanResult.plan!.sessions.length > 8 &&
                         idx === arr.length - 1 && (
                           <div className="type-caption" style={{ textAlign: 'center', color: 'var(--ink-muted)', padding: '2px 0' }}>
-                            ··· {authoritativePlanResult.plan!.sessions.length - 7} more sessions ···
+                            ··· {authoritativePlanResult.plan!.sessions.length - 4} more sessions ···
                           </div>
                         )}
                       <div
@@ -1909,7 +1425,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                             {sess.title}
                           </div>
                           <div className="type-caption" style={{ fontSize: '0.74rem', color: 'var(--ink-secondary)' }}>
-                            {formatDisplayDate(sess.scheduledDateLocal)} · {preferredTimeLocal}
+                            {formatDisplayDate(sess.scheduledDateLocal)} · {formatStudyTime12h(preferredTimeLocal)}
                           </div>
                         </div>
                         <span className="type-timer" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', flexShrink: 0 }}>
@@ -1922,6 +1438,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               </div>
             </>
           )}
+
+          {stage==='confirm' && Boolean(authoritativePlanResult.plan?.conflicts.length) && <div className="me-conflict-inline" role="alert">Study time unavailable. <MeButton variant="secondary" size="sm" onClick={()=>setStage('commit')}>Change time</MeButton></div>}
 
           {submitError && (
             <div
@@ -1969,22 +1487,15 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               size="md"
               data-testid="add-course-next-commit"
               disabled={!canProceedToCommit}
-              onClick={() => setStage('commit')}
+              onClick={() => {if(todayTimeAlreadyPassed && !allowPastStartToday)setStartDateLocal(tomorrowLocal);setStage('commit');}}
             >
-              Continue to Study Pace →
+              Continue
             </MeButton>
           )}
-          {stage === 'commit' && (
-            <MeButton
-              variant="learn"
-              size="md"
-              data-testid="add-course-next-confirm"
-              disabled={!canProceedToConfirm}
-              onClick={() => setStage('confirm')}
-            >
-              Review Plan →
-            </MeButton>
-          )}
+          {stage === 'commit' && (<div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end'}}>
+            <MeButton variant="ghost" size="sm" data-testid="add-course-next-confirm" disabled={!canProceedToConfirm || saving} onClick={()=>setStage('confirm')}>Preview plan</MeButton>
+            <MeButton variant="learn" size="md" data-testid="add-course-quick-create" disabled={!canProceedToConfirm || saving || Boolean(authoritativePlanResult.plan?.conflicts.length)} onClick={()=>void handleCreateCourse()}>{saving?'Adding…':'Add Course'}</MeButton>
+          </div>)}
           {stage === 'confirm' && (
             <MeButton
               variant="learn"
@@ -1992,12 +1503,13 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               data-testid="add-course-submit-btn"
               disabled={
                 saving ||
+                !canProceedToConfirm ||
                 !authoritativePlanResult.plan ||
-                (authoritativePlanResult.plan.conflicts.length > 0 && !conflictAcknowledged)
+                authoritativePlanResult.plan.conflicts.length > 0
               }
               onClick={() => void handleCreateCourse()}
             >
-              {saving ? 'Saving Plan...' : 'Create Learning Plan'}
+              {saving ? 'Adding…' : 'Add Course'}
             </MeButton>
           )}
         </div>

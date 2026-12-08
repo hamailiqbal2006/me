@@ -439,12 +439,13 @@ export async function recordWatchedInterval(input: {
   readonly startSec: number;
   readonly endSec: number;
   readonly addElapsedSec: number;
+  readonly recordedAtUtc?: string;
 }): Promise<WatchTickPersistedSummary> {
   assertTauri();
   return invoke<WatchTickPersistedSummary>('record_watched_interval', {
     input: {
       ...input,
-      recordedAtUtc: new Date().toISOString(),
+      recordedAtUtc: input.recordedAtUtc ?? new Date().toISOString(),
     },
   });
 }
@@ -572,6 +573,11 @@ export async function saveExamCoverageAndAssessment(input: {
       newAssessmentStatus: input.newAssessmentStatus,
     },
   });
+}
+
+export async function replaceLegacyExam(sessionId: string, assessmentId: string): Promise<void> {
+  assertTauri();
+  return invoke('replace_legacy_exam', { sessionId, assessmentId });
 }
 
 export async function startOrResumeExamAttempt(input: {
@@ -828,3 +834,8 @@ export async function cancelLocalLlmGeneration(): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('cancel_local_llm_generation');
 }
+
+export async function fetchTeachingReference(sourceId:string):Promise<string>{assertTauri();return invoke<string>('fetch_teaching_reference',{sourceId});}
+
+export async function getTutorRevision(sessionId:string):Promise<string>{assertTauri();return invoke<string>('get_tutor_revision',{sessionId});}
+export async function saveTutorRevision(sessionId:string,stateJson:string):Promise<void>{assertTauri();await invoke('save_tutor_revision',{sessionId,stateJson});}

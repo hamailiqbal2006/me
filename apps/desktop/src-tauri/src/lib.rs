@@ -288,6 +288,15 @@ fn delete_course_content_ref(
 }
 
 #[tauri::command]
+fn get_tutor_revision(state: State<'_, AppLearningState>, session_id: String) -> Result<String,String> {
+    state.store.get_tutor_revision(&session_id)
+}
+#[tauri::command]
+fn save_tutor_revision(state: State<'_, AppLearningState>, session_id: String, state_json: String) -> Result<(),String> {
+    state.store.save_tutor_revision(&session_id,&state_json)
+}
+
+#[tauri::command]
 fn get_today_learning_overview(
     state: State<'_, AppLearningState>,
     today_local_date: String,
@@ -323,6 +332,11 @@ fn save_exam_coverage_and_assessment(
     input: SaveAssessmentBundleInput,
 ) -> Result<AssessmentDefinitionDto, String> {
     state.store.save_exam_coverage_and_assessment(input)
+}
+
+#[tauri::command]
+fn replace_legacy_exam(state: State<'_, AppLearningState>, session_id: String, assessment_id: String) -> Result<(), String> {
+    state.store.replace_legacy_exam(&session_id, &assessment_id)
 }
 
 #[tauri::command]
@@ -453,6 +467,11 @@ async fn import_cs50_lecture_srt_with_mapping(
     })
     .await
     .map_err(|e| format!("CS50 lecture transcript import task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn fetch_teaching_reference(source_id: String) -> Result<String,String> {
+    tauri::async_runtime::spawn_blocking(move || cs50_provider::fetch_teaching_reference(&source_id)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -595,11 +614,13 @@ pub fn run() {
             delete_course_atomic,
             upsert_course_content_ref,
             delete_course_content_ref,
+            get_tutor_revision,
+            save_tutor_revision,
             get_today_learning_overview,
             save_course_transcript_bundle,
             get_session_intelligence_bundle,
             save_exam_coverage_and_assessment,
-            start_or_resume_exam_attempt,
+            replace_legacy_exam,            start_or_resume_exam_attempt,
             save_exam_answer,
             submit_or_expire_exam_attempt,
             get_session_exam_overview,
@@ -610,7 +631,7 @@ pub fn run() {
             apply_legacy_short_plan_upgrade,
             discover_official_cs50_resources,
             import_cs50_lecture_srt_with_mapping,
-            generate_grounded_questions_local_llm,
+            fetch_teaching_reference,
             cancel_local_llm_generation,
         ])
         .run(tauri::generate_context!())

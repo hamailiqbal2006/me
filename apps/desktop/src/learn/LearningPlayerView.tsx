@@ -1,3 +1,4 @@
+import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DailySkipBudgetRecord,
@@ -9,7 +10,6 @@ import {
   buildLinearVideoExtents,
   createDailySkipBudget,
   evaluateWatchTick,
-  findSessionUnresolvedGaps,
   formatHumanDuration,
   formatSecondsClock,
   formatSessionRelativeClock,
@@ -31,7 +31,6 @@ import {
   getCourseAggregate,
   getDailySkipBudget,
   getLocalTodayDateString,
-  getSessionIntelligenceBundle,
   recordWatchedInterval,
   recoverSessionBoundaryGap,
   regenerateFutureSessions,
@@ -97,12 +96,15 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     return 'watch';
   });
 
+  const [conductRequested, setConductRequested] = useState(false);
+  const [learningFinished, setLearningFinished] = useState(false);
   const [segmentIndex, setSegmentIndex] = useState(initialSegmentIndex);
   const activeSegment = session.segments[segmentIndex] ?? session.segments[0];
   const [segmentEndOverrideSec, setSegmentEndOverrideSec] = useState<number | null>(null);
   const effectiveSegEndSec = segmentEndOverrideSec ?? activeSegment?.endSec ?? 0;
 
   const [playerReady, setPlayerReady] = useState(false);
+  const [playerReloadNonce, setPlayerReloadNonce] = useState(0);
   const [playerState, setPlayerState] = useState<number>(YT_PLAYER_STATE.UNSTARTED);
   const [currentTimeSec, setCurrentTimeSec] = useState<number>(() => {
     if (savedCheckpoint && activeSegment && savedCheckpoint.segmentId === activeSegment.id) {
@@ -151,6 +153,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   // Boundary recovery state (solves 1:55 / 2:00 deadlock cleanly)
   const [boundaryRecovery, setBoundaryRecovery] = useState<{
     mode: string;
+    segmentId?: string;
     resumeTargetSec: number;
     missingSec: number;
     message: string;
@@ -187,13 +190,19 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     rate: 1,
   });
   const pendingIntervalsRef = useRef<
-    Array<{ segmentId: string; startSec: number; endSec: number; elapsedSec: number }>
+    Array<{ segmentId: string; startSec: number; endSec: number; elapsedSec: number; recordedAtUtc: string }>
   >([]);
+  const flushChainRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const fractionalElapsedRef = useRef(0);
   const mismatchReportedRef = useRef(false);
   const skipNoticeTimerRef = useRef<number | null>(null);
   const effectiveSegEndRef = useRef(effectiveSegEndSec);
   effectiveSegEndRef.current = effectiveSegEndSec;
   const recoveringGapRef = useRef(false);
+  const recoveryStartRef = useRef<{ segmentId: string; positionSec: number } | null>(null);
+  const initialRecoveryRef = useRef<string | null>(null);
+  const skipBusyRef = useRef(false);
+  const switchingSegmentRef = useRef(false);
 
   const onSessionUpdatedRef = useRef(onSessionUpdated);
   onSessionUpdatedRef.current = onSessionUpdated;
@@ -224,99 +233,32 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     }, 4500);
   }, []);
 
-  // Deterministic boundary recovery on initial open if checkpoint sits near end while gaps remain
-  useEffect(() => {
-    if (viewPhase !== 'watch' || eligibleForCompletion || !activeSegment) return;
-    if (currentTimeSec >= Math.max(activeSegment.startSec + 2, effectiveSegEndSec - 3)) {
-      let active = true;
-      void recoverSessionBoundaryGap(course.id, session.id)
-        .then((rec) => {
-          if (!active) return;
-          if (rec.mode === 'eligible_for_content_complete') {
-            setEligibleForCompletion(true);
-            if (hasExamStage) setViewPhase('exam');
-          } else if (rec.mode === 'seek_internal_gap') {
-            setCurrentTimeSec(rec.resumeTargetSec);
-            latestPosRef.current = rec.resumeTargetSec;
-            lastSampleRef.current.playhead = rec.resumeTargetSec;
-            setBoundaryRecovery({
-              mode: rec.mode,
-              resumeTargetSec: rec.resumeTargetSec,
-              missingSec: rec.missingSec,
-              message: rec.message,
-            });
-            if (ytRef.current && playerReady) {
-              try {
-                ytRef.current.seekTo(rec.resumeTargetSec, true);
-              } catch {}
-            }
-          } else if (rec.adaptiveEndSec > effectiveSegEndRef.current) {
-            setSegmentEndOverrideSec(rec.adaptiveEndSec);
-          }
-        })
-        .catch(() => {
-          // Local deterministic fallback if offline or non-Tauri preview
-          void getSessionIntelligenceBundle(course.id, session.id)
-            .then((bundle) => {
-              if (!active) return;
-              const gaps = findSessionUnresolvedGaps({
-                segments: session.segments,
-                watchedIntervalsBySourceVideo: {
-                  [activeSegment.sourceVideoId]: bundle.watchedIntervals.filter(
-                    (w) => w.sourceVideoId === activeSegment.sourceVideoId
-                  ),
-                },
-                skippedIntervalsBySourceVideo: {
-                  [activeSegment.sourceVideoId]: bundle.skippedIntervals.filter(
-                    (sk) => sk.sourceVideoId === activeSegment.sourceVideoId
-                  ),
-                },
-              });
-              if (gaps.length > 0) {
-                const target = Math.max(
-                  activeSegment.startSec,
-                  Math.min(effectiveSegEndRef.current - 4, gaps[0].startSec - 2)
-                );
-                setCurrentTimeSec(target);
-                latestPosRef.current = target;
-              }
-            })
-            .catch(() => {});
-        });
-      return () => {
-        active = false;
-      };
-    }
-  }, [
-    viewPhase,
-    eligibleForCompletion,
-    activeSegment,
-    currentTimeSec,
-    effectiveSegEndSec,
-    course.id,
-    session.id,
-    session.segments,
-    hasExamStage,
-    playerReady,
-  ]);
-
-  const flushWatchedQueue = useCallback(async () => {
+  const flushWatchedQueue = useCallback(() => {
+    const operation = flushChainRef.current.then(async () => {
     const batch = pendingIntervalsRef.current.splice(0, pendingIntervalsRef.current.length);
-    if (batch.length === 0) return;
+    if (batch.length === 0) return true;
 
     let latestSummary = null;
-    for (const item of batch) {
+    for (let index = 0; index < batch.length; index += 1) {
+      const item = batch[index];
       if (item.endSec <= item.startSec || item.elapsedSec <= 0) continue;
+      const exactElapsed = item.elapsedSec + fractionalElapsedRef.current;
+      const wholeElapsed = Math.floor(exactElapsed + 1e-9);
       try {
         latestSummary = await recordWatchedInterval({
           sessionId: session.id,
           segmentId: item.segmentId,
           startSec: item.startSec,
           endSec: item.endSec,
-          addElapsedSec: item.elapsedSec,
+          addElapsedSec: wholeElapsed,
+          recordedAtUtc: item.recordedAtUtc,
         });
-      } catch {
-        // Ignore duplicate/clamped sub-second overlaps cleanly
+        fractionalElapsedRef.current = Math.max(0, exactElapsed - wholeElapsed);
+      } catch (err) {
+        // Preserve unacknowledged intervals and stop the transition until saved.
+        pendingIntervalsRef.current.unshift(...batch.slice(index));
+        showTransientNotice('Could not save learning progress. ' + toUserFriendlyError(err));
+        return false;
       }
     }
     if (latestSummary) {
@@ -325,7 +267,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       setMissingSec(latestSummary.missingSec);
       setEligibleForCompletion(latestSummary.eligibleForCompletion);
     }
-  }, [session.id]);
+    return true;
+    });
+    flushChainRef.current = operation;
+    return operation;
+  }, [session.id, showTransientNotice]);
 
   const flushCheckpoint = useCallback(
     async (overridePlayerState?: number) => {
@@ -371,11 +317,13 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       toSec: number,
       reason: 'explicit_skip_control' | 'native_seek_forward'
     ) => {
-      if (!activeSegment || skipBusy) return;
+      if (!activeSegment || skipBusyRef.current || recoveringGapRef.current || switchingSegmentRef.current) return;
+      skipBusyRef.current = true;
       setSkipBusy(true);
       setSkipMenuOpen(false);
       setBoundaryRecovery(null);
       try {
+        if (!(await flushWatchedQueue())) throw new Error('Save your current progress before skipping.');
         const res = await acceptIntentionalSkip({
           courseId: course.id,
           sessionId: session.id,
@@ -406,9 +354,6 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           return;
         }
 
-        if (res.adaptiveExtendedEndSec > effectiveSegEndRef.current) {
-          setSegmentEndOverrideSec(res.adaptiveExtendedEndSec);
-        }
         if (reason === 'explicit_skip_control' && ytRef.current) {
           try {
             ytRef.current.seekTo(res.targetSec, true);
@@ -422,21 +367,26 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
 
         // Immediately propagate reconciled future session boundaries & titles to Course / Today state
         const freshAgg = await getCourseAggregate(course.id);
+        const freshSegment = freshAgg.sessions.find((s) => s.id === session.id)?.segments.find((s) => s.id === activeSegment.id);
+        if (freshSegment) setSegmentEndOverrideSec(freshSegment.endSec);
         await onSessionUpdatedRef.current(freshAgg);
       } catch (err) {
         showTransientNotice(toUserFriendlyError(err));
       } finally {
+        skipBusyRef.current = false;
         setSkipBusy(false);
       }
     },
-    [activeSegment, skipBusy, course.id, course.timezoneId, session.id, showTransientNotice]
+    [activeSegment, course.id, course.timezoneId, session.id, showTransientNotice, flushWatchedQueue]
   );
 
   const runBoundaryRecoveryCheck = useCallback(async () => {
-    if (recoveringGapRef.current || !activeSegment) return;
+    if (recoveringGapRef.current || !activeSegment || skipBusyRef.current || switchingSegmentRef.current) return;
     recoveringGapRef.current = true;
+    setCompleteError(null);
     try {
-      await flushWatchedQueue();
+      ytRef.current?.pauseVideo();
+      if (!(await flushWatchedQueue())) throw new Error('Learning progress has not been saved. Please retry.');
       await flushCheckpoint(YT_PLAYER_STATE.PAUSED);
       const rec = await recoverSessionBoundaryGap(course.id, session.id);
       if (rec.mode === 'eligible_for_content_complete') {
@@ -445,14 +395,19 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         const fresh = await getCourseAggregate(course.id);
         await onSessionUpdatedRef.current(fresh);
         if (hasExamStage) {
-          setViewPhase('exam');
+          // Pause at the verified boundary. The learner explicitly starts the exam.
+          setLearningFinished(true);
         }
         return;
       }
-      if (rec.mode === 'extended_boundary' && rec.adaptiveEndSec > effectiveSegEndRef.current) {
-        setSegmentEndOverrideSec(rec.adaptiveEndSec);
+      if (rec.mode === 'extended_boundary') {
+        const fresh = await getCourseAggregate(course.id);
+        const freshSegment = fresh.sessions.find((s) => s.id === session.id)?.segments.find((s) => s.id === activeSegment.id);
+        if (freshSegment) setSegmentEndOverrideSec(freshSegment.endSec);
+        await onSessionUpdatedRef.current(fresh);
         setBoundaryRecovery({
           mode: rec.mode,
+          segmentId: rec.segmentId,
           resumeTargetSec: rec.resumeTargetSec,
           missingSec: rec.missingSec,
           message: rec.message,
@@ -461,21 +416,28 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       }
       setBoundaryRecovery({
         mode: rec.mode,
+        segmentId: rec.segmentId,
         resumeTargetSec: rec.resumeTargetSec,
         missingSec: rec.missingSec,
-        message: 'A few seconds of learning remain before the exam unlocks.',
+        message: rec.message,
       });
-    } catch {
-      setBoundaryRecovery({
-        mode: 'seek_internal_gap',
-        resumeTargetSec: Math.max(activeSegment.startSec, Math.floor(latestPosRef.current - 5)),
-        missingSec: Math.max(1, missingSec),
-        message: 'A few seconds of learning remain before the exam unlocks.',
-      });
+    } catch (err) {
+      setCompleteError(toUserFriendlyError(err));
+      showTransientNotice(toUserFriendlyError(err));
     } finally {
       recoveringGapRef.current = false;
     }
-  }, [activeSegment, course.id, flushCheckpoint, flushWatchedQueue, hasExamStage, missingSec, session.id]);
+  }, [activeSegment, course.id, flushCheckpoint, flushWatchedQueue, hasExamStage, session.id, showTransientNotice]);
+
+  // Recover a saved exhausted checkpoint only once per player segment.
+  useEffect(() => {
+    if (viewPhase !== 'watch' || !playerReady || !activeSegment || eligibleForCompletion) return;
+    if (savedCheckpoint?.segmentId !== activeSegment.id || savedCheckpoint.positionSec < activeSegment.endSec - 3) return;
+    const key = `${session.id}:${activeSegment.id}`;
+    if (initialRecoveryRef.current === key) return;
+    initialRecoveryRef.current = key;
+    void runBoundaryRecoveryCheck();
+  }, [viewPhase, playerReady, activeSegment, eligibleForCompletion, savedCheckpoint, session.id, runBoundaryRecoveryCheck]);
 
   const enqueueIntervalSample = useCallback(
     (
@@ -506,12 +468,21 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       }
 
       if (tick.intervalToRecord && tick.creditElapsedSec > 0) {
-        pendingIntervalsRef.current.push({
-          segmentId: segId,
-          startSec: tick.intervalToRecord.startSec,
-          endSec: tick.intervalToRecord.endSec,
-          elapsedSec: tick.creditElapsedSec,
-        });
+        // Combine only genuinely contiguous samples. This reduces encrypted
+        // SQLite transactions and avoids rounding 400ms ticks to zero XP time.
+        const next = tick.intervalToRecord;
+        const pending = pendingIntervalsRef.current;
+        const previous = pending[pending.length - 1];
+        if (previous && previous.segmentId === segId &&
+            Math.abs(previous.endSec - next.startSec) <= 1e-6 &&
+            previous.elapsedSec + tick.creditElapsedSec <= 15 &&
+            next.endSec - previous.startSec <= 20) {
+          previous.endSec = next.endSec;
+          previous.elapsedSec += tick.creditElapsedSec;
+        } else {
+          pending.push({ segmentId: segId, startSec: next.startSec, endSec: next.endSec,
+            elapsedSec: tick.creditElapsedSec, recordedAtUtc: new Date().toISOString() });
+        }
       }
       lastSampleRef.current = { playhead: nextPlayhead, perfMs: nowPerf, rate };
     },
@@ -548,10 +519,14 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     if (viewPhase !== 'watch' || !activeSegment) return;
     let cancelled = false;
     setPlayerReady(false);
+    setPlayerState(YT_PLAYER_STATE.UNSTARTED);
+    playerStateRef.current = YT_PLAYER_STATE.UNSTARTED;
     setPlayerError(null);
     setBoundaryRecovery(null);
 
-    const startAt =
+    const requestedStart = recoveryStartRef.current?.segmentId === activeSegment.id ? recoveryStartRef.current.positionSec : undefined;
+    recoveryStartRef.current = null;
+    const startAt = requestedStart !== undefined ? Math.max(activeSegment.startSec, Math.min(activeSegment.endSec - 0.1, requestedStart)) :
       savedCheckpoint &&
       savedCheckpoint.segmentId === activeSegment.id &&
       savedCheckpoint.positionSec >= activeSegment.startSec &&
@@ -658,16 +633,16 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
 
     return () => {
       cancelled = true;
-      void latestCallbacksRef.current.flushWatchedQueue().then(() =>
-        latestCallbacksRef.current.flushCheckpoint()
-      );
+      // Capture the old segment checkpoint before the next player initializes.
+      void flushCheckpoint();
+      void flushWatchedQueue();
       try {
         ytRef.current?.destroy();
       } catch {}
       ytRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSegment?.id, activeSegment?.videoId, viewPhase]);
+  }, [activeSegment?.id, activeSegment?.videoId, viewPhase, playerReloadNonce]);
 
   // 400ms live polling & deterministic boundary check
   useEffect(() => {
@@ -704,6 +679,10 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       } catch {}
 
       if (st !== YT_PLAYER_STATE.PLAYING || !Number.isFinite(nowPos)) return;
+      if (skipBusyRef.current || switchingSegmentRef.current || recoveringGapRef.current) {
+        lastSampleRef.current = { playhead: nowPos, perfMs: performance.now(), rate };
+        return;
+      }
       latestPosRef.current = nowPos;
       setCurrentTimeSec(nowPos);
 
@@ -713,7 +692,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           seg.id,
           seg.startSec,
           segEndBoundary,
-          segEndBoundary,
+          Math.min(nowPos, segEndBoundary),
           performance.now(),
           rate,
           YT_PLAYER_STATE.PLAYING
@@ -785,7 +764,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     setCompleting(true);
     setCompleteError(null);
     try {
-      await flushWatchedQueue();
+      if (!(await flushWatchedQueue())) throw new Error('Learning progress has not been saved. Please retry.');
       await flushCheckpoint();
       const outcome = await completeLearningSession(course.id, session.id);
       try {
@@ -909,9 +888,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   if (viewPhase === 'exam') {
     return (
       <ExamSessionView
+        autoStart={conductRequested}
         course={course}
         session={session}
         onBackToPlayer={(jumpSec) => {
+          setConductRequested(false);
           setViewPhase('watch');
           if (typeof jumpSec === 'number' && Number.isFinite(jumpSec)) {
             setCurrentTimeSec(jumpSec);
@@ -966,122 +947,68 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   }
 
   const relativeClock = formatSessionRelativeClock(verifiedSec, targetQuotaSec);
+  const examUnlocked = hasExamStage && (learningFinished || eligibleForCompletion || ['content_complete','exam_ready','exam_active','completed'].includes(session.state));
+  const conductExam = async () => {
+    if (!examUnlocked || completing || runtimeMismatch || recoveringGapRef.current) return;
+    setCompleting(true);
+    setCompleteError(null);
+    try {
+      if (['completed','exam_active'].includes(session.state)) { setViewPhase('exam'); return; }
+      ytRef.current?.pauseVideo();
+      if (!(await flushWatchedQueue())) throw new Error('Your learning progress could not be saved. Try again.');
+      await flushCheckpoint(YT_PLAYER_STATE.PAUSED);
+      const rec = await recoverSessionBoundaryGap(course.id, session.id);
+      if (rec.mode !== 'eligible_for_content_complete' && !['completed','exam_ready','exam_active'].includes(session.state)) {
+        setLearningFinished(false);
+        setEligibleForCompletion(false);
+        setBoundaryRecovery({mode:rec.mode,segmentId:rec.segmentId,resumeTargetSec:rec.resumeTargetSec,missingSec:rec.missingSec,message:rec.message});
+        return;
+      }
+      setConductRequested(session.state !== 'completed');
+      setViewPhase('exam');
+    } catch(err) { setCompleteError(toUserFriendlyError(err)); }
+    finally { setCompleting(false); }
+  };
   const availSkipMin = Math.floor(skipBudget.remainingSec / 60);
   const availSkipSec = skipBudget.remainingSec % 60;
 
   return (
-    <div
+    <div className="me-watch-studio"
       style={{
         width: '100%',
-        maxWidth: '1040px',
+        maxWidth: '1200px',
         margin: '0 auto',
         display: 'flex',
         flexDirection: 'column',
         gap: '14px',
       }}
     >
-      {/* Unified Top Studio Header (Exact same width as stage & controls) */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 260px' }}>
-          <MeButton variant="secondary" size="sm" icon="previous" onClick={onBackToCourse}>
-            Course
-          </MeButton>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div
-              className="type-kicker"
-              style={{
-                color: 'var(--accent-learn)',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {displayTitle} · SESSION {String(session.sessionNumber).padStart(2, '0')} OF{' '}
-              {String(course.totalSessionsCount).padStart(2, '0')}
-            </div>
-            <h2
-              className="type-title"
-              style={{
-                margin: '2px 0 0',
-                fontSize: '1.12rem',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {session.title}
-            </h2>
+      <header className="me-watch-masthead">
+        <div style={{minWidth:0,flex:'1 1 280px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+            <MeButton variant="secondary" size="sm" icon="previous" onClick={onBackToCourse}>Course</MeButton>
+            <span className="type-kicker" style={{color:'var(--accent-learn)'}}>SESSION {String(session.sessionNumber).padStart(2,'0')} / {String(course.totalSessionsCount).padStart(2,'0')}</span>
           </div>
+          <h2>{displayTitle}</h2>
+          <span className="type-caption" style={{color:'var(--ink-secondary)'}}>{session.title}</span>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {checkpointStatus === 'saving' && (
-            <span className="type-timer" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-              Saving…
-            </span>
-          )}
-          <span
-            className="type-mono"
-            data-testid="player-session-clock"
-            title={
-              activeSegment
-                ? `Video ${formatSecondsClock(currentTimeSec)} / ${formatSecondsClock(effectiveSegEndSec)}`
-                : undefined
-            }
-            style={{
-              fontSize: '0.88rem',
-              fontWeight: 700,
-              color: 'var(--ink-primary)',
-              padding: '5px 10px',
-              borderRadius: '8px',
-              background: 'var(--surface-elevated)',
-              border: '1px solid var(--border-hairline)',
-            }}
-          >
-            {relativeClock}
-          </span>
-
-          <MeButton
-            variant={notesOpen ? 'learn' : 'secondary'}
-            size="sm"
-            data-testid="player-notes-toggle"
-            onClick={() => setNotesOpen((v) => !v)}
-          >
-            Notes{sessionNotes.length > 0 ? ` (${sessionNotes.length})` : ''}
-          </MeButton>
-
-          <MeButton
-            variant={eligibleForCompletion ? 'complete' : 'secondary'}
-            size="sm"
-            data-testid="player-complete-btn"
-            disabled={(!eligibleForCompletion && session.assessmentStatus !== 'ready') || completing || Boolean(runtimeMismatch)}
-            onClick={() => (hasExamStage ? setViewPhase('exam') : void handleCompleteSession())}
-          >
-            {session.state === 'completed'
-              ? hasExamStage
-                ? 'View Result'
-                : 'Completed'
-              : completing
-              ? 'Finishing…'
-              : eligibleForCompletion || session.assessmentStatus === 'ready'
-              ? hasExamStage
-                ? session.assessmentStatus === 'ready'
-                  ? 'Start Exam'
-                  : 'Prepare Exam'
-                : 'Complete Session'
-              : `${formatHumanDuration(missingSec)} left`}
-          </MeButton>
+        <div style={{display:'flex',alignItems:'center',gap:10}}>
+          {checkpointStatus === 'saving' && <span className="type-caption">Saving…</span>}
+          <MeButton variant={notesOpen?'learn':'secondary'} size="sm" data-testid="player-notes-toggle" onClick={()=>setNotesOpen(v=>!v)}>Notes{sessionNotes.length>0?` (${sessionNotes.length})`:''}</MeButton>
         </div>
-      </div>
-
+      </header>
+      <section className="me-study-meter" aria-label="Current study session">
+        <div>
+          <div className="type-kicker" style={{color:'var(--ink-secondary)'}}>TODAY'S LECTURE</div>
+          <div className="me-study-clock" data-testid="player-session-clock">{relativeClock}</div>
+        </div>
+        <div style={{textAlign:'right'}}>
+          <div className="type-kicker" style={{color:'var(--ink-secondary)'}}>STUDIED</div>
+          <div className="type-title" data-testid="player-coverage-pct" style={{fontSize:'1.3rem'}}>{Math.min(100,coveragePercent)}%</div>
+        </div>
+        <div className="me-study-track" role="progressbar" aria-label="Verified learning coverage" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,coveragePercent)}><div style={{width:`${Math.min(100,coveragePercent)}%`,background:examUnlocked?'var(--me-mineral)':'var(--me-cobalt)'}}/></div>
+      </section>
+      {examUnlocked && <section className="me-study-done" data-testid="lecture-complete-exam-cta"><div><strong>Lecture complete.</strong><div style={{fontSize:'.85rem',marginTop:4}}>30 questions · 15 minutes</div></div><MeButton variant="learn" data-testid="player-complete-btn" onClick={()=>void conductExam()} disabled={completing || Boolean(runtimeMismatch)}>{completing?'Opening…':session.state==='completed'?'View Result':session.state==='exam_active'?'Resume Exam':'Conduct Exam'}</MeButton></section>}
       {/* Repair Banner */}
       {(runtimeMismatch || course.integrityStatus !== 'ok') && (
         <div
@@ -1117,9 +1044,16 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             <button
               key={seg.id}
               type="button"
-              onClick={() => {
-                void flushWatchedQueue().then(() => flushCheckpoint());
-                setSegmentIndex(idx);
+              onClick={async () => {
+                if (idx === segmentIndex || switchingSegmentRef.current || skipBusyRef.current || recoveringGapRef.current) return;
+                switchingSegmentRef.current = true;
+                try {
+                  ytRef.current?.pauseVideo();
+                  if (!(await flushWatchedQueue())) return;
+                  await flushCheckpoint();
+                  setSegmentEndOverrideSec(null);
+                  setSegmentIndex(idx);
+                } finally { switchingSegmentRef.current = false; }
               }}
               style={{
                 padding: '6px 12px',
@@ -1187,6 +1121,10 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               <div style={{ maxWidth: '460px', color: '#B7B3A8', fontSize: '0.88rem' }}>
                 {playerError.message}
               </div>
+              {activeSegment && <MeButton variant="secondary" size="sm" onClick={() => {
+                recoveryStartRef.current = { segmentId: activeSegment.id, positionSec: latestPosRef.current };
+                setPlayerReloadNonce((n) => n + 1);
+              }}>Retry Playback</MeButton>}
               {activeSegment && (
                 <a
                   href={`https://www.youtube.com/watch?v=${activeSegment.videoId}&t=${Math.floor(currentTimeSec)}s`}
@@ -1359,7 +1297,18 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             data-testid="finish-remaining-content-btn"
             onClick={() => {
               const target = boundaryRecovery.resumeTargetSec;
+              const targetIndex = boundaryRecovery.segmentId ? session.segments.findIndex((seg) => seg.id === boundaryRecovery.segmentId) : segmentIndex;
+              if (targetIndex < 0) {
+                showTransientNotice('The recovery segment changed. Reopen this session to refresh it.');
+                return;
+              }
               setBoundaryRecovery(null);
+              if (targetIndex !== segmentIndex) {
+                recoveryStartRef.current = { segmentId: session.segments[targetIndex].id, positionSec: target };
+                setSegmentEndOverrideSec(null);
+                setSegmentIndex(targetIndex);
+                return;
+              }
               latestPosRef.current = target;
               setCurrentTimeSec(target);
               lastSampleRef.current = {
@@ -1380,7 +1329,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         </div>
       )}
 
-      {/* Calm Controls Bar + Progress Strip + Skip Allowance Menu */}
+      {/* Session-local study controls stay outside the official YouTube iframe. */}
       <div
         style={{
           padding: '14px 18px',
@@ -1408,7 +1357,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               size="sm"
               data-testid="player-play-toggle"
               icon={playerState === YT_PLAYER_STATE.PLAYING ? 'pause' : 'play'}
-              disabled={!playerReady || Boolean(playerError) || Boolean(runtimeMismatch)}
+              disabled={!playerReady || Boolean(playerError) || Boolean(runtimeMismatch) || learningFinished}
               onClick={() => {
                 if (!ytRef.current) return;
                 if (playerState === YT_PLAYER_STATE.PLAYING) {
@@ -1530,30 +1479,9 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             )}
           </div>
 
-          <div className="type-caption" style={{ color: 'var(--ink-secondary)' }} data-testid="player-coverage-pct">
-            {coveragePercent}% covered · Future boundary {formatSecondsClock(effectiveSegEndSec)}
-          </div>
+          <span className="type-caption" style={{color:'var(--ink-secondary)'}}>{examUnlocked?'Ready for exam':`${formatHumanDuration(missingSec)} remaining`}</span>
         </div>
-
-        <div
-          style={{
-            height: '6px',
-            width: '100%',
-            borderRadius: '999px',
-            background: 'var(--surface-sunken)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              height: '100%',
-              width: `${Math.min(100, coveragePercent)}%`,
-              background: eligibleForCompletion ? 'var(--me-mineral)' : 'var(--me-cobalt)',
-              transition: 'width 240ms ease',
-            }}
-          />
-        </div>
-
+        {!hasExamStage && eligibleForCompletion && <MeButton variant="complete" data-testid="player-complete-btn" disabled={completing || Boolean(runtimeMismatch)} onClick={()=>void handleCompleteSession()}>{completing?'Finishing…':'Complete Session'}</MeButton>}
         {skipNotice && (
           <div style={{ fontSize: '0.82rem', color: 'var(--me-champagne)' }}>{skipNotice}</div>
         )}

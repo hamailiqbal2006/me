@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import type { SegmentBoundaryInput } from '@me/contracts';
 import {
   alignWatchedCoverageWithTranscript,
+  EXAM_PRACTICE_LESSONS,
+  buildExamPracticeFixture,
+  balanceExamOptions,
+  isAcademicMcq,
+  synthesizeDeterministicGroundedMcqs,
   buildGroundedAssessmentPrompt,
   createExamAttempt,
   evaluateExamClock,
@@ -178,6 +183,102 @@ describe('Phase 03.1.2 — Stage B/C Transcript Intelligence, Grounded Assessmen
     assert.equal(refused.assessment.questions.length, 0);
   });
 
+  it('rejects partially watched cues, wrong video identities, and invalid or unsupported exam evidence', () => {
+    const videoId = 'e5ExoaAJtxc';
+    const parsed = parseTranscriptContent({
+      rawText: buildRichLectureSrt(4, 60),
+      courseId: 'c1', sourceId: 'src1', sourceVideoId: 'sv1', videoId,
+      videoDurationSec: 3600,
+    });
+    const aligned = alignWatchedCoverageWithTranscript({
+      snapshotId: 'snap_integrity', courseId: 'c1', sessionId: 'sess_1',
+      civilDateLocal: '2026-12-08',
+      videos: [{ sourceVideoId: 'sv1', videoId, videoTitle: 'AI Course', durationSec: 3600, orderIndex: 0 }],
+      sessionStartLinearSec: 0,
+      watchedLinearIntervals: [{ startSec: 0, endSec: 180 }],
+      skippedLinearIntervals: [{ startSec: 30, endSec: 31 }],
+      transcriptEntries: parsed.entries.map((entry, index) =>
+        index === 2 ? { ...entry, videoId: 'wrong_video' } : entry
+      ),
+    });
+    assert.equal(aligned.excerpts.length, 1);
+    assert.equal(aligned.excerpts[0].startSec, 60);
+
+    const passage = {
+      entryId: 'e1', sourceVideoId: 'sv1', videoId, startSec: 60, endSec: 80,
+      text: 'Binary search requires a sorted sequence.',
+    };
+    const question = {
+      id: 'q_1', questionNumber: 1, prompt: 'Which algorithm requires a sorted sequence?',
+      options: { A: 'Binary search', B: 'Linear search', C: 'Depth-first search', D: 'Breadth-first search' },
+      correctOption: 'A' as const, explanation: passage.text, sourceVideoId: 'sv1', videoId,
+      sourceStartSec: 60, sourceEndSec: 80, sourceExcerpt: passage.text, groundingScore: 1,
+    };
+    const check = (questions: Parameters<typeof verifyGroundedAssessment>[0]['questions'],
+      watched = [{ startSec: 0, endSec: 100 }],
+      skipped: { startSec: number; endSec: number }[] = []) =>
+      verifyGroundedAssessment({
+        questions, watchedLinearIntervals: watched, skippedLinearIntervals: skipped,
+        videoLinearStartBySourceId: new Map([['sv1', 0]]),
+        expectedQuestionCount: 1, evidencePassages: [passage],
+      }).valid;
+    assert.equal(check([question]), true);
+    assert.equal(check([question], [{ startSec: 60, endSec: 62 }]), false);
+    assert.equal(check([question], undefined, [{ startSec: 70, endSec: 71 }]), false);
+    assert.equal(check([{ ...question, correctOption: 'B' }]), false);
+    assert.equal(check([{ ...question, sourceExcerpt: 'Invented evidence.' }]), false);
+    assert.equal(check([{ ...question, sourceVideoId: 'unknown' }]), false);
+    assert.equal(check([{ ...question, videoId: 'wrong_video' }]), false);
+    assert.equal(check([{ ...question, sourceEndSec: NaN }]), false);
+    assert.equal(check([question, question]), false);
+  });
+
+  it('generates two complete offline practice exams from authored lesson material without an adapter', async () => {
+    for (const lesson of EXAM_PRACTICE_LESSONS) {
+      const fixture = buildExamPracticeFixture(lesson.id);
+      const gen = await generateGroundedAssessment({...fixture, assessmentId:'practice-'+lesson.id,
+        courseId:fixture.snapshot.courseId, sessionId:fixture.snapshot.sessionId, courseTitle:lesson.title});
+      assert.equal(gen.ok, true, lesson.id + ': ' + gen.insufficiencyMessage);
+      assert.equal(gen.assessment.questions.length,30);
+      assert.ok(gen.assessment.questions.every(isAcademicMcq));
+      assert.equal(gen.diagnostics?.modelCount,0);
+      assert.deepEqual(['A','B','C','D'].map(k=>gen.assessment.questions.filter(q=>q.correctOption===k).length).sort((a,b)=>a-b),[7,7,8,8]);
+      const attempt=createExamAttempt({attemptId:'qa-'+lesson.id,assessment:gen.assessment,attemptNumber:1,mode:'practice'});
+      const result=gradeExamAttempt({resultId:'r',assessment:gen.assessment,attempt,expiredAutoSubmitted:false});
+      assert.equal(result.xpAwarded,0);
+    }
+  });
+
+  it('rejects transcript cloze, obvious keys and filler; shuffles all answer positions without changing correct content', () => {
+    const original = {
+      id: 'q_1', questionNumber: 1, prompt: 'Which algorithm requires a sorted sequence?',
+      options: { A: 'Binary search', B: 'Linear search', C: 'Depth-first search', D: 'Breadth-first search' },
+      correctOption: 'A' as const, explanation: 'Binary search requires a sorted sequence.',
+      sourceVideoId: 'sv1', videoId: 'e5ExoaAJtxc', sourceStartSec: 60, sourceEndSec: 80,
+      sourceExcerpt: 'Binary search requires a sorted sequence.', groundingScore: 1,
+    };
+    assert.equal(isAcademicMcq(original), true);
+    assert.equal(isAcademicMcq({...original, prompt: 'At this point in the lecture, which concept completes this statement accurately: a _____ might solve a problem?'}), false);
+    assert.equal(isAcademicMcq({...original, prompt: 'According to the lecture at 00:02:03, what is the algorithm?'}), false);
+    assert.equal(isAcademicMcq({...original, prompt: 'Why does Binary search require sorted data?'}), false);
+    const filler = Array.from({ length: 40 }, (_, i) => ({
+      entryId: 'e' + i, sourceVideoId: 'sv1', videoId: 'e5ExoaAJtxc',
+      startSec: i*20, endSec: i*20+15,
+      text: 'There are multiple ways a computer might solve a problem, but we are looking for a better way.',
+    }));
+    assert.equal(synthesizeDeterministicGroundedMcqs({excerpts: filler}).length, 0);
+    const batch = Array.from({length:30}, (_,i) => ({...original, id: 'q_'+(i+1), questionNumber:i+1}));
+    const schemes = new Set<string>();
+    for (let i=0;i<100;i++) {
+      const shuffled = balanceExamOptions(batch, 'exam-'+i);
+      assert.deepEqual(['A','B','C','D'].map(k=>shuffled.filter(q=>q.correctOption===k).length).sort((a,b)=>a-b), [7,7,8,8]);
+      assert.ok(shuffled.every(q=>q.options[q.correctOption] === original.options.A));
+      assert.deepEqual(shuffled, balanceExamOptions(batch, 'exam-'+i));
+      schemes.add(shuffled.map(q=>q.correctOption).join(''));
+    }
+    assert.equal(schemes.size, 100);
+  });
+
   it('generates 30 unique grounded MCQs (never touching skipped ranges) and runs complete 15m timer & grading lifecycle', async () => {
     const videos: SegmentBoundaryInput[] = [
       { sourceVideoId: 'sv1', videoId: 'e5ExoaAJtxc', videoTitle: 'AI Course', durationSec: 99112, orderIndex: 0 },
@@ -220,6 +321,9 @@ describe('Phase 03.1.2 — Stage B/C Transcript Intelligence, Grounded Assessmen
     assert.equal(gen.ok, true);
     assert.equal(gen.assessment.questions.length, 30);
     assert.equal(gen.assessment.groundingVerified, true);
+    assert.ok(gen.assessment.questions.every(isAcademicMcq));
+    const counts = ['A','B','C','D'].map((key) => gen.assessment.questions.filter((q) => q.correctOption === key).length);
+    assert.deepEqual(counts.sort((a,b) => a-b), [7,7,8,8]);
 
     const check = verifyGroundedAssessment({
       questions: gen.assessment.questions,

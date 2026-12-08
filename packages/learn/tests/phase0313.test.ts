@@ -2,6 +2,27 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildAuthoritativeLearningPlan,
+  detectScheduleConflicts,
+  formatStudyTime12h,
+  courseDashboardSlot,
+  orderDashboardCourses,
+  buildSessionStudyMaterial,
+  classifyTutorIntent,
+  overviewScope,
+  buildLectureOverview,
+  registeredCourseOutline,
+  normalizeTutorTopic,
+  resolveExactTutorTopic,
+  buildKnowledgeGraph,
+  relevantKnowledgeReferences,
+  identifySessionConcepts,
+  findTeachingTopic,
+  makeTopicQuiz,
+  gradeTopicQuiz,
+  teachingReferenceId,
+  resolveTutorSessionCommand,
+  suggestConflictFreeTimeSlots,
+  resolveLocalDateTimeToUtcIso,
   resolveLearningAction,
   resolveOverviewLearningAction,
   formatSessionRelativeClock,
@@ -351,4 +372,152 @@ describe('Phase 03.1.3 — 30m policy, ActionResolver, boundary gaps, compilatio
       assert.equal(gaps[0].durationSec, segEnd - cut);
     }
   });
+});
+
+describe('strict learning reservations', () => {
+  it('reserves lecture plus exam, allows touching boundaries, and checks all suggested dates', () => {
+    const tz = 'Asia/Karachi';
+    const date = '2026-12-08';
+    const utc = (d: string, t: string) => resolveLocalDateTimeToUtcIso(d,t,tz);
+    const slot = (d: string, t: string) => {
+      const start = utc(d,t);
+      const end = new Date(Date.parse(start)+1800000).toISOString();
+      return {scheduledDateLocal:d,timezoneId:tz,scheduledStartUtc:start,scheduledEndUtc:end,reservedEndUtc:new Date(Date.parse(end)+900000).toISOString()};
+    };
+    const commitments = [{title:'Existing AI course',startUtc:utc(date,'19:30'),endUtc:utc(date,'20:15')}];
+    assert.equal(detectScheduleConflicts([slot(date,'19:30')],commitments).length,1);
+    assert.equal(detectScheduleConflicts([slot(date,'20:00')],commitments).length,1);
+    assert.equal(detectScheduleConflicts([slot(date,'20:15')],commitments).length,0);
+    assert.equal(detectScheduleConflicts([slot(date,'18:45')],commitments).length,0);
+    const dates=Array.from({length:10},(_,i)=>new Date(Date.UTC(2026,11,8+i)).toISOString().slice(0,10));
+    const later=[{title:'Later conflict',startUtc:utc(dates[9],'19:30'),endUtc:utc(dates[9],'20:15')}];
+    const suggestions=suggestConflictFreeTimeSlots({sampleDatesLocal:dates,timezoneId:tz,blockDurationSec:2700,existingCommitments:later,preferredTimeLocal:'19:30'});
+    assert.ok(suggestions.length>0);
+    assert.ok(!suggestions.includes('19:30'));
+    for(const time of suggestions) assert.equal(detectScheduleConflicts(dates.map(d=>slot(d,time)),later).length,0);
+  });
+});
+
+describe('12-hour study clock display', () => {
+  it('formats midnight, noon, morning and evening without changing stored 24-hour time', () => {
+    assert.equal(formatStudyTime12h('00:00'),'12:00 AM');
+    assert.equal(formatStudyTime12h('12:00'),'12:00 PM');
+    assert.equal(formatStudyTime12h('07:30'),'7:30 AM');
+    assert.equal(formatStudyTime12h('19:30'),'7:30 PM');
+    assert.equal(formatStudyTime12h('23:59'),'11:59 PM');
+    assert.equal(formatStudyTime12h('invalid'),'invalid');
+  });
+});
+
+describe('Learn dashboard chronological selection and study material',()=>{
+ it('rotates at the reservation end without dropping overdue courses',()=>{
+  const a=makeCourseFixture();
+  const b=makeCourseFixture({id:'b',sessions:[{...a.sessions[0],id:'b1',courseId:'b',scheduledStartUtc:'2026-12-08T20:15:00Z',scheduledEndUtc:'2026-12-08T20:45:00Z',reservedEndUtc:'2026-12-08T21:00:00Z'}]});
+  assert.equal(orderDashboardCourses([b,a],Date.parse('2026-12-08T19:00:00Z'))[0].id,a.id);
+  assert.equal(orderDashboardCourses([b,a],Date.parse('2026-12-08T20:14:59Z'))[0].id,a.id);
+  assert.deepEqual(orderDashboardCourses([a,b],Date.parse('2026-12-08T20:15:00Z')).map(c=>c.id),['b',a.id]);
+  assert.equal(courseDashboardSlot(a,Date.parse('2026-12-08T20:15:00Z')).rank,3);
+  const done=makeCourseFixture({sessions:[{...a.sessions[0],state:'completed'}]});
+  assert.equal(courseDashboardSlot(done,Date.parse('2026-12-08T20:00:00Z')).completedToday,true);
+  assert.equal(courseDashboardSlot(done,Date.parse('2026-12-09T20:00:00Z')).completedToday,false);
+ });
+ it('extracts only matching in-range source material and distinguishes absence',()=>{
+  const session=makeCourseFixture().sessions[0];
+  const entry=(id:string,startSec:number,endSec:number,text:string,videoId='5NgNicANyqM')=>({id,courseId:'c_1',sourceId:'tr',sourceVideoId:'sv_1',videoId,startSec,endSec,text,orderIndex:startSec,sanitized:true});
+  const cues=[entry('a',10,20,'Binary search requires a sorted sequence of values.'),entry('b',30,40,'The equation for the result is y = x.'),entry('c',50,60,'Press Ctrl + S to save your current document.'),entry('wrong',70,80,'A wrong video requires a special algorithm.','wrong'),entry('future',1900,1910,'Future topic requires a new method.')];
+  const material=buildSessionStudyMaterial(session,cues)[0];
+  assert.equal(material.sourceAvailable,true);
+  assert.ok(material.topics.some(x=>x.text.includes('Binary search')));
+  assert.ok(material.formulas.some(x=>x.text.includes('y = x')));
+  assert.ok(material.shortcuts.some(x=>x.text.includes('Ctrl + S')));
+  assert.ok(!JSON.stringify(material).includes('Future topic'));
+  assert.ok(!JSON.stringify(material).includes('wrong video'));
+  assert.equal(buildSessionStudyMaterial(session,[])[0].sourceAvailable,false);
+  assert.equal(buildSessionStudyMaterial(session,cues,[{sourceVideoId:'sv_1',compilationStartSec:0,compilationEndSec:1800,verifiedStatus:'unverified_manual'}])[0].sourceAvailable,false);
+ });
+});
+
+describe('ME original symbolic tutor',()=>{
+ const evidence=[{text:'Breadth-first search explores a frontier in layers. The transition model returns the next state after actions.',startSec:0,endSec:20,sourceVideoId:'s1'}];
+ it('recognizes supported concepts only, explains independently of the lecture wording and grades topic practice',()=>{
+  const concepts=identifySessionConcepts(evidence,'CS50 Artificial Intelligence');
+  assert.ok(concepts.some(c=>c.id==='bfs'));
+  assert.ok(concepts.some(c=>c.id==='transition'));
+  assert.equal(findTeachingTopic(concepts,'explain breadth-first search')?.id,'bfs');
+  assert.equal(findTeachingTopic(concepts,'quantum tunneling'),undefined);
+  assert.equal(identifySessionConcepts([],'CS50').length,0);
+  const questions=makeTopicQuiz(concepts,'bfs',123);
+  assert.equal(questions.length,3);
+  assert.ok(questions.every(q=>q.options.length===4&&new Set(q.options).size===4&&q.correctIndex>=0));
+  assert.equal(gradeTopicQuiz(questions,Object.fromEntries(questions.map(q=>[q.id,q.correctIndex]))).percent,100);
+  assert.equal(gradeTopicQuiz(questions,{}).correct,0);
+  assert.equal(makeTopicQuiz(concepts,'not-supported').length,0);
+  assert.equal(teachingReferenceId('https://127.0.0.1/'),undefined);
+  assert.equal(teachingReferenceId(concepts.find(c=>c.id==='bfs')!.source),'cs50-search');
+ });
+});
+
+ describe('tutor command routing',()=>{it('requires a unique course and existing session',()=>{const courses=[{id:'ai',title:'CS50 Artificial Intelligence',sessions:[{id:'s1',sessionNumber:1}]},{id:'cyber',title:'CS50 Cybersecurity',sessions:[{id:'s2',sessionNumber:1}]}];assert.deepEqual(resolveTutorSessionCommand(courses,'Explain CS50 Artificial Intelligence + Session 1'),{courseId:'ai',sessionId:'s1'});assert.equal(resolveTutorSessionCommand(courses,'CS50 + Session 1'),undefined);assert.equal(resolveTutorSessionCommand(courses,'CS50 Cybersecurity + Session 99'),undefined);});});
+
+describe('Context-aware Ask ME intent and lecture overview',()=>{
+ it('recognizes the reported natural video question and common paraphrases',()=>{
+  assert.equal(classifyTutorIntent('What we will learn in this video and what this video is about ?'),'overview');
+  assert.equal(classifyTutorIntent('Explain this lecture'),'overview');
+  assert.equal(classifyTutorIntent('Summarize this session'),'overview');
+  assert.equal(classifyTutorIntent('Test me on this session'),'quiz');
+  assert.equal(classifyTutorIntent('What is a Python list?'),'topic');
+  assert.equal(classifyTutorIntent('Explain it simply'),'followup');
+  assert.equal(classifyTutorIntent('Hi'),'greeting');
+  assert.equal(overviewScope('What we will learn in this video?'),'video');
+  assert.equal(overviewScope('Summarize the entire course'),'course');
+ });
+ it('gives an honest metadata-only outline when no lecture material is available',()=>{
+  const c=makeCourseFixture();
+  const overview=buildLectureOverview(c,c.sessions[0],[],'video');
+  assert.equal(overview.hasEvidence,false);
+  assert.ok(overview.text.includes(c.videos[0].title));
+  assert.ok(overview.text.includes('cannot establish'));
+  assert.equal(overview.points.length,0);
+  assert.ok(overview.source.includes('title and duration only'));
+ });
+ it('restricts chapter outlines to selected session bounds and distinguishes evidence from metadata',()=>{
+  const base=makeCourseFixture();
+  const c=makeCourseFixture({videos:[{...base.videos[0],chapters:[{title:'Search',startSec:0,endSec:1800},{title:'Later topic',startSec:1800,endSec:3600}]}]});
+  const session=c.sessions[0];
+  const overview=buildLectureOverview(c,session,[],'session');
+  assert.ok(overview.points.join(' ').includes('Search'));
+  assert.ok(!overview.points.join(' ').includes('Later topic'));
+  const e={text:'Breadth-first search is an algorithm that explores nodes in layers.',startSec:30,endSec:40,sourceVideoId:'sv_1'};
+  const material=[{sourceVideoId:'sv_1',videoId:c.videos[0].videoId,title:c.videos[0].title,sourceAvailable:true,evidence:[e],summary:[],topics:[],formulas:[],shortcuts:[]}];
+  const partial=buildLectureOverview(c,session,material,'video');
+  assert.equal(partial.hasEvidence,true);
+  assert.ok(partial.text.includes('not a summary of the entire'));
+  assert.ok(partial.source.includes('partial session lecture evidence'));
+ });
+ it('matches complete normalized topic names and independently routes common terms to references',()=>{
+  const graph=buildKnowledgeGraph([{text:'A namespace is a mapping from names to objects.',sourceVideoId:'x',startSec:0,endSec:10}]);
+  assert.equal(normalizeTutorTopic('a namespace from this lecture'),'namespace');
+  assert.equal(resolveExactTutorTopic(graph,'a namespace from this lecture')?.id,'namespace');
+  assert.equal(resolveExactTutorTopic(graph,'the history of namespace'),undefined);
+  assert.deepEqual(relevantKnowledgeReferences('','namespace'),['python-classes']);
+  assert.deepEqual(relevantKnowledgeReferences('','Bayes theorem'),['cs50-uncertainty']);
+ });
+});
+
+describe('Public chapter metadata for known video identity',()=>{
+ it('uses publisher chapter data only for the matching compilation and never claims transcript verification',()=>{
+  const base=makeCourseFixture();
+  const c=makeCourseFixture({videos:[{...base.videos[0],videoId:'gmuTjeQUbTM',durationSec:88154}],totalDurationSec:88154});
+  const session=c.sessions[0];
+  const outline=registeredCourseOutline(c,session,'video');
+  assert.equal(outline?.points.length,12);
+  assert.equal(outline?.hasEvidence,false);
+  assert.ok(outline?.points.some(p=>p.includes('SQL')));
+  assert.ok(outline?.points.some(p=>p.includes('HTML')));
+  assert.ok(outline?.source.includes('not transcript verified'));
+  const daily=registeredCourseOutline(c,session,'session');
+  assert.equal(daily?.points.length,1);
+  assert.ok(daily?.points[0].includes('Scratch'));
+  assert.equal(registeredCourseOutline(base,session,'video'),undefined);
+ });
 });

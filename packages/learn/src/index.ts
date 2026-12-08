@@ -11,3 +11,17 @@ export * from './transcriptParser.ts';
 export * from './coverageAlignment.ts';
 export * from './assessmentGenerator.ts';
 export * from './examEngine.ts';
+
+export * from './examPracticeFixtures.ts';
+
+export * from './dashboardSchedule.ts';
+
+export * from './studyMaterial.ts';
+
+export * from './teachingEngine.ts';
+
+export * from './knowledgeEngine.ts';
+
+export * from './tutorIntent.ts';
+
+export * from './tutorDialogue.ts';

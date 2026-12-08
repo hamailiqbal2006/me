@@ -1,0 +1,41 @@
+name: Learning integrity
+on:
+  push:
+    branches:
+      - fix/phase-03.1.4-learning-integrity
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: learning-integrity-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:learn
+      - run: npm run test:progression
+      - run: npm run test:characters
+      - run: npm run test:desktop
+      - run: npm run desktop:build
+  windows-native:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml

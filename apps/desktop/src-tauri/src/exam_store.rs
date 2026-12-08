@@ -1,11 +1,11 @@
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
-use crate::learn_store::LearningStore;
+use crate::learn_store::{LearningStore, recompute_session_coverage_tx};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -288,6 +288,76 @@ pub fn detect_local_ai_runtime() -> LocalAiRuntimeReportDto {
     }
 }
 
+fn validate_question_set(value: &Value, expected: usize) -> Result<(), String> {
+    let questions = value.as_array().ok_or("Assessment questions must be an array.")?;
+    if expected != 30 || questions.len() != expected {
+        return Err("Assessment must contain exactly 30 questions.".to_string());
+    }
+    let mut ids = HashSet::new();
+    for (index, q) in questions.iter().enumerate() {
+        let id = q["id"].as_str().filter(|s| !s.trim().is_empty()).ok_or("Missing question ID.")?;
+        if !ids.insert(id) || q["questionNumber"].as_u64() != Some((index + 1) as u64) {
+            return Err("Duplicate or misnumbered assessment question.".to_string());
+        }
+        for field in ["prompt", "explanation", "sourceVideoId", "videoId", "sourceExcerpt"] {
+            if q[field].as_str().map_or(true, |s| s.trim().is_empty()) {
+                return Err(format!("Question {} is missing {field}.", index + 1));
+            }
+        }
+        let mut options = HashSet::new();
+        for key in ["A", "B", "C", "D"] {
+            let option = q["options"][key].as_str().filter(|s| !s.trim().is_empty()).ok_or("Missing answer option.")?;
+            if !options.insert(option.trim().to_lowercase()) {
+                return Err("Question has duplicate answer options.".to_string());
+            }
+        }
+        if !matches!(q["correctOption"].as_str(), Some("A" | "B" | "C" | "D")) {
+            return Err("Question has an invalid answer key.".to_string());
+        }
+        let start = q["sourceStartSec"].as_f64().ok_or("Missing evidence start.")?;
+        let end = q["sourceEndSec"].as_f64().ok_or("Missing evidence end.")?;
+        if !start.is_finite() || !end.is_finite() || start < 0.0 || end <= start {
+            return Err("Question has an invalid evidence range.".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn validate_persisted_question_coverage(
+    conn: &rusqlite::Connection, session_id: &str, questions: &Value
+) -> Result<(), String> {
+    for q in questions.as_array().ok_or("Missing questions.")? {
+        let source_id = q["sourceVideoId"].as_str().ok_or("Missing source ID.")?;
+        let video_id = q["videoId"].as_str().ok_or("Missing video ID.")?;
+        let start = q["sourceStartSec"].as_f64().ok_or("Missing evidence start.")?;
+        let end = q["sourceEndSec"].as_f64().ok_or("Missing evidence end.")?;
+        let skipped: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM skipped_intervals WHERE session_id = ?1 AND source_video_id = ?2 AND start_sec < ?4 AND end_sec > ?3)",
+            params![session_id, source_id, start, end], |r| r.get(0)
+        ).map_err(|e| e.to_string())?;
+        if skipped { return Err("Assessment evidence overlaps skipped content.".to_string()); }
+        let mut stmt = conn.prepare(
+            "SELECT MAX(w.start_sec, s.start_sec), MIN(w.end_sec, s.end_sec)
+             FROM watched_intervals w JOIN learning_session_segments s ON s.id = w.segment_id
+             WHERE w.session_id = ?1 AND s.session_id = ?1 AND s.source_video_id = ?2 AND s.video_id = ?3
+               AND w.end_sec > ?4 AND w.start_sec < ?5
+             ORDER BY MAX(w.start_sec, s.start_sec)"
+        ).map_err(|e| e.to_string())?;
+        let rows = stmt.query_map(params![session_id, source_id, video_id, start, end], |r|
+            Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?))
+        ).map_err(|e| e.to_string())?;
+        let mut cursor = start;
+        for row in rows {
+            let (a, b) = row.map_err(|e| e.to_string())?;
+            if a > cursor + 1e-6 { break; }
+            cursor = cursor.max(b);
+            if cursor + 1e-6 >= end { break; }
+        }
+        if cursor + 1e-6 < end { return Err("Assessment evidence is not fully covered by persisted watch intervals.".to_string()); }
+    }
+    Ok(())
+}
+
 impl LearningStore {
     pub fn save_course_transcript_bundle(
         &self,
@@ -491,8 +561,47 @@ impl LearningStore {
         let mut conn = self.open_conn()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
 
+        if input.snapshot.session_id != input.assessment.session_id
+            || input.snapshot.course_id != input.assessment.course_id
+            || input.snapshot.id != input.assessment.snapshot_id {
+            return Err("Assessment and snapshot identity mismatch.".to_string());
+        }
+        let (course_state, metadata_state, session_state, exam_seconds): (String, String, String, i64) = tx.query_row(
+            "SELECT c.integrity_status, c.metadata_verification_state, s.state, s.exam_duration_sec
+             FROM learning_sessions s JOIN courses c ON c.id = s.course_id
+             WHERE s.id = ?1 AND s.course_id = ?2",
+            params![input.assessment.session_id, input.assessment.course_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        ).map_err(|_| "Assessment session or course not found.".to_string())?;
+        if course_state != "ok" || metadata_state != "verified" || exam_seconds != 900 {
+            return Err("Course is not eligible for a 15-minute examination.".to_string());
+        }
+        let coverage = recompute_session_coverage_tx(&tx, &input.assessment.session_id)?;
+        if !coverage.eligible_for_completion || coverage.unique_covered_sec == 0
+            || !matches!(session_state.as_str(), "content_complete" | "exam_ready") {
+            return Err("Complete the watched learning commitment before preparing the exam.".to_string());
+        }
+        let attempts_exist: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM exam_attempts WHERE session_id = ?1 AND state != 'VOID_QUALITY')",
+            params![input.assessment.session_id], |r| r.get(0)
+        ).map_err(|e| e.to_string())?;
+        if attempts_exist { return Err("An attempted examination cannot be replaced.".to_string()); }
+        if input.new_assessment_status == "ready" {
+            if !input.assessment.grounding_verified || input.assessment.time_limit_sec != 900
+                || input.assessment.pass_threshold_percent != 70
+                || input.assessment.generator_kind != "deterministic_grounded"
+                || !matches!(input.snapshot.availability_status.as_str(), "verified_transcript_available" | "notes_only_sufficient") {
+                return Err("Assessment fails the examination policy.".to_string());
+            }
+            validate_question_set(&input.assessment.questions, input.assessment.question_count as usize)?;
+            validate_persisted_question_coverage(&tx, &input.assessment.session_id, &input.assessment.questions)?;
+        } else if input.assessment.grounding_verified || input.assessment.question_count != 0
+            || input.assessment.questions.as_array().map_or(true, |q| !q.is_empty()) {
+            return Err("An unavailable assessment must not include questions.".to_string());
+        }
+
         tx.execute(
-            "INSERT OR REPLACE INTO exam_coverage_snapshots (
+            "INSERT INTO exam_coverage_snapshots (
                 id, session_id, course_id, snapshot_hash, civil_date_local,
                 cursor_start_sec, cursor_end_sec, unique_watched_sec, skipped_sec,
                 watched_intervals_json, skipped_intervals_json, grounded_excerpt_count,
@@ -507,8 +616,8 @@ impl LearningStore {
                 input.snapshot.civil_date_local,
                 input.snapshot.cursor_start_sec as i64,
                 input.snapshot.cursor_end_sec as i64,
-                input.snapshot.unique_watched_sec as i64,
-                input.snapshot.skipped_sec as i64,
+                coverage.unique_covered_sec as i64,
+                coverage.skipped_sec as i64,
                 input.snapshot.watched_intervals_json,
                 input.snapshot.skipped_intervals_json,
                 input.snapshot.grounded_excerpt_count as i64,
@@ -523,7 +632,7 @@ impl LearningStore {
             serde_json::to_string(&input.assessment.questions).map_err(|e| e.to_string())?;
         if input.assessment.question_count > 0 && input.assessment.grounding_verified {
             tx.execute(
-                "INSERT OR REPLACE INTO assessments (
+                "INSERT INTO assessments (
                     id, course_id, session_id, snapshot_id, generator_kind, model_identifier,
                     question_count, time_limit_sec, pass_threshold_percent, questions_json,
                     grounding_verified, created_at_utc
@@ -566,7 +675,7 @@ impl LearningStore {
             "UPDATE learning_sessions
              SET assessment_status = ?1,
                  state = CASE
-                   WHEN ?2 IS NOT NULL AND state IN ('content_complete', 'in_progress', 'ready', 'upcoming', 'missed', 'exam_ready')
+                   WHEN ?2 IS NOT NULL AND state IN ('content_complete', 'exam_ready')
                    THEN ?2
                    ELSE state
                  END
@@ -581,6 +690,43 @@ impl LearningStore {
 
         tx.commit().map_err(|e| e.to_string())?;
         Ok(input.assessment)
+    }
+
+    // Explicit quality recovery: preserve the original assessment, answer rows,
+    // and any historical results. Never invalidate a passed or completed session.
+    pub fn replace_legacy_exam(&self, session_id: &str, assessment_id: &str) -> Result<(), String> {
+        let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let mut conn = self.open_conn()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let (state, status, model): (String, String, Option<String>) = tx.query_row(
+            "SELECT s.state, s.assessment_status, a.model_identifier
+             FROM assessments a JOIN learning_sessions s ON s.id = a.session_id
+             WHERE s.id = ?1 AND a.id = ?2",
+            params![session_id, assessment_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        ).map_err(|_| "Saved assessment not found.".to_string())?;
+        if state == "completed" || status == "passed" || model.as_deref().unwrap_or("").starts_with("me-academic-mcq-v2") {
+            return Err("Only unpassed legacy examinations are eligible for quality replacement.".to_string());
+        }
+        let protected: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM exam_results WHERE session_id = ?1 AND (passed = 1 OR xp_awarded > 0))
+                 OR EXISTS(SELECT 1 FROM exam_attempts WHERE session_id = ?1 AND assessment_id != ?2 AND state != 'VOID_QUALITY')",
+            params![session_id, assessment_id], |r| r.get(0)
+        ).map_err(|e| e.to_string())?;
+        if protected { return Err("This session has protected exam history.".to_string()); }
+        let coverage = recompute_session_coverage_tx(&tx, session_id)?;
+        if !coverage.eligible_for_completion || coverage.unique_covered_sec == 0 {
+            return Err("Complete the learning coverage before replacing the examination.".to_string());
+        }
+        tx.execute(
+            "UPDATE exam_attempts SET state = 'VOID_QUALITY', submitted_at_utc = COALESCE(submitted_at_utc, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+             WHERE session_id = ?1 AND assessment_id = ?2 AND state != 'VOID_QUALITY'",
+            params![session_id, assessment_id]
+        ).map_err(|e| e.to_string())?;
+        tx.execute(
+            "UPDATE learning_sessions SET state = 'content_complete', assessment_status = 'pending'
+             WHERE id = ?1", params![session_id]
+        ).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn start_or_resume_exam_attempt(
@@ -602,6 +748,23 @@ impl LearningStore {
             .map_err(|e| e.to_string())?;
 
         if active_id.is_none() {
+            let (questions_json, count, limit_sec, threshold, grounded, status): (String, i64, i64, i64, bool, String) = tx.query_row(
+                "SELECT a.questions_json, a.question_count, a.time_limit_sec, a.pass_threshold_percent, a.grounding_verified, s.assessment_status
+                 FROM assessments a JOIN learning_sessions s ON s.id = a.session_id AND s.course_id = a.course_id
+                 WHERE a.id = ?1 AND a.course_id = ?2 AND a.session_id = ?3",
+                params![input.assessment_id, input.course_id, input.session_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            ).map_err(|_| "No examination exists for this course and session.".to_string())?;
+            if limit_sec != 900 || threshold != 70 || !grounded ||
+                !matches!(status.as_str(), "ready" | "failed" | "expired" | "passed") {
+                return Err("Examination is not ready.".to_string());
+            }
+            let questions: Value = serde_json::from_str(&questions_json).map_err(|e| e.to_string())?;
+            validate_question_set(&questions, count as usize)?;
+            let (started_at, deadline_at): (String, String) = tx.query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now','+15 minutes')",
+                [], |r| Ok((r.get(0)?, r.get(1)?))
+            ).map_err(|e| e.to_string())?;
             let max_num: i64 = tx
                 .query_row(
                     "SELECT COALESCE(MAX(attempt_number), 0) FROM exam_attempts WHERE session_id = ?1",
@@ -634,8 +797,8 @@ impl LearningStore {
                     input.session_id,
                     max_num + 1,
                     mode,
-                    input.started_at_utc,
-                    input.deadline_at_utc
+                    started_at,
+                    deadline_at
                 ],
             )
             .map_err(|e| format!("Failed starting exam attempt: {e}"))?;
@@ -664,16 +827,23 @@ impl LearningStore {
         let mut conn = self.open_conn()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
 
-        let state: String = tx
+        let (state, expired, elapsed, time_limit, questions_json): (String, bool, i64, i64, String) = tx
             .query_row(
-                "SELECT state FROM exam_attempts WHERE id = ?1",
+                "SELECT e.state, COALESCE(julianday('now') >= julianday(e.deadline_at_utc), 1),
+                        e.monotonic_elapsed_sec, a.time_limit_sec, a.questions_json
+                 FROM exam_attempts e JOIN assessments a ON a.id = e.assessment_id WHERE e.id = ?1",
                 params![input.attempt_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .map_err(|_| "Exam attempt not found.".to_string())?;
-        if state != "EXAM_ACTIVE" {
+        if state != "EXAM_ACTIVE" || expired || elapsed >= time_limit || input.monotonic_elapsed_sec >= time_limit as u64 {
             return Err("Cannot modify answers after exam submission or expiry.".to_string());
         }
+        let questions: Vec<Value> = serde_json::from_str(&questions_json).map_err(|e| e.to_string())?;
+        if input.current_question_index as usize >= questions.len() || !questions.iter().any(|q| q["id"].as_str() == Some(input.question_id.as_str())) {
+            return Err("Answer does not belong to this examination.".to_string());
+        }
+        let updated_at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| r.get(0)).map_err(|e| e.to_string())?;
 
         tx.execute(
             "INSERT INTO exam_answers (attempt_id, question_id, selected_option, flagged, updated_at_utc)
@@ -687,7 +857,7 @@ impl LearningStore {
                 input.question_id,
                 input.selected_option,
                 if input.flagged { 1 } else { 0 },
-                input.updated_at_utc
+                updated_at
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -710,11 +880,14 @@ impl LearningStore {
 
     pub fn submit_or_expire_exam_attempt(
         &self,
-        input: SubmitExamAttemptInput,
+        mut input: SubmitExamAttemptInput,
     ) -> Result<ExamResultDto, String> {
         let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
         let mut conn = self.open_conn()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        let state: String = tx.query_row("SELECT state FROM exam_attempts WHERE id = ?1", params![input.attempt_id], |r| r.get(0)).map_err(|_| "Exam attempt not found.".to_string())?;
+        if state == "VOID_QUALITY" { return Err("This examination was retired for quality recovery and cannot be graded.".to_string()); }
 
         // Idempotent lookup: return persisted result if attempt was already graded
         if let Some(existing) = load_exam_result_by_attempt_conn(&tx, &input.attempt_id)? {
@@ -750,6 +923,14 @@ impl LearningStore {
             )
             .map_err(|_| "Exam attempt or assessment definition not found.".to_string())?;
 
+        let (expired, completed_at): (bool, String) = tx.query_row(
+            "SELECT COALESCE(julianday('now') >= julianday(e.deadline_at_utc), 1) OR e.monotonic_elapsed_sec >= a.time_limit_sec,
+                    strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             FROM exam_attempts e JOIN assessments a ON a.id = e.assessment_id WHERE e.id = ?1",
+            params![input.attempt_id], |r| Ok((r.get(0)?, r.get(1)?))
+        ).map_err(|e| e.to_string())?;
+        input.expired_auto_submitted |= expired;
+        input.completed_at_utc = completed_at;
         let questions: Vec<Value> = serde_json::from_str(&questions_json).map_err(|e| e.to_string())?;
         if questions.is_empty() {
             return Err("Assessment contains 0 questions and cannot be graded.".to_string());
@@ -778,7 +959,9 @@ impl LearningStore {
         for q in &questions {
             let qid = q["id"].as_str().unwrap_or("").to_string();
             let qnum = q["questionNumber"].as_u64().unwrap_or(1);
-            let correct_opt = q["correctOption"].as_str().unwrap_or("A");
+            let correct_opt = q["correctOption"].as_str()
+                .filter(|key| matches!(*key, "A" | "B" | "C" | "D"))
+                .ok_or_else(|| "Assessment contains an invalid answer key and cannot be graded.".to_string())?;
             let selected_opt = answers_map.get(&qid).and_then(|o| o.clone());
             if selected_opt.is_some() {
                 answered_count += 1;
@@ -891,7 +1074,7 @@ impl LearningStore {
 
         if passed {
             tx.execute(
-                "UPDATE learning_sessions SET assessment_status = 'passed' WHERE id = ?1",
+                "UPDATE learning_sessions SET assessment_status = 'passed', state = CASE WHEN state = 'completed' THEN state ELSE 'content_complete' END WHERE id = ?1",
                 params![session_id],
             )
             .map_err(|e| e.to_string())?;
@@ -992,7 +1175,7 @@ fn load_session_exam_overview_conn(
             "SELECT id, course_id, session_id, snapshot_id, generator_kind, model_identifier,
                     question_count, time_limit_sec, pass_threshold_percent, questions_json,
                     grounding_verified, created_at_utc
-             FROM assessments WHERE session_id = ?1 ORDER BY created_at_utc DESC LIMIT 1",
+             FROM assessments WHERE session_id = ?1 ORDER BY (id = (SELECT assessment_id FROM exam_attempts WHERE session_id = ?1 AND state = 'EXAM_ACTIVE' ORDER BY attempt_number DESC LIMIT 1)) DESC, created_at_utc DESC LIMIT 1",
             params![session_id],
             |r| {
                 let q_str: String = r.get(9)?;
@@ -1075,7 +1258,7 @@ fn load_session_exam_overview_conn(
             "SELECT id, attempt_id, assessment_id, course_id, session_id, attempt_number, mode,
                     total_questions, answered_count, correct_count, score_percent, passed, distinction,
                     expired_auto_submitted, xp_awarded, xp_outbox_event_id, completed_at_utc, breakdown_json
-             FROM exam_results WHERE session_id = ?1 ORDER BY completed_at_utc DESC",
+             FROM exam_results WHERE session_id = ?1 AND attempt_id NOT IN (SELECT id FROM exam_attempts WHERE session_id = ?1 AND state = 'VOID_QUALITY') ORDER BY completed_at_utc DESC",
         )
         .map_err(|e| e.to_string())?;
     let results: Vec<ExamResultDto> = res_stmt
@@ -1134,6 +1317,14 @@ mod tests {
             .create_course_with_plan_inner(sample_course_input(), false)
             .unwrap();
         let sess_id = &c.sessions[0].id;
+        // Real persisted watch coverage, not a frontend-only completion claim.
+        for i in 0..6 {
+            store.record_watched_interval(crate::learn_store::RecordWatchTickInput {
+                session_id: sess_id.clone(), segment_id: c.sessions[0].segments[0].id.clone(),
+                start_sec: (i * 20) as f64, end_sec: ((i + 1) * 20) as f64,
+                add_elapsed_sec: 15.0, recorded_at_utc: format!("2026-12-08T20:00:{i:02}Z"),
+            }).unwrap();
+        }
 
         let mut qs = Vec::new();
         for i in 1..=30 {
@@ -1200,6 +1391,11 @@ mod tests {
             })
             .unwrap();
         assert_eq!(started.active_attempt.as_ref().unwrap().mode, "graded");
+        assert!(store.save_exam_answer(SaveExamAnswerInput {
+            attempt_id: "att_1".into(), question_id: "unknown".into(), selected_option: Some("A".into()),
+            flagged: false, current_question_index: 0, monotonic_elapsed_sec: 0,
+            updated_at_utc: "2026-12-08T20:00:00Z".into(),
+        }).is_err());
 
         // Answer 27 correctly -> 90% -> +30 XP!
         for i in 1..=27 {
@@ -1255,6 +1451,8 @@ mod tests {
             })
             .unwrap();
         assert_eq!(practice.active_attempt.as_ref().unwrap().mode, "practice");
+        // Quality recovery must never invalidate a passed exam or its XP.
+        assert!(store.replace_legacy_exam(sess_id, "as_1").is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

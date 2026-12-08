@@ -945,9 +945,14 @@ impl LearningStore {
             return recompute_session_coverage_tx(&tx, &input.session_id);
         }
 
-        tx.execute(
+        let inserted = tx.execute(
             "INSERT INTO watched_intervals (session_id, segment_id, start_sec, end_sec, recorded_at_utc)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+             SELECT ?1, ?2, ?3, ?4, ?5
+             WHERE NOT EXISTS (
+                SELECT 1 FROM watched_intervals
+                WHERE session_id = ?1 AND segment_id = ?2 AND start_sec = ?3
+                  AND end_sec = ?4 AND recorded_at_utc = ?5
+             )",
             params![
                 input.session_id,
                 input.segment_id,
@@ -958,7 +963,7 @@ impl LearningStore {
         )
         .map_err(|e| format!("Failed inserting watched interval: {e}"))?;
 
-        let add_sec = input.add_elapsed_sec.max(0.0).min(15.0).round() as i64;
+        let add_sec = if inserted == 0 { 0 } else { input.add_elapsed_sec.max(0.0).min(15.0).round() as i64 };
         tx.execute(
             "UPDATE learning_sessions SET actual_elapsed_sec = actual_elapsed_sec + ?1 WHERE id = ?2",
             params![add_sec, input.session_id],
@@ -1768,6 +1773,21 @@ impl LearningStore {
             if !matches!(new_status, "active" | "paused" | "completed" | "archived") {
                 return Err("Unsupported course status.".to_string());
             }
+            if new_status == "active" {
+                let previous: String = tx.query_row("SELECT status FROM courses WHERE id=?1", params![course_id], |r| r.get(0)).map_err(|e| e.to_string())?;
+                if previous != "active" {
+                    let reservations = {
+                        let mut stmt = tx.prepare("SELECT id, scheduled_start_utc, scheduled_end_utc, reserved_end_utc, exam_duration_sec FROM learning_sessions WHERE course_id=?1 AND state!='completed'").map_err(|e| e.to_string())?;
+                        let rows = stmt.query_map(params![course_id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?,r.get::<_,i64>(4)?))).map_err(|e| e.to_string())?;
+                        rows.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?
+                    };
+                    // Set active inside the transaction so same-course collisions are checked too.
+                    tx.execute("UPDATE courses SET status='active' WHERE id=?1", params![course_id]).map_err(|e| e.to_string())?;
+                    for (id,start,end,reserved,exam) in reservations {
+                        ensure_learning_slot_available(&tx,&start,&end,reserved.as_deref(),exam.max(0) as u64,Some(&id))?;
+                    }
+                }
+            }
             tx.execute(
                 "UPDATE courses SET status = ?1, updated_at_utc = ?2 WHERE id = ?3",
                 params![new_status, updated_at_utc, course_id],
@@ -2002,6 +2022,33 @@ impl LearningStore {
         let conn = self.open_conn()?;
         conn.execute("DELETE FROM course_content_refs WHERE id = ?1", params![note_id])
             .map_err(|e| format!("Failed deleting study note: {e}"))?;
+        Ok(())
+    }
+
+    pub fn get_tutor_revision(&self, session_id: &str) -> Result<String,String> {
+        let _guard=self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let conn=self.open_conn()?;
+        let value:Option<String>=conn.query_row("SELECT state_json FROM tutor_revision WHERE session_id=?1",params![session_id],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+        Ok(value.unwrap_or_else(||"[]".to_string()))
+    }
+    pub fn save_tutor_revision(&self, session_id: &str, state_json: &str) -> Result<(),String> {
+        if state_json.len()>131072 {return Err("Tutor revision state exceeds the storage limit.".into());}
+        let value:serde_json::Value=serde_json::from_str(state_json).map_err(|_|"Invalid tutor revision JSON")?;
+        let items=value.as_array().ok_or("Tutor revision must be an array")?;
+        if items.len()>1000 {return Err("Too many revision topics.".into());}
+        let mut ids=std::collections::HashSet::new();
+        for item in items {
+            let topic=item.get("topicId").and_then(|v|v.as_str()).ok_or("Invalid topic ID")?;
+            let attempted=item.get("attempted").and_then(|v|v.as_u64()).ok_or("Invalid attempt count")?;
+            let correct=item.get("correct").and_then(|v|v.as_u64()).ok_or("Invalid correct count")?;
+            let reviewed=item.get("lastReviewedUtc").and_then(|v|v.as_str()).ok_or("Invalid review timestamp")?;
+            if topic.is_empty()||topic.len()>320||!ids.insert(topic)||correct>attempted||attempted>1000000||reviewed.len()>40 {
+                return Err("Invalid tutor revision record.".into());
+            }
+        }
+        let _guard=self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let conn=self.open_conn()?;
+        conn.execute("INSERT INTO tutor_revision(session_id,state_json,updated_at_utc) VALUES (?1,?2,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(session_id) DO UPDATE SET state_json=excluded.state_json,updated_at_utc=excluded.updated_at_utc",params![session_id,state_json]).map_err(|e|e.to_string())?;
         Ok(())
     }
 
@@ -3148,12 +3195,43 @@ pub(crate) fn ensure_daily_skip_budget_conn(
     .map_err(|e| format!("Failed querying daily skip budget: {e}"))
 }
 
+// Half-open UTC reservations include the exam, even for older rows with no
+// reserved_end_utc. Adjacent study blocks are legal; overlapping ones are not.
+fn ensure_learning_slot_available(conn: &Connection, start: &str, end: &str, reserved: Option<&str>, exam_seconds: u64, exclude_session: Option<&str>) -> Result<(), String> {
+    let valid: bool = conn.query_row(
+        "SELECT COALESCE(julianday(?1) < julianday(?2)
+            AND (?3 IS NULL OR (julianday(?3) IS NOT NULL AND julianday(?3) >= julianday(?2))), 0)",
+        params![start, end, reserved], |r| r.get(0)
+    ).map_err(|e| e.to_string())?;
+    if !valid { return Err("Invalid learning reservation timestamps.".to_string()); }
+    let conflict: Option<(String, String)> = conn.query_row(
+        "SELECT COALESCE(c.short_title,c.title), s.scheduled_date_local
+         FROM learning_sessions s JOIN courses c ON c.id=s.course_id
+         WHERE c.status='active' AND s.state != 'completed'
+           AND (?5 IS NULL OR s.id != ?5)
+           AND unixepoch(s.scheduled_start_utc) <
+               MAX(COALESCE(unixepoch(?3),unixepoch(?2)),unixepoch(?2)+?4)
+           AND MAX(COALESCE(unixepoch(s.reserved_end_utc),unixepoch(s.scheduled_end_utc)),
+                   unixepoch(s.scheduled_end_utc)+s.exam_duration_sec) > unixepoch(?1)
+         ORDER BY julianday(s.scheduled_start_utc) LIMIT 1",
+        params![start,end,reserved,exam_seconds as i64,exclude_session],
+        |r| Ok((r.get(0)?,r.get(1)?))
+    ).optional().map_err(|e| e.to_string())?;
+    if let Some((title,date))=conflict {
+        return Err(format!("Study time already occupied by {title} on {date}. Choose another time (including the exam)."));
+    }
+    Ok(())
+}
+
 fn insert_session_with_segments_tx(
     tx: &Connection,
     course_id: &str,
     plan_id: &str,
     sess: &ScheduledLearningSessionDto,
 ) -> Result<(), String> {
+    if sess.state != "completed" {
+        ensure_learning_slot_available(tx, &sess.scheduled_start_utc, &sess.scheduled_end_utc, sess.reserved_end_utc.as_deref(), sess.exam_duration_sec, None)?;
+    }
     let target_quota = if sess.target_quota_sec > 0 {
         sess.target_quota_sec
     } else {
@@ -4322,6 +4400,66 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn learning_reservations_block_overlap_and_allow_adjacent_slots() {
+        let dir = test_app_dir("reservation_conflicts");
+        let store = LearningStore::new(&dir);
+        store.create_course_with_plan_inner(sample_course_input(), false).unwrap();
+        let conn = store.open_conn().unwrap();
+        let check = |start,end,reserved,exam| ensure_learning_slot_available(&conn,start,end,reserved,exam,None);
+        assert!(check("2026-12-08T19:30:00Z","2026-12-08T20:00:00Z",None,900).is_err());
+        assert!(check("2026-12-08T19:40:00Z","2026-12-08T20:00:00Z",None,900).is_err());
+        assert!(check("2026-12-08T19:47:00Z","2026-12-08T20:00:00Z",None,900).is_ok());
+        assert!(check("2026-12-08T19:00:00Z","2026-12-08T19:15:00Z",None,900).is_ok());
+        assert!(check("2026-12-09T00:30:00+05:00","2026-12-09T01:00:00+05:00",None,900).is_err());
+        assert!(check("invalid","2026-12-08T20:00:00Z",None,900).is_err());
+        drop(conn);
+        let mut second = sample_course_input();
+        second.id = "course_conflict".into();
+        second.title = "Conflicting course".into();
+        second.normalized_source_key = "yt:video:5NgNicANyqM".into();
+        second.source_url = "https://www.youtube.com/watch?v=5NgNicANyqM".into();
+        second.plan_id = "plan_conflict".into();
+        second.videos[0].id = "sv_conflict".into();
+        second.videos[0].video_id = "5NgNicANyqM".into();
+        second.sessions[0].id = "sess_conflict".into();
+        second.sessions[0].course_id = second.id.clone();
+        second.sessions[0].plan_id = second.plan_id.clone();
+        second.sessions[0].segments[0].id = "seg_conflict".into();
+        second.sessions[0].segments[0].source_video_id = "sv_conflict".into();
+        second.sessions[0].segments[0].video_id = "5NgNicANyqM".into();
+        second.sessions[0].segments[0].source_position = serde_json::json!({"kind":"video_seconds","videoId":"5NgNicANyqM","positionSec":0});
+        let err=store.create_course_with_plan_inner(second, false).err().expect("overlap must be rejected");
+        assert!(err.contains("Study time already occupied"), "{err}");
+        let conn=store.open_conn().unwrap();
+        let count:i64=conn.query_row("SELECT COUNT(*) FROM courses",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,1,"rejected course must not leave partial rows");
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tutor_revision_is_persistent_validated_and_separate_from_learning_progress() {
+        let dir=test_app_dir("tutor_revision");
+        let store=LearningStore::new(&dir);
+        let course=store.create_course_with_plan_inner(sample_course_input(),false).unwrap();
+        let session=&course.sessions[0].id;
+        assert_eq!(store.get_tutor_revision(session).unwrap(),"[]");
+        let payload=r#"[{"topicId":"source:semaphore","attempted":3,"correct":1,"lastReviewedUtc":"2026-12-08T00:00:00Z"}]"#;
+        store.save_tutor_revision(session,payload).unwrap();
+        assert!(store.save_tutor_revision(session,r#"[{"topicId":"a","attempted":1,"correct":2,"lastReviewedUtc":"x"}]"#).is_err());
+        assert!(store.save_tutor_revision("missing-session",payload).is_err());
+        let conn=store.open_conn().unwrap();
+        let state:String=conn.query_row("SELECT state FROM learning_sessions WHERE id=?1",params![session],|r|r.get(0)).unwrap();
+        assert_eq!(state,course.sessions[0].state);
+        drop(conn);
+        drop(store);
+        let reopened=LearningStore::new(&dir);
+        assert_eq!(reopened.get_tutor_revision(session).unwrap(),payload);
+        drop(reopened);
+        let _=std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn full_encrypted_sqlcipher_lifecycle_rollback_and_reopen() {
         let dir = test_app_dir("lifecycle");
         let store = LearningStore::new(&dir);
@@ -4561,6 +4699,7 @@ pub(crate) mod tests {
         // Real transactional repair to 99112s (56 x 30m sessions)
         let mut sessions = Vec::new();
         for i in 0..56u32 {
+            let date: String = Connection::open_in_memory().unwrap().query_row("SELECT date('2026-12-08', ?1)", params![format!("+{i} days")], |r| r.get(0)).unwrap();
             let start = (i as u64) * 1800;
             let end = (start + 1800).min(99112);
             let dur = end - start;
@@ -4583,10 +4722,10 @@ pub(crate) mod tests {
                 }],
                 course_id: "c_bad".into(),
                 plan_id: "p_rep".into(),
-                scheduled_date_local: "2026-12-08".into(),
-                scheduled_start_utc: "2026-12-08T19:30:00Z".into(),
-                scheduled_end_utc: "2026-12-08T20:00:00Z".into(),
-                reserved_end_utc: Some("2026-12-08T20:15:00Z".into()),
+                scheduled_date_local: date.clone(),
+                scheduled_start_utc: format!("{date}T19:30:00Z"),
+                scheduled_end_utc: format!("{date}T20:00:00Z"),
+                reserved_end_utc: Some(format!("{date}T20:15:00Z")),
                 exam_duration_sec: 900,
                 timezone_id: "UTC".into(),
                 state: if i == 0 { "ready".into() } else { "upcoming".into() },
@@ -4802,7 +4941,7 @@ pub(crate) mod tests {
         let max_ver: i64 = verify_conn
             .query_row("SELECT MAX(version) FROM schema_migrations;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(max_ver, 4);
+        assert_eq!(max_ver, 5);
         drop(verify_conn);
 
         let _ = fs::remove_dir_all(&dir);
@@ -4955,8 +5094,10 @@ pub(crate) mod tests {
         legacy.videos[0].video_id = "cs50legacy01".into();
         legacy.videos[0].title = legacy.title.clone();
         legacy.videos[0].duration_sec = total_sec;
+        let calendar = Connection::open_in_memory().unwrap();
         legacy.sessions = (0..735u64)
             .map(|idx| {
+                let date: String = calendar.query_row("SELECT date('2026-12-08', ?1)", params![format!("+{idx} days")], |r| r.get(0)).unwrap();
                 let s_num = (idx + 1) as u32;
                 let st = idx * 120;
                 let en = st + 120;
@@ -4980,10 +5121,10 @@ pub(crate) mod tests {
                     }],
                     course_id: "c_legacy_cs50".into(),
                     plan_id: "p_legacy_cs50".into(),
-                    scheduled_date_local: "2026-12-08".into(),
-                    scheduled_start_utc: "2026-12-08T19:30:00Z".into(),
-                    scheduled_end_utc: "2026-12-08T19:32:00Z".into(),
-                    reserved_end_utc: Some("2026-12-08T19:47:00Z".into()),
+                    scheduled_date_local: date.clone(),
+                    scheduled_start_utc: format!("{date}T19:30:00Z"),
+                    scheduled_end_utc: format!("{date}T19:32:00Z"),
+                    reserved_end_utc: Some(format!("{date}T19:47:00Z")),
                     exam_duration_sec: 900,
                     timezone_id: "UTC".into(),
                     state: if idx == 0 { "completed" } else if idx == 1 { "ready" } else { "upcoming" }.into(),
@@ -5087,6 +5228,8 @@ pub(crate) mod tests {
         assert_eq!(rec_done.mode, "eligible_for_content_complete");
         let bound_agg = store.get_course_aggregate("c_bound", Some("2026-12-08")).unwrap();
         assert_eq!(bound_agg.sessions[0].state, "content_complete");
+        // The next independent test scenario uses the same calendar slot.
+        store.update_course_meta_or_status("c_bound", None, None, Some("paused"), "2026-12-08T19:02:00Z").unwrap();
 
         // Part 2: 300s skip updates active title AND immediately shifts Session 2 range!
         let mut adapt = sample_course_input();
@@ -5101,6 +5244,8 @@ pub(crate) mod tests {
         adapt.sessions[0].course_id = "c_live_shift".into();
         adapt.sessions[0].plan_id = "p_live_shift".into();
         adapt.sessions[0].total_duration_sec = 1800;
+        adapt.sessions[0].scheduled_end_utc = "2026-12-08T20:00:00Z".into();
+        adapt.sessions[0].reserved_end_utc = Some("2026-12-08T20:15:00Z".into());
         adapt.sessions[0].target_quota_sec = 1800;
         adapt.sessions[0].segments[0].id = "seg_ls_1".into();
         adapt.sessions[0].segments[0].source_video_id = "sv_ls".into();

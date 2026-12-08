@@ -47,6 +47,13 @@ export function isValidTime24h(timeStr: string): boolean {
   return TIME_RE.test(timeStr.trim());
 }
 
+/** Display only: never convert persisted HH:mm or video duration clocks. */
+export function formatStudyTime12h(time: string): string {
+  if (!isValidTime24h(time)) return time;
+  const [hour, minute] = time.trim().split(':').map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
 const TZ_DTF_CACHE = new Map<string, Intl.DateTimeFormat>();
 
 function getTzDtf(timezoneId: string): Intl.DateTimeFormat {
@@ -271,7 +278,7 @@ export function analyzeDeadlineFeasibility(params: {
     missingDaysNeeded = Math.max(1, minDays - dates.length);
     infeasibilityReason = `Requires ${Math.round(requiredDailyMinutes / 60)}h+ per session plus exam across ${dates.length} study day(s), exceeding 24 hours per day.`;
   } else if (lastEndLocalDate > params.targetDateLocal) {
-    infeasibilityReason = `Starting at ${params.preferredTimeLocal} on ${formatDisplayDate(lastDate)}, a ${requiredDailyMinutes}-minute session + exam spills past midnight beyond ${formatDisplayDate(params.targetDateLocal)}.`;
+    infeasibilityReason = `Starting at ${formatStudyTime12h(params.preferredTimeLocal)} on ${formatDisplayDate(lastDate)}, a ${requiredDailyMinutes}-minute session + exam spills past midnight beyond ${formatDisplayDate(params.targetDateLocal)}.`;
   }
 
   return {
@@ -365,9 +372,13 @@ export function suggestConflictFreeTimeSlots(params: {
     '21:30',
   ].filter((t): t is string => Boolean(t && isValidTime24h(t)));
 
-  const uniqueTimes = [...new Set(candidates)];
+  // Prefer nearby quarter-hour alternatives, but validate every scheduled date.
+  const preferred = params.preferredTimeLocal?.split(':').map(Number);
+  const anchor = preferred && preferred.length===2 ? preferred[0]*60+preferred[1] : 19*60+30;
+  const allTimes = Array.from({length:96},(_,i)=>i*15).sort((a,b)=>Math.abs(a-anchor)-Math.abs(b-anchor)).map(m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`);
+  const uniqueTimes = [...new Set([...allTimes,...candidates])];
   const free: string[] = [];
-  const sampleDates = params.sampleDatesLocal.slice(0, 7);
+  const sampleDates = [...new Set(params.sampleDatesLocal)];
 
   for (const time of uniqueTimes) {
     let blocked = false;
@@ -395,7 +406,7 @@ export function suggestConflictFreeTimeSlots(params: {
         break;
       }
     }
-    if (!blocked) {
+    if (!blocked && sampleDates.length > 0) {
       free.push(time);
     }
     if (free.length >= 3) break;

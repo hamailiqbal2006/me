@@ -1,36 +1,42 @@
+import { StudyMaterialPanel } from './StudyMaterialPanel';
+import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DAILY_EXAM_DURATION_SEC,
   EXAM_PASS_THRESHOLD_PERCENT,
+  EXAM_QUESTION_COUNT,
   type AssessmentDefinition,
   type ExamAttemptRecord,
   type ExamOptionKey,
   type ExamResultRecord,
-  type GroundedAssessmentQuestion,
+
   type LearningCourseAggregate,
-  type LocalAiRuntimeReport,
+
   type ScheduledLearningSession,
-  type WatchedTranscriptExcerpt,
+
 } from '@me/contracts';
 import {
   alignWatchedCoverageWithTranscript,
   buildLinearVideoExtents,
+  buildCoherentLecturePassages,
   evaluateExamClock,
   formatSecondsClock,
   generateGroundedAssessment,
   getCourseDisplayTitle,
-  type IAssessmentModelAdapter,
+
   parseTranscriptContent,
   videoPositionToLinearOffset,
+  verifyGroundedAssessment,
+  isAcademicMcq,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import {
-  cancelLocalLlmGeneration,
+
   createLearningId,
   type Cs50DiscoveryResult,
   discoverOfficialCs50Resources,
-  generateGroundedQuestionsLocalLlm,
-  getLocalAiRuntimeReport,
+
+
   getLocalTodayDateString,
   getSessionExamOverview,
   getSessionIntelligenceBundle,
@@ -38,6 +44,7 @@ import {
   probeYouTubeCaptions,
   saveCourseTranscriptBundle,
   saveExamAnswer,
+  replaceLegacyExam,
   saveExamCoverageAndAssessment,
   startOrResumeExamAttempt,
   submitOrExpireExamAttempt,
@@ -46,6 +53,7 @@ import {
 } from './learningApi';
 
 export interface ExamSessionViewProps {
+  readonly autoStart?: boolean;
   readonly course: LearningCourseAggregate;
   readonly session: ScheduledLearningSession;
   readonly onBackToPlayer: (jumpSec?: number) => void;
@@ -57,7 +65,20 @@ export interface ExamSessionViewProps {
 
 const OPTION_KEYS: readonly ExamOptionKey[] = ['A', 'B', 'C', 'D'];
 
+function usableExam(assessment: AssessmentDefinition | null | undefined): assessment is AssessmentDefinition {
+  return Boolean(assessment && assessment.modelIdentifier?.startsWith('me-academic-mcq-v2') && assessment.groundingVerified &&
+    assessment.questionCount === EXAM_QUESTION_COUNT && assessment.questions.length === EXAM_QUESTION_COUNT &&
+    assessment.timeLimitSec === DAILY_EXAM_DURATION_SEC &&
+    assessment.passThresholdPercent === EXAM_PASS_THRESHOLD_PERCENT &&
+    assessment.questions.every((q, i) => isAcademicMcq(q) && q.questionNumber === i + 1 && q.id &&
+      OPTION_KEYS.includes(q.correctOption) && q.prompt?.trim() &&
+      OPTION_KEYS.every((key) => q.options?.[key]?.trim()) &&
+      new Set(OPTION_KEYS.map((key) => q.options[key].trim().toLowerCase())).size === 4) &&
+    new Set(assessment.questions.map((q) => q.id)).size === EXAM_QUESTION_COUNT);
+}
+
 export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
+  autoStart = false,
   course,
   session,
   onBackToPlayer,
@@ -69,13 +90,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const displayTitle = getCourseDisplayTitle(course);
 
   const [loading, setLoading] = useState(true);
+  const [legacyExamId, setLegacyExamId] = useState<string | null>(null);
+  const [replacingLegacy, setReplacingLegacy] = useState(false);
   const [prepStageLabel, setPrepStageLabel] = useState('Finding covered material');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [assessment, setAssessment] = useState<AssessmentDefinition | null>(null);
   const [attempt, setAttempt] = useState<ExamAttemptRecord | null>(null);
   const [latestResult, setLatestResult] = useState<ExamResultRecord | null>(null);
   const [insufficiencyMsg, setInsufficiencyMsg] = useState<string | null>(null);
-  const [aiReport, setAiReport] = useState<LocalAiRuntimeReport | null>(null);
+
   const [captionProbe, setCaptionProbe] = useState<YouTubeCaptionProbeResult | null>(null);
   const [cs50Catalog, setCs50Catalog] = useState<Cs50DiscoveryResult | null>(null);
   const [cs50BusyKey, setCs50BusyKey] = useState<string | null>(null);
@@ -84,11 +107,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [remainingSec, setRemainingSec] = useState<number>(DAILY_EXAM_DURATION_SEC);
   const [clockWarning, setClockWarning] = useState<'normal' | 'five_min' | 'one_min' | 'expired'>('normal');
   const [submitting, setSubmitting] = useState(false);
+  const [startingExam, setStartingExam] = useState(false);
+  const [savingAnswer, setSavingAnswer] = useState(false);
   const [confirmEarlySubmit, setConfirmEarlySubmit] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
 
   // Missing transcript recovery controls
   const [attachOpen, setAttachOpen] = useState(false);
+  const [studyMaterialOpen,setStudyMaterialOpen]=useState(false);
   const [pastedTranscript, setPastedTranscript] = useState('');
   const [importingTranscript, setImportingTranscript] = useState(false);
   const [dragOverFile, setDragOverFile] = useState(false);
@@ -100,6 +126,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
   const autoExpiredRef = useRef(false);
   const prepNonceRef = useRef(0);
+  const preparingRef = useRef(false);
+  const startingRef = useRef(false);
+  const autoStartConsumed = useRef(false);
+  const submittingRef = useRef(false);
+  const answerBusyRef = useRef(false);
+  const answerWriteRef = useRef<Promise<void>>(Promise.resolve());
   const onExamResultRecordedRef = useRef(onExamResultRecorded);
   onExamResultRecordedRef.current = onExamResultRecorded;
   const courseRef = useRef(course);
@@ -117,21 +149,22 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   }, [course.title, course.sourceUrl]);
 
   const computeAndPrepareExam = useCallback(async () => {
+    if (preparingRef.current) return;
+    preparingRef.current = true;
     const reqNonce = ++prepNonceRef.current;
     const curCourse = courseRef.current;
     const curSession = sessionRef.current;
     setLoading(true);
     setPrepStageLabel('Finding covered material');
+    setLegacyExamId(null);
     setErrorMsg(null);
     setInsufficiencyMsg(null);
+    setCaptionProbe(null);
 
     try {
-      const [overview, runtime] = await Promise.all([
-        getSessionExamOverview(curSession.id),
-        getLocalAiRuntimeReport().catch(() => null),
-      ]);
+      const overview = await getSessionExamOverview(curSession.id);
       if (reqNonce !== prepNonceRef.current) return;
-      if (runtime) setAiReport(runtime);
+
 
       const bundle = await getSessionIntelligenceBundle(curCourse.id, curSession.id);
       if (reqNonce !== prepNonceRef.current) return;
@@ -162,7 +195,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       );
       setNextCursorLinearSec(maxCursor);
 
-      if (overview.activeAttempt && overview.assessment && overview.assessment.questions.length > 0) {
+      if (overview.activeAttempt) {
+        if (overview.assessment && !overview.assessment.modelIdentifier?.startsWith('me-academic-mcq-v2') && !overview.results.some((r) => r.passed)) {
+          setAttempt(null);
+          setAssessment(null);
+          setLegacyExamId(overview.assessment.id);
+          return;
+        }
+        if (!usableExam(overview.assessment) || overview.activeAttempt.assessmentId !== overview.assessment.id) {
+          throw new Error('This saved attempt requires recovery. Its records have been preserved; do not start a replacement exam.');
+        }
         setAssessment(overview.assessment);
         setAttempt(overview.activeAttempt);
         setQIndex(
@@ -194,18 +236,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         return;
       }
 
-      if (
-        overview.assessment &&
-        overview.assessment.questions.length > 0 &&
-        overview.assessment.groundingVerified
-      ) {
-        setAssessment(overview.assessment);
-        if (
-          overview.results.length > 0 &&
-          (curSession.state === 'completed' || curSession.assessmentStatus !== 'ready')
-        ) {
-          setLatestResult(overview.results[0]);
+      // Preserve attempted assessments and historical results.
+      if (overview.results.length > 0) {
+        if (overview.assessment && !overview.assessment.modelIdentifier?.startsWith('me-academic-mcq-v2') && !overview.results.some((r) => r.passed)) {
+          setAttempt(null);
+          setLatestResult(null);
+          setLegacyExamId(overview.assessment.id);
+          return;
         }
+        setLatestResult(overview.results[0]);
+        if (usableExam(overview.assessment)) setAssessment(overview.assessment);
         return;
       }
 
@@ -230,67 +270,19 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         notes: curCourse.notes,
       });
 
-      let localAdapter: IAssessmentModelAdapter | undefined;
-      if (
-        alignment.snapshot.availabilityStatus !== 'insufficient_grounded_material' &&
-        runtime?.llamaCliDetected &&
-        runtime.activeLlmModel
-      ) {
-        localAdapter = {
-          kind: 'local_llm',
-          modelIdentifier: runtime.activeLlmModel,
-          generateQuestionsJson: async () => '{"questions":[]}',
-          generateFromPassages: async ({
-            courseTitle,
-            passages,
-            questionCount,
-          }: {
-            readonly courseTitle: string;
-            readonly passages: readonly WatchedTranscriptExcerpt[];
-            readonly questionCount: number;
-          }) => {
-            setPrepStageLabel(`Preparing 30 questions with local AI (${runtime.activeLlmModel})`);
-            const res = await generateGroundedQuestionsLocalLlm({
-              courseTitle,
-              passages: passages.map((p) => ({
-                sourceVideoId: p.sourceVideoId,
-                videoId: p.videoId,
-                startSec: p.startSec,
-                endSec: p.endSec,
-                text: p.text,
-              })),
-              questionCount,
-            });
-            const mapped: GroundedAssessmentQuestion[] = res.questions.map((q, idx) => ({
-              id: `q_${idx + 1}`,
-              questionNumber: idx + 1,
-              prompt: q.prompt,
-              options: {
-                A: q.optionsA,
-                B: q.optionsB,
-                C: q.optionsC,
-                D: q.optionsD,
-              },
-              correctOption: q.correctOption,
-              explanation: q.explanation,
-              sourceVideoId: q.sourceVideoId,
-              videoId: q.videoId,
-              sourceStartSec: q.sourceStartSec,
-              sourceEndSec: q.sourceEndSec,
-              sourceExcerpt: q.quote,
-              groundingScore: 1,
-            }));
-            return {
-              usedLocalLlm: res.usedLocalLlm,
-              modelIdentifier: res.modelIdentifier,
-              questions: mapped,
-              errorReason: res.errorReason,
-            };
-          },
-        };
-      } else {
-        setPrepStageLabel('Preparing questions from lecture notes & transcripts');
+      if (usableExam(overview.assessment) && overview.assessment.generatorKind === 'deterministic_grounded' && verifyGroundedAssessment({
+        questions: overview.assessment.questions,
+        watchedLinearIntervals: watchedLin,
+        skippedLinearIntervals: skippedLin,
+        videoLinearStartBySourceId: linStartMap,
+        expectedQuestionCount: EXAM_QUESTION_COUNT,
+        evidencePassages: buildCoherentLecturePassages(alignment.excerpts),
+      }).valid) {
+        setAssessment(overview.assessment);
+        return;
       }
+      setAssessment(null);
+      setPrepStageLabel('ME is preparing questions from your study material');
 
       const gen = await generateGroundedAssessment({
         assessmentId: createLearningId('asmt'),
@@ -302,7 +294,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         videoLinearStartBySourceId: linStartMap,
         watchedLinearIntervals: watchedLin,
         skippedLinearIntervals: skippedLin,
-        adapter: localAdapter,
+
       });
       if (reqNonce !== prepNonceRef.current) return;
 
@@ -314,15 +306,23 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       });
       if (reqNonce !== prepNonceRef.current) return;
 
-      setAssessment(gen.assessment);
-      if (!gen.ok) {
+      if (gen.ok) {
+        const persisted = await getSessionExamOverview(curSession.id);
+        if (reqNonce !== prepNonceRef.current) return;
+        if (!usableExam(persisted.assessment) || persisted.assessment.id !== gen.assessment.id) {
+          throw new Error('The prepared exam could not be recovered from storage. Your learning progress is safe.');
+        }
+        setAssessment(persisted.assessment);
+      } else {
+        setAssessment(null);
         setInsufficiencyMsg(
-          gen.insufficiencyMessage ?? alignment.sufficiencyReason ?? 'Lecture transcript required.'
+          (gen.insufficiencyMessage ?? alignment.sufficiencyReason ?? 'Lecture transcript required.') +
+          (gen.diagnostics ? ` ME accepted ${gen.diagnostics.deterministicCount} valid questions.` : '')
         );
         const firstVid = curSession.segments[0]?.videoId ?? curCourse.videos[0]?.videoId;
-        if (firstVid) {
+        if (firstVid && alignment.snapshot.availabilityStatus === 'insufficient_grounded_material') {
           void probeYouTubeCaptions(firstVid)
-            .then((probe) => setCaptionProbe(probe))
+            .then((probe) => { if (reqNonce === prepNonceRef.current) setCaptionProbe(probe); })
             .catch(() => {});
         }
         if (isCs50Course) {
@@ -336,6 +336,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       setErrorMsg(toUserFriendlyError(err));
     } finally {
       if (reqNonce === prepNonceRef.current) {
+        preparingRef.current = false;
         setLoading(false);
       }
     }
@@ -345,6 +346,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     void computeAndPrepareExam();
     return () => {
       prepNonceRef.current += 1;
+      preparingRef.current = false;
     };
   }, [computeAndPrepareExam]);
 
@@ -356,10 +358,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
   const handleSubmitExam = useCallback(
     async (expiredAutoSubmitted: boolean) => {
-      if (!attempt || submitting) return;
+      if (!attempt || submittingRef.current) return;
+      submittingRef.current = true;
       setSubmitting(true);
+      setErrorMsg(null);
       setConfirmEarlySubmit(false);
       try {
+        await answerWriteRef.current;
         const res = await submitOrExpireExamAttempt({
           attemptId: attempt.id,
           expiredAutoSubmitted,
@@ -370,15 +375,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       } catch (err) {
         setErrorMsg(toUserFriendlyError(err));
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
     },
-    [attempt, submitting]
+    [attempt]
   );
 
   useEffect(() => {
     if (!attempt || !assessment || latestResult) return;
-    autoExpiredRef.current = false;
     const tick = () => {
       const clk = evaluateExamClock({
         attempt,
@@ -396,11 +401,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     return () => window.clearInterval(id);
   }, [attempt, assessment, latestResult, handleSubmitExam]);
 
-  const handleStartExam = async (forceNew = false) => {
-    if (!assessment || assessment.questions.length === 0) return;
+  const handleStartExam = async (_forceNew = false) => {
+    if (!usableExam(assessment) || startingRef.current) return;
+    startingRef.current = true;
+    setStartingExam(true);
     setErrorMsg(null);
     setReviewOpen(false);
-    if (forceNew) setLatestResult(null);
     try {
       const overview = await startOrResumeExamAttempt({
         assessmentId: assessment.id,
@@ -408,93 +414,79 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         sessionId: session.id,
         timeLimitSec: assessment.timeLimitSec,
       });
-      if (overview.activeAttempt) {
+      if (overview.activeAttempt && usableExam(overview.assessment) && overview.activeAttempt.assessmentId === overview.assessment.id) {
+        setAssessment(overview.assessment);
+        autoExpiredRef.current = false;
+        setLatestResult(null);
         setAttempt(overview.activeAttempt);
         setQIndex(overview.activeAttempt.currentQuestionIndex || 0);
         const clk = evaluateExamClock({
           attempt: overview.activeAttempt,
-          timeLimitSec: assessment.timeLimitSec,
+          timeLimitSec: overview.assessment.timeLimitSec,
         });
         setRemainingSec(clk.remainingSec);
         setClockWarning(clk.warningLevel);
+      } else {
+        throw new Error('The examination could not be started or recovered.');
       }
     } catch (err) {
       setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      startingRef.current = false;
+      setStartingExam(false);
     }
   };
+
+  // Only auto-start after the learner explicitly presses Conduct Exam and the
+  // persisted assessment is ready. Never restart a resumed attempt or result.
+  useEffect(() => {
+    if (!autoStart || autoStartConsumed.current || loading || startingExam || attempt || latestResult || errorMsg || legacyExamId || !usableExam(assessment)) return;
+    autoStartConsumed.current = true;
+    void handleStartExam();
+  }, [autoStart, loading, startingExam, attempt, latestResult, errorMsg, legacyExamId, assessment]);
 
   const activeQuestion =
     assessment && assessment.questions.length > 0
       ? assessment.questions[Math.max(0, Math.min(assessment.questions.length - 1, qIndex))]
       : undefined;
 
-  const handleSelectOption = useCallback(
-    async (option: ExamOptionKey) => {
-      if (!attempt || !activeQuestion || !assessment) return;
-      const existing = attempt.answers[activeQuestion.id];
-      const nextElapsed = Math.max(
-        attempt.monotonicElapsedSec,
-        Math.round(assessment.timeLimitSec - remainingSec)
-      );
-      const updatedAttempt: ExamAttemptRecord = {
-        ...attempt,
-        monotonicElapsedSec: nextElapsed,
-        currentQuestionIndex: qIndex,
-        answers: {
-          ...attempt.answers,
-          [activeQuestion.id]: {
-            questionId: activeQuestion.id,
-            selectedOption: option,
-            flagged: existing?.flagged ?? false,
-            updatedAtUtc: new Date().toISOString(),
-          },
-        },
-      };
-      setAttempt(updatedAttempt);
+  const persistAnswer = useCallback(async (option: ExamOptionKey | undefined, toggleFlag: boolean) => {
+    if (!attempt || !activeQuestion || !assessment || answerBusyRef.current ||
+        submittingRef.current || remainingSec <= 0) return;
+    answerBusyRef.current = true;
+    setSavingAnswer(true);
+    setErrorMsg(null);
+    const existing = attempt.answers[activeQuestion.id];
+    const selectedOption = option ?? existing?.selectedOption;
+    const flagged = toggleFlag ? !existing?.flagged : existing?.flagged ?? false;
+    const nextElapsed = Math.max(attempt.monotonicElapsedSec, Math.round(assessment.timeLimitSec - remainingSec));
+    const operation = (async () => {
       try {
         await saveExamAnswer({
-          attemptId: attempt.id,
-          questionId: activeQuestion.id,
-          selectedOption: option,
-          flagged: existing?.flagged ?? false,
-          currentQuestionIndex: qIndex,
-          monotonicElapsedSec: nextElapsed,
+          attemptId: attempt.id, questionId: activeQuestion.id, selectedOption,
+          flagged, currentQuestionIndex: qIndex, monotonicElapsedSec: nextElapsed,
         });
-      } catch {
-        // Preserved in local state cleanly
+        // Display only answers that the native store acknowledged.
+        setAttempt((current) => current?.id === attempt.id ? {
+          ...current, monotonicElapsedSec: Math.max(current.monotonicElapsedSec, nextElapsed),
+          currentQuestionIndex: qIndex,
+          answers: { ...current.answers, [activeQuestion.id]: {
+            questionId: activeQuestion.id, selectedOption, flagged, updatedAtUtc: new Date().toISOString(),
+          }},
+        } : current);
+      } catch (err) {
+        setErrorMsg('Answer not saved. ' + toUserFriendlyError(err));
+      } finally {
+        answerBusyRef.current = false;
+        setSavingAnswer(false);
       }
-    },
-    [attempt, activeQuestion, assessment, qIndex, remainingSec]
-  );
+    })();
+    answerWriteRef.current = operation;
+    await operation;
+  }, [attempt, activeQuestion, assessment, qIndex, remainingSec]);
 
-  const handleToggleFlag = useCallback(async () => {
-    if (!attempt || !activeQuestion || !assessment) return;
-    const existing = attempt.answers[activeQuestion.id];
-    const nextFlag = !(existing?.flagged ?? false);
-    const updatedAttempt: ExamAttemptRecord = {
-      ...attempt,
-      answers: {
-        ...attempt.answers,
-        [activeQuestion.id]: {
-          questionId: activeQuestion.id,
-          selectedOption: existing?.selectedOption,
-          flagged: nextFlag,
-          updatedAtUtc: new Date().toISOString(),
-        },
-      },
-    };
-    setAttempt(updatedAttempt);
-    try {
-      await saveExamAnswer({
-        attemptId: attempt.id,
-        questionId: activeQuestion.id,
-        selectedOption: existing?.selectedOption,
-        flagged: nextFlag,
-        currentQuestionIndex: qIndex,
-        monotonicElapsedSec: attempt.monotonicElapsedSec,
-      });
-    } catch {}
-  }, [attempt, activeQuestion, assessment, qIndex]);
+  const handleSelectOption = useCallback((option: ExamOptionKey) => persistAnswer(option, false), [persistAnswer]);
+  const handleToggleFlag = useCallback(() => persistAnswer(undefined, true), [persistAnswer]);
 
   useEffect(() => {
     if (!attempt || latestResult || !assessment) return;
@@ -593,7 +585,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   }, [attempt, assessment]);
 
   // 1. Deliberate PREPARING YOUR EXAM. Screen (Zero empty loading flash!)
-  if (loading) {
+  if (loading || (autoStart && !autoStartConsumed.current && !attempt && !latestResult && !errorMsg && !legacyExamId && usableExam(assessment)) || startingExam) {
     return (
       <div
         data-testid="exam-preparing-view"
@@ -616,7 +608,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           PREPARING YOUR EXAM.
         </h1>
         <p style={{ margin: 0, fontSize: '0.95rem', color: 'var(--ink-secondary)' }}>
-          {prepStageLabel}…
+          {startingExam ? 'Opening your exam…' : prepStageLabel}
         </p>
         <div
           style={{
@@ -641,19 +633,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             size="sm"
             onClick={() => {
               prepNonceRef.current += 1;
-              void cancelLocalLlmGeneration();
+              preparingRef.current = false;
+
               onBackToPlayer();
             }}
           >
             Finish Later
           </MeButton>
-          <MeButton
-            variant="ghost"
-            size="sm"
-            onClick={() => void computeAndPrepareExam()}
-          >
-            Retry
-          </MeButton>
+          <span role="status" style={{ alignSelf: 'center', fontSize: '12px', color: 'var(--me-text-muted)' }}>
+            30 questions · 15 minutes
+          </span>
         </div>
       </div>
     );
@@ -685,7 +674,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             gap: '16px',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
+          <div className="me-exam-result-hero">
             <div>
               <div className="type-kicker" style={{ color: latestResult.passed ? 'var(--accent-complete)' : 'var(--me-vermilion)' }}>
                 RESULT · {displayTitle.toUpperCase()}
@@ -695,24 +684,24 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               </h1>
               <p className="type-caption" style={{ margin: '6px 0 0', color: 'var(--ink-secondary)' }}>
                 {latestResult.expiredAutoSubmitted
-                  ? 'Time expired — saved answers were graded automatically.'
+                  ? 'Time ended. Saved answers graded.'
                   : latestResult.mode === 'practice'
                     ? 'Practice retake completed (0 duplicate XP).'
                     : latestResult.passed
-                      ? 'Understanding verified for today’s watched lecture.'
+                      ? 'Exam passed. Your learning session is ready to finish.'
                       : `Threshold is ${EXAM_PASS_THRESHOLD_PERCENT}%. Review weak explanations or watch timestamps below before retaking.`}
               </p>
             </div>
 
-            <div style={{ textAlign: 'right' }}>
-              <div className="type-wordmark" data-testid="exam-score-percent" style={{ fontSize: '2.4rem' }}>
+            <div className="me-exam-score-ring" style={{background:`conic-gradient(${latestResult.passed?'var(--me-mineral)':'var(--me-vermilion)'} ${Math.max(0,Math.min(100,latestResult.scorePercent))}%, var(--surface-sunken) 0)`}}><div className="me-exam-score-inner">
+              <div className="type-wordmark" data-testid="exam-score-percent" style={{ fontSize: 'clamp(2rem,4vw,3.4rem)' }}>
                 {latestResult.scorePercent}%
               </div>
               <div className="type-mono" style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
                 {latestResult.correctCount} / {latestResult.totalQuestions} correct
                 {latestResult.xpAwarded > 0 ? ` · +${latestResult.xpAwarded} XP` : ''}
               </div>
-            </div>
+            </div></div>
           </div>
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }} data-notif-guard="true">
@@ -738,9 +727,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 <MeButton
                   variant="learn"
                   data-testid="exam-retry-btn"
+                  disabled={startingExam || !usableExam(assessment)}
                   onClick={() => void handleStartExam(true)}
                 >
-                  Retry 15-Minute Exam
+                  {startingExam ? 'Opening Exam…' : 'Retry 15-Minute Exam'}
                 </MeButton>
                 <MeButton variant="secondary" onClick={() => onBackToPlayer()}>
                   Return to Video
@@ -758,6 +748,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           </div>
         </div>
 
+        {errorMsg && <div role="alert" style={{ color: 'var(--me-vermilion)' }}>{errorMsg}</div>}
         {reviewOpen && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }} data-testid="exam-review-list">
             {latestResult.breakdown.map((item) => (
@@ -825,7 +816,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     return (
       <div
         data-testid="exam-active-view"
-        style={{ maxWidth: '880px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '18px' }}
+        style={{ width:'100%', maxWidth: '1180px', margin: '20px auto 0', display: 'flex', flexDirection: 'column', gap: '22px' }}
       >
         <div
           data-notif-guard="true"
@@ -839,10 +830,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         >
           <div>
             <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
-              RECALL · {displayTitle.toUpperCase()}
+              EXAM · {displayTitle}
             </div>
-            <h1 className="type-title" style={{ margin: '4px 0 0', fontSize: '1.35rem' }}>
-              Question {activeQuestion.questionNumber} of {assessment.questionCount}
+            <h1 className="type-title" style={{ margin: '4px 0 0', fontFamily:'var(--font-display)',fontWeight:900,fontSize:'clamp(2rem,4vw,3.5rem)',letterSpacing:'-.06em',lineHeight:1 }}>
+              RECALL.
             </h1>
           </div>
 
@@ -879,43 +870,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-          {assessment.questions.map((q, idx) => {
-            const ans = attempt.answers[q.id];
-            const isCur = idx === qIndex;
-            const isAns = Boolean(ans?.selectedOption);
-            return (
-              <button
-                key={q.id}
-                type="button"
-                onClick={() => setQIndex(idx)}
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '8px',
-                  border: isCur
-                    ? '2px solid var(--me-cobalt)'
-                    : ans?.flagged
-                      ? '1px solid var(--me-champagne)'
-                      : '1px solid var(--border-hairline)',
-                  background: isCur
-                    ? 'var(--me-cobalt)'
-                    : isAns
-                      ? 'var(--notif-tint-mineral)'
-                      : 'var(--surface-elevated)',
-                  color: isCur ? '#FFFFFF' : isAns ? 'var(--accent-complete)' : 'var(--ink-secondary)',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                {q.questionNumber}
-              </button>
-            );
-          })}
-        </div>
-
-        <div
+        <div className="me-exam-layout">
+        <div className="me-exam-question-stack" style={{display:'grid',gap:16,minWidth:0}}>
+        <div className="me-exam-question"
           style={{
             padding: '26px',
             borderRadius: 'var(--radius-major)',
@@ -928,7 +885,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
             <span className="type-mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-              Source {formatSecondsClock(activeQuestion.sourceStartSec)}
+              QUESTION {String(qIndex + 1).padStart(2,'0')} / {assessment.questionCount}
             </span>
             <button
               type="button"
@@ -956,13 +913,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {OPTION_KEYS.map((key, idx) => {
+            {OPTION_KEYS.map((key) => {
               const selected = selectedOpt === key;
               return (
                 <button
                   key={key}
                   type="button"
                   data-testid={`exam-option-${key}`}
+                  aria-pressed={selected}
+                  disabled={savingAnswer || submitting || remainingSec <= 0}
                   onClick={() => void handleSelectOption(key)}
                   style={{
                     display: 'grid',
@@ -995,7 +954,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       fontSize: '0.82rem',
                     }}
                   >
-                    {idx + 1}
+                    {key}
                   </span>
                   <span style={{ fontSize: '0.96rem', lineHeight: 1.45 }}>
                     {activeQuestion.options[key]}
@@ -1015,7 +974,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             Previous
           </MeButton>
           <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-            Keys 1–4 select · Arrows move · Auto-saved
+            {savingAnswer ? 'Saving…' : 'Answers saved'}
           </div>
           {qIndex + 1 < assessment.questionCount ? (
             <MeButton
@@ -1043,6 +1002,47 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           )}
         </div>
 
+        </div><aside className="me-exam-sidebar"><div className="type-kicker" style={{color:'var(--accent-learn)'}}>QUESTION MAP</div>        <div style={{display:'grid',gap:8}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><span className="type-caption" style={{color:'var(--ink-secondary)'}}>{answeredCount} answered</span><span className="type-caption" style={{color:'var(--ink-muted)'}}>{assessment.questionCount-answeredCount} remaining</span></div><div role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={assessment.questionCount} aria-valuenow={answeredCount} style={{height:4,background:'var(--surface-sunken)',borderRadius:999,overflow:'hidden'}}><div style={{height:'100%',width:(answeredCount/assessment.questionCount*100)+'%',background:'var(--accent-learn)'}}/></div></div>
+        <div className="me-exam-number-grid">
+          {assessment.questions.map((q, idx) => {
+            const ans = attempt.answers[q.id];
+            const isCur = idx === qIndex;
+            const isAns = Boolean(ans?.selectedOption);
+            return (
+              <button
+                key={q.id}
+                type="button"
+                aria-label={`Question ${q.questionNumber}${isAns?' answered':''}`}
+                aria-current={isCur?'step':undefined}
+                onClick={() => setQIndex(idx)}
+                style={{
+                  width: '100%',
+                  height: '32px',
+                  borderRadius: '8px',
+                  border: isCur
+                    ? '2px solid var(--me-cobalt)'
+                    : ans?.flagged
+                      ? '1px solid var(--me-champagne)'
+                      : '1px solid var(--border-hairline)',
+                  background: isCur
+                    ? 'var(--me-cobalt)'
+                    : isAns
+                      ? 'var(--notif-tint-mineral)'
+                      : 'var(--surface-elevated)',
+                  color: isCur ? '#FFFFFF' : isAns ? 'var(--accent-complete)' : 'var(--ink-secondary)',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {q.questionNumber}
+              </button>
+            );
+          })}
+        </div>
+
+<div className="type-caption" style={{color:'var(--ink-secondary)'}}>Green · Answered<br/>Gold outline · Flagged</div></aside></div>
+        {errorMsg && <div role="alert" style={{ color: 'var(--me-vermilion)' }}>{errorMsg}</div>}
         {confirmEarlySubmit && (
           <div
             style={{
@@ -1074,8 +1074,34 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     );
   }
 
+  if (legacyExamId) {
+    return (
+      <div style={{ maxWidth: '680px', margin: '48px auto', display: 'grid', gap: '16px', padding: '28px', background: 'var(--surface-elevated)', borderRadius: 'var(--radius-major)' }}>
+        <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>EXAM QUALITY UPDATE</div>
+        <h1 className="type-wordmark" style={{ margin: 0 }}>Replace the old exam.</h1>
+        <p style={{ color: 'var(--ink-secondary)' }}>This exam was built by the older question generator. Replace it with standalone concept-based MCQs. Your watched progress and historical records are retained; the retired attempt will not be graded or awarded XP.</p>
+        {errorMsg && <div role="alert">{errorMsg}</div>}
+        <MeButton variant="learn" disabled={replacingLegacy} onClick={async () => {
+          setReplacingLegacy(true);
+          setErrorMsg(null);
+          try {
+            await replaceLegacyExam(session.id, legacyExamId);
+            setLegacyExamId(null);
+            setAttempt(null);
+            setLatestResult(null);
+            setAssessment(null);
+            await computeAndPrepareExam();
+          } catch (err) {
+            setErrorMsg(toUserFriendlyError(err));
+          } finally { setReplacingLegacy(false); }
+        }}>{replacingLegacy ? 'Replacing…' : 'Replace Old Exam'}</MeButton>
+        <MeButton variant="secondary" onClick={() => onBackToPlayer()}>Back to Video</MeButton>
+      </div>
+    );
+  }
+
   // 4. EXAM READY. or LEARNING COMPLETE. Material Recovery Screen
-  const canStartExam = Boolean(assessment && assessment.questions.length > 0 && !insufficiencyMsg);
+  const canStartExam = usableExam(assessment) && !insufficiencyMsg;
 
   return (
     <div
@@ -1086,17 +1112,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         <MeButton variant="secondary" size="sm" icon="previous" onClick={() => onBackToPlayer()}>
           Back to Video
         </MeButton>
-        {(assessment || aiReport) && (
-          <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-            {assessment
-              ? assessment.generatorKind === 'local_llm' && assessment.modelIdentifier
-                ? `Local GPU AI: ${assessment.modelIdentifier}`
-                : 'Grounded comprehension engine'
-              : aiReport?.llamaCliDetected && aiReport.activeLlmModel
-                ? `Local GPU AI ready: ${aiReport.activeLlmModel}`
-                : 'Grounded comprehension engine'}
-          </span>
-        )}
+
       </div>
 
       <div
@@ -1118,22 +1134,19 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           {canStartExam ? 'EXAM READY.' : 'LEARNING COMPLETE.'}
         </div>
         <h1 className="type-wordmark" style={{ margin: 0, fontSize: 'clamp(1.7rem, 2.8vw, 2.3rem)', color: 'inherit' }}>
-          {canStartExam ? displayTitle : 'Add lecture transcripts to start your exam.'}
+          {canStartExam ? displayTitle : 'Exam needs more valid questions.'}
         </h1>
 
         {canStartExam && assessment ? (
           <>
             <p style={{ margin: 0, fontSize: '0.96rem', color: 'rgba(255,255,255,0.9)', lineHeight: 1.55 }}>
-              {assessment.questionCount} questions · {Math.round(assessment.timeLimitSec / 60)} minutes ·{' '}
-              {assessment.generatorKind === 'local_llm' && assessment.modelIdentifier
-                ? `Generated locally via ${assessment.modelIdentifier}`
-                : 'Grounded strictly in your covered video transcript'}
-              .
+              {assessment.questionCount} questions · {Math.round(assessment.timeLimitSec / 60)} minutes · 70% to pass
             </p>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }} data-notif-guard="true">
               <button
                 type="button"
                 data-testid="start-15m-exam-btn"
+                disabled={startingExam}
                 onClick={() => void handleStartExam(false)}
                 style={{
                   padding: '11px 20px',
@@ -1145,7 +1158,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   cursor: 'pointer',
                 }}
               >
-                Start Exam
+                {startingExam ? 'Opening Exam…' : 'Conduct Exam'}
               </button>
               <button
                 type="button"
@@ -1184,8 +1197,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               </div>
             )}
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <MeButton variant="learn" onClick={() => setAttachOpen(true)} data-testid="open-transcript-import-btn">
-                Attach .SRT / .VTT Transcript
+              <MeButton variant="learn" onClick={() => setStudyMaterialOpen(v=>!v)} data-testid="open-transcript-import-btn">
+                Study Material & Notes
               </MeButton>
               {isCs50Course && !cs50Catalog && (
                 <MeButton
@@ -1207,6 +1220,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         )}
       </div>
 
+      {studyMaterialOpen&&<StudyMaterialPanel course={course} sessionId={session.id} onClose={()=>setStudyMaterialOpen(false)}/>}
       {errorMsg && (
         <div
           role="alert"
@@ -1223,8 +1237,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           }}
         >
           <span>{errorMsg}</span>
-          <MeButton variant="secondary" size="sm" onClick={() => void computeAndPrepareExam()}>
-            Retry
+          <MeButton variant="secondary" size="sm" onClick={() => canStartExam ? void handleStartExam() : void computeAndPrepareExam()}>
+            {canStartExam ? 'Retry Start' : 'Retry Preparation'}
           </MeButton>
         </div>
       )}
