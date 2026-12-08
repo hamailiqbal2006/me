@@ -1,3 +1,5 @@
+import { StudyTimePicker } from './StudyTimePicker';
+import { formatStudyTime12h } from '@me/learn';
 import React, { useMemo, useState } from 'react';
 import type {
   LearningCourseAggregate,
@@ -567,18 +569,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 </div>
               )}
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="time"
-                  value={upgradeTime}
-                  onChange={(e) => setUpgradeTime(e.target.value)}
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-strong)',
-                    background: 'var(--surface-sunken)',
-                    color: 'var(--ink-primary)',
-                  }}
-                />
+                <StudyTimePicker value={upgradeTime} onChange={setUpgradeTime} label="Study time"/>
                 <MeButton
                   variant="complete"
                   size="sm"
@@ -722,7 +713,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             )}
             <div style={{ minWidth: 0 }}>
               <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
-                {course.channelName} · {course.dailyTargetMinutes}M + {course.examDurationMinutes ?? 15}M EXAM · {course.preferredStartTimeLocal}
+                {course.channelName} · {course.dailyTargetMinutes}M + {course.examDurationMinutes ?? 15}M EXAM · {formatStudyTime12h(course.preferredStartTimeLocal)}
               </div>
               <h1 className="type-title" style={{ margin: '4px 0', fontSize: '1.45rem' }}>
                 {displayName}
@@ -800,18 +791,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <span className="type-caption">Study Time</span>
-              <input
-                type="time"
-                value={planTime}
-                onChange={(e) => setPlanTime(e.target.value)}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-strong)',
-                  background: 'var(--surface-sunken)',
-                  color: 'var(--ink-primary)',
-                }}
-              />
+              <StudyTimePicker value={planTime} onChange={setPlanTime} label="Study time"/>
             </label>
           </div>
 
