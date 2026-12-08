@@ -104,7 +104,7 @@ export function directTeachingQuery(query:string):string {
  return query.trim().replace(/^(?:please\s+)?(?:what (?:is|are)|explain(?: to me)?|teach me(?: about)?|tell me about|define|test me on|quiz me on)\s+/i,'').replace(/\s+(?:in simple english|in simple words|simply|like (?:a kid|a child)|with examples?)\s*[.!?]*$/i,'').replace(/[.!?]+$/,'').trim();
 }
 export function findDirectTeachingConcept(query:string):TeachingConcept|undefined {
- const wanted=normalize(directTeachingQuery(query));
+ const wanted=normalize(directTeachingQuery(query).replace(/^(?:a|an|the)\s+/i,''));
  const matches=TEACHING_CONCEPTS.filter(c=>[c.title,...c.aliases].some(a=>normalize(a)===wanted));
  return matches.length===1?matches[0]:undefined;
 }
