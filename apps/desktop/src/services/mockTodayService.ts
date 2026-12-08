@@ -381,7 +381,10 @@ export class MockTodayService implements IChronosService {
       return { levelState: { ...this.levelState }, deltaXp: 0 };
     }
     this.processedKeys.add(eventId);
-    const boundedDelta = Math.max(1, Math.min(120, Math.round(eligibleMinutes)));
+    const boundedDelta = Math.max(0, Math.min(120, Math.floor(eligibleMinutes)));
+    if (boundedDelta === 0) {
+      return { levelState: { ...this.levelState }, deltaXp: 0 };
+    }
     const nextTotal = this.levelState.totalNetXp + boundedDelta;
     let nextInto = this.levelState.xpIntoCurrentLevel + boundedDelta;
     let nextLevel = this.levelState.currentLevel;

@@ -4,9 +4,16 @@ import type { CalendarEvent, LevelState, PrayerRecord, Task, TodayLearningOvervi
 import { formatSecondsClock } from '@me/learn';
 import { LearnWorkspace } from '../learn/LearnWorkspace';
 import {
-  type CompleteSessionOutcome,
+  clearYouTubeApiKey,
+  getLearningStorageStatus,
   getTodayLearningOverview,
   isTauriRuntime,
+  listProgressionOutbox,
+  markProgressionOutboxApplied,
+  setYouTubeApiKey,
+  testYouTubeApiKey,
+  toUserFriendlyError,
+  type CompleteSessionOutcome,
 } from '../learn/learningApi';
 import { MeIcon } from '../icons/MeIcon';
 import {
@@ -19,12 +26,6 @@ import {
 import { ParticleBurstLayer, type ParticleBurstHandle } from '../motion/ParticleBurstLayer';
 import { ME_CHOREOGRAPHY, ME_DURATION, ME_EASING, ME_TRANSITION } from '../motion/tokens';
 import { mockTodayService } from '../services/mockTodayService';
-import {
-  mockNotificationService,
-  NOTIFICATION_VARIANT_META,
-  type MeNotificationItem,
-  type MeNotificationVariant,
-} from '../services/mockNotificationService';
 import { soundFeedback } from '../services/soundFeedback';
 import {
   CompactIconRail,
@@ -32,10 +33,9 @@ import {
   type RailRouteId,
 } from '../components/shell/CompactIconRail';
 import { MeTooltip } from '../components/primitives/FeedbackAndOverlays';
+import { useGlobalNotifications } from '../components/notifications/GlobalNotificationContext';
 import {
-  FloatingNotificationRegion,
   NotificationCentrePanel,
-  type ActiveToast,
   type InboxFilter,
 } from '../components/notifications/NotificationSystem';
 import { XpProgressionPill } from '../components/progression/XpProgressionPill';
@@ -126,19 +126,30 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const [focusSeconds, setFocusSeconds] = useState(25 * 60);
   const [focusRunning, setFocusRunning] = useState(false);
 
-  // Notifications Queue & ME INBOX. Drawer
-  const [toastQueue, setToastQueue] = useState<ActiveToast[]>([]);
+  // Global Notifications Queue & ME INBOX. Drawer
+  const {
+    centreItems,
+    pushNotification,
+    cancelNotificationsByPrefix,
+    markRead,
+    markAllRead,
+    dismissCentreItem,
+    clearRead,
+    setSuppressFloating,
+  } = useGlobalNotifications();
   const [centreOpen, setCentreOpen] = useState(false);
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
-  const [centreItems, setCentreItems] = useState<MeNotificationItem[]>(() =>
-    mockNotificationService.listCentreItems()
-  );
 
-  // Settings / Motion & Sound preferences popover
+  // Settings / Preferences popover with General & Learning YouTube Integration tabs
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'general' | 'learning'>('general');
   const [enhancedAnimations, setEnhancedAnimations] = useState(true);
   const [particlesEnabled, setParticlesEnabled] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [ytApiKeyConfigured, setYtApiKeyConfigured] = useState(false);
+  const [ytApiKeyInput, setYtApiKeyInput] = useState('');
+  const [ytApiKeyBusy, setYtApiKeyBusy] = useState(false);
+  const [ytApiKeyFeedback, setYtApiKeyFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const inTauri = isTauriRuntime();
   const demoFeatured = mockTodayService.getFeaturedLearningSession();
@@ -185,10 +196,15 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       hasCourse: false,
       courseId: undefined as string | undefined,
       sessionId: undefined as string | undefined,
-      courseTitle: 'Start a Course.',
-      upNextTimeLabel: learningLoaded ? 'No active courses scheduled' : 'Loading encrypted plans...',
-      sessionProgressLabel: 'Import any YouTube video or playlist',
-      remainingLabel: 'Encrypted local syllabus',
+      courseTitle: learningOverview && learningOverview.repairRequiredCount > 0 ? 'Course Needs Repair.' : 'Start a Course.',
+      upNextTimeLabel:
+        learningOverview && learningOverview.repairRequiredCount > 0
+          ? `${learningOverview.repairRequiredCount} course waiting for verification`
+          : learningLoaded
+            ? 'No active courses scheduled'
+            : 'Loading your courses...',
+      sessionProgressLabel: 'Import a YouTube video or playlist',
+      remainingLabel: 'Guided daily study plan',
       progressPercent: 0,
       resumePositionLabel: '00:00:00',
       notesAnchoredCount: 0,
@@ -208,117 +224,63 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     }
   }, [startupPhase, todayEntranceReleased]);
 
-  const activeFloatingNotification = centreOpen ? null : (toastQueue[0] ?? null);
-
-  const dismissToast = useCallback((id: string) => {
-    setToastQueue((prev) => prev.filter((t) => t.id !== id));
-  }, []);
-
-  // Auto-expire strictly the active visible floating notification when non-persistent
   useEffect(() => {
-    if (!activeFloatingNotification || activeFloatingNotification.persistent) return;
-    const timer = window.setTimeout(() => {
-      dismissToast(activeFloatingNotification.id);
-    }, activeFloatingNotification.durationMs);
-    return () => window.clearTimeout(timer);
-  }, [activeFloatingNotification, dismissToast]);
-
-  const pushNotification = useCallback(
-    (
-      variant: MeNotificationVariant,
-      title: string,
-      detail?: string,
-      options?: {
-        dedupeKey?: string;
-        persistent?: boolean;
-        priority?: 'urgent' | 'normal';
-        durationMs?: number;
-        actionLabel?: string;
-        onAction?: () => void;
-        recordInCentre?: boolean;
-        centreTitle?: string;
-        centreDetail?: string;
-        allowDuringFocus?: boolean;
-      }
-    ) => {
-      const meta = NOTIFICATION_VARIANT_META[variant];
-      const dedupeKey = options?.dedupeKey ?? `${variant}:${title}`;
-      const persistent = options?.persistent ?? meta.persistentDefault;
-      const priority =
-        options?.priority ??
-        (variant === 'error' || variant === 'warning' || variant === 'learning_reminder'
-          ? 'urgent'
-          : 'normal');
-      const durationMs = options?.durationMs ?? 3800;
-
-      // Record into INBOX. regardless of floating suppression when requested
-      if (options?.recordInCentre) {
-        mockNotificationService.addHistoryEntry({
-          dedupeKey,
-          variant,
-          title: options.centreTitle ?? title,
-          detail: options.centreDetail ?? detail,
-          timestampLabel: 'Just now',
-          group: 'today',
-          persistent,
-          actionLabel: options?.actionLabel,
-          isMockDemo: true,
-        });
-        setCentreItems(mockNotificationService.listCentreItems());
-      }
-
-      // Suppress nonessential floating capsules during active learning or focus sessions
-      const sessionActive = focusRunning || learningPlaying;
-      if (sessionActive && !persistent && !options?.allowDuringFocus) {
-        return;
-      }
-
-      setToastQueue((prev) => {
-        if (prev.some((t) => t.dedupeKey === dedupeKey)) {
-          return prev;
-        }
-        const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        const next: ActiveToast = {
-          id,
-          dedupeKey,
-          variant,
-          title,
-          detail,
-          persistent,
-          priority,
-          durationMs,
-          actionLabel: options?.actionLabel,
-          onAction: options?.onAction,
-        };
-        // Prioritize urgent notifications cleanly without losing normal queued items
-        if (priority === 'urgent') {
-          const idx = prev.findIndex((t) => t.priority !== 'urgent');
-          if (idx === -1) return [...prev, next].slice(0, 6);
-          const copy = [...prev];
-          copy.splice(idx, 0, next);
-          return copy.slice(0, 6);
-        }
-        return [...prev, next].slice(0, 6);
-      });
-    },
-    [focusRunning, learningPlaying]
-  );
+    setSuppressFloating(centreOpen || focusRunning || learningPlaying);
+  }, [centreOpen, focusRunning, learningPlaying, setSuppressFloating]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  const refreshLearningStorageStatus = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const st = await getLearningStorageStatus();
+      setYtApiKeyConfigured(st.apiKeyConfigured);
+    } catch {
+      // Ignore if running outside desktop runtime
+    }
+  }, []);
+
+  const syncPendingOutboxXp = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const items = await listProgressionOutbox();
+      let latestLevel: LevelState | null = null;
+      for (const item of items) {
+        if (item.status === 'pending' && item.xpEligibleMinutes > 0) {
+          const res = mockTodayService.awardLearningSessionXp(
+            item.eventId,
+            item.xpEligibleMinutes
+          );
+          latestLevel = res.levelState;
+          await markProgressionOutboxApplied(item.eventId);
+        }
+      }
+      if (latestLevel) {
+        setLevelState(latestLevel);
+      }
+    } catch {
+      // Resilient offline fallback
+    }
+  }, []);
 
   const refreshLearningOverview = useCallback(async () => {
     if (!isTauriRuntime()) return;
     try {
       const ov = await getTodayLearningOverview();
       setLearningOverview(ov);
+      await syncPendingOutboxXp();
     } catch {
       // Keep cleanly resilient if DB uninitialized yet
     } finally {
       setLearningLoaded(true);
     }
-  }, []);
+  }, [syncPendingOutboxXp]);
+
+  useEffect(() => {
+    void refreshLearningStorageStatus();
+  }, [refreshLearningStorageStatus]);
 
   useEffect(() => {
     void (async () => {
@@ -350,13 +312,12 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       if (deltaMin >= -5 && deltaMin <= 10) {
         pushNotification(
           'learning_reminder',
-          'Learning session up next.',
+          'Session starts soon.',
           `${s.courseTitle} · ${s.sessionTitle}`,
           {
-            dedupeKey: `learn_t10:${s.sessionId}`,
+            dedupeKey: `learn_t10:${s.courseId}:${s.sessionId}`,
             recordInCentre: true,
-            persistent: false,
-            durationMs: 4200,
+            durationMs: 6000,
             actionLabel: 'Open',
             onAction: () => {
               setLearnDeepLink({ courseId: s.courseId, sessionId: s.sessionId });
@@ -562,6 +523,9 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         outcome.xpEligibleMinutes
       );
       setLevelState(result.levelState);
+      if (isTauriRuntime()) {
+        void markProgressionOutboxApplied(outcome.xpPendingEventId);
+      }
       if (result.deltaXp > 0) {
         setLastXpDelta(result.deltaXp);
         setXpPulseId((v) => v + 1);
@@ -570,8 +534,8 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         pushNotification(
           'xp_earned',
           `+${result.deltaXp} XP earned.`,
-          `${courseTitle} verified study`,
-          { dedupeKey: `xp:${outcome.xpPendingEventId}`, persistent: false }
+          `${courseTitle} · verified session`,
+          { dedupeKey: `xp:${outcome.xpPendingEventId}`, durationMs: 4000 }
         );
       }
     },
@@ -598,7 +562,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       'general',
       `${RAIL_LABELS[route]} is coming soon.`,
       'Staying on Today.',
-      { dedupeKey: `nav:${route}`, persistent: false, durationMs: 2600, allowDuringFocus: true }
+      { dedupeKey: `nav:${route}`, durationMs: 2600, allowDuringFocus: true }
     );
   };
 
@@ -642,13 +606,24 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
             onConsumeNavigationRequest={() => setLearnDeepLink(null)}
             onAwardLearningXp={handleAwardLearningXp}
             onOverviewRefreshed={(ov) => setLearningOverview(ov)}
+            onPlayingStateChange={(playing) => setLearningPlaying(playing)}
+            onOpenLearningSettings={() => {
+              setSettingsTab('learning');
+              setSettingsOpen(true);
+            }}
+            onCancelCourseNotifications={(courseId) => {
+              cancelNotificationsByPrefix(`learn_t10:${courseId}:`);
+              cancelNotificationsByPrefix(`course:${courseId}:`);
+            }}
             onNotify={(variant, title, detail, opts) => {
               const mappedVariant =
                 variant === 'learning' ? 'learning_reminder' : variant;
               pushNotification(mappedVariant, title, detail, {
                 dedupeKey: opts?.dedupeKey,
-                persistent: opts?.persistent,
-                recordInCentre: true,
+                durationMs: opts?.durationMs,
+                recordInCentre: opts?.recordInCentre ?? true,
+                actionLabel: opts?.actionLabel,
+                onAction: opts?.onAction,
               });
             }}
           />
@@ -658,7 +633,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         <header className="me-today-header">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-              {todayDateLabel} · {featured.isLive ? 'Encrypted local vault' : 'Sample schedule'}
+              {todayDateLabel} · {featured.isLive ? 'Local library' : 'Sample schedule'}
             </span>
             <MaskedTypography
               text="TODAY."
@@ -843,7 +818,6 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             `${featured.courseTitle} · ${featured.resumePositionLabel}`,
                             {
                               dedupeKey: `learn:${next ? 'play' : 'pause'}`,
-                              persistent: false,
                               durationMs: 3200,
                               allowDuringFocus: true,
                             }
@@ -1617,15 +1591,6 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         )}
         </main>
 
-        {/* Top-Centre Floating Notification Capsule & Right-Side INBOX. Drawer */}
-        <FloatingNotificationRegion
-          activeNotification={activeFloatingNotification}
-          workspaceRef={workspaceRef}
-          onDismiss={dismissToast}
-          reducedMotion={reducedMotion}
-          enhancedAnimations={enhancedAnimations}
-        />
-
         <NotificationCentrePanel
           open={centreOpen}
           anchorRef={bellButtonRef}
@@ -1634,15 +1599,15 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           theme={theme}
           onChangeFilter={setInboxFilter}
           onClose={() => setCentreOpen(false)}
-          onMarkRead={(id) => setCentreItems(mockNotificationService.markRead(id))}
-          onMarkAllRead={() => setCentreItems(mockNotificationService.markAllRead())}
-          onDismissItem={(id) => setCentreItems(mockNotificationService.dismissItem(id))}
-          onClearRead={() => setCentreItems(mockNotificationService.clearRead())}
+          onMarkRead={markRead}
+          onMarkAllRead={markAllRead}
+          onDismissItem={dismissCentreItem}
+          onClearRead={clearRead}
           reducedMotion={reducedMotion}
           enhancedAnimations={enhancedAnimations}
         />
 
-        {/* Preferences / Motion, Particles & Sound Feedback Popover */}
+        {/* Preferences / General & Learning YouTube Integration Popover */}
         <AnimatePresence>
           {settingsOpen && (
             <m.section
@@ -1656,8 +1621,10 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                 position: 'fixed',
                 left: 88,
                 bottom: 16,
-                width: 292,
+                width: 356,
                 maxWidth: 'calc(100vw - 104px)',
+                maxHeight: 'calc(100vh - 64px)',
+                overflowY: 'auto',
                 background: 'var(--surface-elevated)',
                 border: '1px solid var(--border-strong)',
                 borderRadius: 'var(--radius-major)',
@@ -1692,6 +1659,220 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                   <MeIcon name="close" size={13} />
                 </button>
               </div>
+
+              <div
+                role="tablist"
+                aria-label="Preference sections"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '4px',
+                  background: 'var(--surface-sunken)',
+                  padding: '3px',
+                  borderRadius: '10px',
+                }}
+              >
+                {(['general', 'learning'] as const).map((tab) => {
+                  const selected = settingsTab === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      data-testid={`preferences-tab-${tab}`}
+                      onClick={() => setSettingsTab(tab)}
+                      className="type-caption"
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        cursor: 'pointer',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        background: selected ? 'var(--surface-elevated)' : 'transparent',
+                        color: selected ? 'var(--ink-primary)' : 'var(--ink-secondary)',
+                      }}
+                    >
+                      {tab === 'general' ? 'General' : 'Learning'}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {settingsTab === 'learning' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-secondary)',
+                      background: 'var(--surface-interactive)',
+                    }}
+                  >
+                    <span className="type-caption" style={{ fontWeight: 700 }}>
+                      YouTube Integration
+                    </span>
+                    <span
+                      className="type-timer"
+                      style={{
+                        fontSize: '0.7rem',
+                        color: ytApiKeyConfigured ? 'var(--accent-complete)' : 'var(--ink-muted)',
+                      }}
+                    >
+                      {ytApiKeyConfigured ? 'API KEY SAVED' : 'OPTIONAL'}
+                    </span>
+                  </div>
+
+                  <p className="type-caption" style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: '0.76rem', lineHeight: 1.45 }}>
+                    Single YouTube videos verify duration automatically without a key. Add a YouTube Data API v3 key to import full multi-video playlists automatically.
+                  </p>
+
+                  <input
+                    type="password"
+                    data-testid="settings-yt-api-key-input"
+                    value={ytApiKeyInput}
+                    onChange={(e) => setYtApiKeyInput(e.target.value)}
+                    placeholder={ytApiKeyConfigured ? 'Enter new key to replace saved key' : 'AIza...'}
+                    aria-label="YouTube Data API v3 key"
+                    style={{
+                      width: '100%',
+                      padding: '9px 11px',
+                      borderRadius: '10px',
+                      border: '1px solid var(--border-strong)',
+                      background: 'var(--surface-sunken)',
+                      color: 'var(--ink-primary)',
+                      fontSize: '0.8rem',
+                      fontFamily: 'var(--font-mono)',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    <button
+                      type="button"
+                      data-testid="settings-yt-save-btn"
+                      disabled={ytApiKeyBusy || !ytApiKeyInput.trim()}
+                      onClick={async () => {
+                        setYtApiKeyBusy(true);
+                        setYtApiKeyFeedback(null);
+                        try {
+                          const st = await setYouTubeApiKey(ytApiKeyInput.trim());
+                          setYtApiKeyConfigured(st.apiKeyConfigured);
+                          setYtApiKeyInput('');
+                          setYtApiKeyFeedback({ ok: true, text: 'YouTube API key saved locally.' });
+                          pushNotification('success', 'YouTube API key saved.', 'Playlist import enabled.', {
+                            dedupeKey: 'settings:yt-key-saved',
+                            durationMs: 4000,
+                          });
+                        } catch (err) {
+                          setYtApiKeyFeedback({ ok: false, text: toUserFriendlyError(err) });
+                        } finally {
+                          setYtApiKeyBusy(false);
+                        }
+                      }}
+                      className="type-caption"
+                      style={{
+                        flex: 1,
+                        padding: '8px 10px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background: 'var(--accent-action)',
+                        color: '#111111',
+                        fontWeight: 700,
+                        fontSize: '0.75rem',
+                        cursor: ytApiKeyBusy || !ytApiKeyInput.trim() ? 'not-allowed' : 'pointer',
+                        opacity: !ytApiKeyInput.trim() ? 0.55 : 1,
+                      }}
+                    >
+                      {ytApiKeyConfigured ? 'Replace Key' : 'Save Key'}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="settings-yt-test-btn"
+                      disabled={ytApiKeyBusy || (!ytApiKeyInput.trim() && !ytApiKeyConfigured)}
+                      onClick={async () => {
+                        setYtApiKeyBusy(true);
+                        setYtApiKeyFeedback(null);
+                        try {
+                          const res = await testYouTubeApiKey(ytApiKeyInput.trim() || undefined);
+                          setYtApiKeyFeedback({ ok: res.ok, text: res.message });
+                        } catch (err) {
+                          setYtApiKeyFeedback({ ok: false, text: toUserFriendlyError(err) });
+                        } finally {
+                          setYtApiKeyBusy(false);
+                        }
+                      }}
+                      className="type-caption"
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: '10px',
+                        border: '1px solid var(--border-strong)',
+                        background: 'var(--surface-interactive)',
+                        color: 'var(--ink-primary)',
+                        fontWeight: 600,
+                        fontSize: '0.75rem',
+                        cursor: ytApiKeyBusy || (!ytApiKeyInput.trim() && !ytApiKeyConfigured) ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      Test
+                    </button>
+
+                    {ytApiKeyConfigured && (
+                      <button
+                        type="button"
+                        data-testid="settings-yt-remove-btn"
+                        disabled={ytApiKeyBusy}
+                        onClick={async () => {
+                          setYtApiKeyBusy(true);
+                          setYtApiKeyFeedback(null);
+                          try {
+                            const st = await clearYouTubeApiKey();
+                            setYtApiKeyConfigured(st.apiKeyConfigured);
+                            setYtApiKeyFeedback({ ok: true, text: 'YouTube API key removed.' });
+                          } catch (err) {
+                            setYtApiKeyFeedback({ ok: false, text: toUserFriendlyError(err) });
+                          } finally {
+                            setYtApiKeyBusy(false);
+                          }
+                        }}
+                        className="type-caption"
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '10px',
+                          border: '1px solid var(--border-hairline)',
+                          background: 'transparent',
+                          color: 'var(--me-vermilion)',
+                          fontWeight: 600,
+                          fontSize: '0.75rem',
+                          cursor: ytApiKeyBusy ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+
+                  {ytApiKeyFeedback && (
+                    <div
+                      className="type-caption"
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: '9px',
+                        background: ytApiKeyFeedback.ok ? 'rgba(111,157,131,0.16)' : 'rgba(255,89,52,0.14)',
+                        color: ytApiKeyFeedback.ok ? 'var(--accent-complete)' : 'var(--me-vermilion)',
+                        fontSize: '0.74rem',
+                      }}
+                    >
+                      {ytApiKeyFeedback.text}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
 
               <button
                 type="button"
@@ -1894,6 +2075,8 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
               <div className="type-caption" style={{ color: 'var(--ink-muted)', fontSize: '0.74rem', marginTop: 2 }}>
                 Shortcuts: N add task · Alt+N Inbox · Alt+F focus
               </div>
+              </>
+              )}
             </m.section>
           )}
         </AnimatePresence>

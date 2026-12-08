@@ -107,8 +107,10 @@ flowchart TD
    - **Android (Kotlin):** `android-youtube-player` (official IFrame API wrapper inside controlled `WebView`) pausing automatically on `onPause()` to comply with background audio restrictions.
 5. **Exact Resume & Boundary Pause:**
    - `PlaybackProgress` persists `lastPositionSec` locally every few seconds and on pause/exit.
-   - On session open, player seeks to `max(segment.startSec, lastPositionSec)`.
-   - A poll/timer monitors `player.getCurrentTime()` while `playerState === PLAYING (1)`; upon reaching `segment.endSec`, the controller calls `player.pauseVideo()`, marks the segment complete, and presents the transition to **Assessment Engine**.
+   - `urlParser.ts` enforces strict HTTPS, official YouTube hostnames, punycode lookalike rejection, and canonical normalization.
+   - `metadataStateMachine.ts` drives automatic source & `YT.Player` duration verification (`IDLE -> VERIFIED | PROVISIONAL | UNAVAILABLE | FAILED`) plus `auditCourseIntegrity`.
+   - `scheduler.ts` cleanly separates **Fixed Daily Pace** (`fixed_duration`) from **Finish by Target Date** (`target_deadline`) and scopes unique plan session/segment IDs.
+   - On session open, player verifies live `player.getDuration()` against stored video duration (flagging `repair_required` on mismatch), seeks to `max(segment.startSec, lastPositionSec)`, polls playhead monotonically via `performance.now()` (`400ms`), resets baseline on seek/rate/gap (`>3500ms`), pauses cleanly at `segment.endSec`, enforces missing coverage `<= min(2s, floor(1%))` without `<60s` XP inflation, and records durable `progression_outbox` completion events.
 6. **Ad Exclusion & Honest Measurement Boundaries:**
    - The YouTube IFrame Player API provides **no** `onAdStart`/`onAdEnd` event. During pre-roll/mid-roll ads, `getCurrentTime()` either reflects ad time or stalls relative to content duration depending on player version, and `getVideoData()`/state transitions (`BUFFERING`/`UNSTARTED`) are heuristic signals only.
    - **Compliant Approach:** Study completion is anchored to **content-position progress** (`segment.startSec` -> `segment.endSec` verified against `getDuration()` and monotonic content playhead checkpoints, rather than raw wall-clock elapsed time alone), preventing ad wait time from inflating content progress. Where ad breaks stall the content playhead, wall-clock focus timers pause or separate "ad wait" from "content position" transparently.

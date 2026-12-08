@@ -5,21 +5,19 @@ import type {
   ScheduledLearningSession,
   TodayLearningOverview,
 } from '@me/contracts';
-import { formatSecondsClock } from '@me/learn';
+import { formatDisplayDate, formatHumanDuration, formatSecondsClock } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import { MeIcon } from '../icons/MeIcon';
 import { AddCourseModal } from './AddCourseModal';
 import { CourseDetailView } from './CourseDetailView';
+import { CourseRepairModal } from './CourseRepairModal';
 import {
-  clearYouTubeApiKey,
   type CompleteSessionOutcome,
   getCourseAggregate,
-  getLearningStorageStatus,
   getTodayLearningOverview,
   isTauriRuntime,
-  type LearningStorageStatus,
   listCourses,
-  setYouTubeApiKey,
+  toUserFriendlyError,
 } from './learningApi';
 import { LearningPlayerView } from './LearningPlayerView';
 
@@ -28,13 +26,28 @@ export interface LearnWorkspaceProps {
   readonly requestedSessionId?: string | null;
   readonly onConsumeNavigationRequest?: () => void;
   readonly onNotify?: (
-    variant: 'general' | 'learning' | 'achievement',
+    variant: 'general' | 'learning' | 'achievement' | 'warning' | 'success',
     title: string,
     detail: string,
-    options?: { dedupeKey?: string; persistent?: boolean }
+    options?: {
+      dedupeKey?: string;
+      durationMs?: number;
+      recordInCentre?: boolean;
+      actionLabel?: string;
+      onAction?: () => void;
+    }
   ) => void;
+  readonly onCancelCourseNotifications?: (courseId: string) => void;
   readonly onAwardLearningXp?: (outcome: CompleteSessionOutcome, courseTitle: string) => void;
   readonly onOverviewRefreshed?: (overview: TodayLearningOverview) => void;
+  readonly onOpenLearningSettings?: () => void;
+  readonly onPlayingStateChange?: (playing: boolean) => void;
+}
+
+type LearnFilterTab = Extract<CourseStatus, 'active' | 'completed' | 'paused' | 'archived'> | 'repair_required';
+
+function needsCourseRepair(course: LearningCourseAggregate): boolean {
+  return course.integrityStatus !== 'ok' || course.metadataVerificationState !== 'verified';
 }
 
 export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
@@ -42,20 +55,20 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   requestedSessionId,
   onConsumeNavigationRequest,
   onNotify,
+  onCancelCourseNotifications,
   onAwardLearningXp,
   onOverviewRefreshed,
+  onOpenLearningSettings,
+  onPlayingStateChange,
 }) => {
   const [courses, setCourses] = useState<LearningCourseAggregate[]>([]);
   const [overview, setOverview] = useState<TodayLearningOverview | null>(null);
-  const [storageStatus, setStorageStatus] = useState<LearningStorageStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [filterTab, setFilterTab] = useState<CourseStatus>('active');
+  const [filterTab, setFilterTab] = useState<LearnFilterTab>('active');
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [showKeyConfig, setShowKeyConfig] = useState(false);
-  const [apiKeyDraft, setApiKeyDraft] = useState('');
-  const [keyBusy, setKeyBusy] = useState(false);
+  const [repairTarget, setRepairTarget] = useState<LearningCourseAggregate | null>(null);
 
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -63,24 +76,20 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   const refreshData = useCallback(async () => {
     if (!isTauriRuntime()) {
       setLoading(false);
-      setLoadError(
-        'Encrypted SQLCipher persistence requires launching inside ME. Desktop (me-desktop).'
-      );
+      setLoadError('Course storage requires launching inside ME. Desktop.');
       return;
     }
     try {
-      const [status, courseList, todayOv] = await Promise.all([
-        getLearningStorageStatus(),
+      const [courseList, todayOv] = await Promise.all([
         listCourses(),
         getTodayLearningOverview(),
       ]);
-      setStorageStatus(status);
       setCourses(courseList);
       setOverview(todayOv);
       setLoadError(null);
       onOverviewRefreshed?.(todayOv);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : String(err));
+      setLoadError(toUserFriendlyError(err));
     } finally {
       setLoading(false);
     }
@@ -90,7 +99,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     void refreshData();
   }, [refreshData]);
 
-  // Deep-link navigation from Today workspace directly into a course/session player
   useEffect(() => {
     if (!requestedCourseId && !requestedSessionId) return;
     if (loading) return;
@@ -113,116 +121,133 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     return selectedCourse.sessions.find((s) => s.id === activeSessionId) ?? null;
   }, [activeSessionId, selectedCourse]);
 
-  const filteredCourses = useMemo(
-    () => courses.filter((c) => c.status === filterTab),
-    [courses, filterTab]
-  );
+  const repairCourses = useMemo(() => courses.filter(needsCourseRepair), [courses]);
+
+  const filteredCourses = useMemo(() => {
+    if (filterTab === 'repair_required') {
+      return repairCourses;
+    }
+    return courses.filter((c) => !needsCourseRepair(c) && c.status === filterTab);
+  }, [courses, filterTab, repairCourses]);
 
   const continueTarget = useMemo(() => {
     if (!overview?.nextCourseId || !overview.nextSessionId) return null;
-    const c = courses.find((x) => x.id === overview.nextCourseId);
+    const c = courses.find((x) => x.id === overview.nextCourseId && !needsCourseRepair(x));
     const s = c?.sessions.find((x) => x.id === overview.nextSessionId);
     if (!c || !s) return null;
     return { course: c, session: s };
   }, [courses, overview]);
 
-  const handleSaveApiKey = async () => {
-    if (!apiKeyDraft.trim()) return;
-    setKeyBusy(true);
-    try {
-      const st = await setYouTubeApiKey(apiKeyDraft.trim());
-      setStorageStatus(st);
-      setApiKeyDraft('');
-      setShowKeyConfig(false);
-      onNotify?.(
-        'learning',
-        'YouTube API key sealed.',
-        'Stored encrypted via Windows DPAPI for playlist expansion.',
-        { persistent: true }
-      );
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setKeyBusy(false);
-    }
-  };
-
-  const handleClearApiKey = async () => {
-    setKeyBusy(true);
-    try {
-      const st = await clearYouTubeApiKey();
-      setStorageStatus(st);
-      setShowKeyConfig(false);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setKeyBusy(false);
-    }
-  };
-
   // Player Sub-view
   if (selectedCourse && activeSession) {
     return (
-      <LearningPlayerView
-        course={selectedCourse}
-        session={activeSession}
-        onBackToCourse={() => {
-          setActiveSessionId(null);
-          void refreshData();
-        }}
-        onSessionUpdated={async () => {
-          await refreshData();
-        }}
-        onSessionCompleted={(outcome) => {
-          onAwardLearningXp?.(outcome, selectedCourse.title);
-          onNotify?.(
-            'achievement',
-            outcome.courseCompleted ? 'Course completed.' : 'Learning session completed.',
-            `${selectedCourse.title} · ${outcome.sourceCoveragePercent}% verified coverage (+${outcome.xpEligibleMinutes} XP).`,
-            { dedupeKey: `learn_complete:${outcome.sessionId}`, persistent: true }
-          );
-        }}
-        onOpenNextSession={(nextId) => {
-          setActiveSessionId(nextId);
-          void refreshData();
-        }}
-      />
+      <>
+        <LearningPlayerView
+          course={selectedCourse}
+          session={activeSession}
+          onBackToCourse={() => {
+            setActiveSessionId(null);
+            onPlayingStateChange?.(false);
+            void refreshData();
+          }}
+          onPlayingStateChange={onPlayingStateChange}
+          onRequestRepair={(c) => setRepairTarget(c)}
+          onSessionUpdated={async () => {
+            await refreshData();
+          }}
+          onSessionCompleted={(outcome) => {
+            onCancelCourseNotifications?.(selectedCourse.id);
+            onAwardLearningXp?.(outcome, selectedCourse.title);
+            onNotify?.(
+              'achievement',
+              outcome.courseCompleted ? 'Course completed.' : 'Learning session completed.',
+              `${selectedCourse.title} · ${outcome.sourceCoveragePercent}% verified (+${outcome.xpEligibleMinutes} XP).`,
+              { dedupeKey: `learn_complete:${outcome.sessionId}`, durationMs: 4200 }
+            );
+          }}
+          onOpenNextSession={(nextId) => {
+            setActiveSessionId(nextId);
+            void refreshData();
+          }}
+        />
+        <CourseRepairModal
+          open={Boolean(repairTarget)}
+          course={repairTarget}
+          onClose={() => setRepairTarget(null)}
+          onRepaired={(repaired) => {
+            setCourses((prev) => prev.map((c) => (c.id === repaired.id ? repaired : c)));
+            setActiveSessionId(null);
+            onNotify?.(
+              'success',
+              'Course repaired.',
+              `${repaired.title} rebuilt (${repaired.totalSessionsCount} sessions).`,
+              { dedupeKey: `course:repaired:${repaired.id}`, durationMs: 4000 }
+            );
+            void refreshData();
+          }}
+        />
+      </>
     );
   }
 
   // Course Detail Sub-view
   if (selectedCourse) {
     return (
-      <CourseDetailView
-        course={selectedCourse}
-        onBack={() => {
-          setSelectedCourseId(null);
-          void refreshData();
-        }}
-        onOpenSession={(sess) => setActiveSessionId(sess.id)}
-        onCourseChanged={async (updated) => {
-          const fresh = await getCourseAggregate(updated.id);
-          setCourses((prev) => prev.map((c) => (c.id === fresh.id ? fresh : c)));
-          const ov = await getTodayLearningOverview();
-          setOverview(ov);
-          onOverviewRefreshed?.(ov);
-        }}
-        onCourseDeleted={async (id, title) => {
-          setSelectedCourseId(null);
-          setActiveSessionId(null);
-          setCourses((prev) => prev.filter((c) => c.id !== id));
-          const ov = await getTodayLearningOverview();
-          setOverview(ov);
-          onOverviewRefreshed?.(ov);
-          onNotify?.('general', 'Course deleted.', `Removed "${title}" from encrypted storage.`);
-        }}
-      />
+      <>
+        <CourseDetailView
+          course={selectedCourse}
+          onBack={() => {
+            setSelectedCourseId(null);
+            void refreshData();
+          }}
+          onOpenSession={(sess) => setActiveSessionId(sess.id)}
+          onRequestRepair={(c) => setRepairTarget(c)}
+          onCourseChanged={async (updated) => {
+            const fresh = await getCourseAggregate(updated.id);
+            if (fresh.status === 'paused' || fresh.status === 'archived') {
+              onCancelCourseNotifications?.(fresh.id);
+            }
+            setCourses((prev) => prev.map((c) => (c.id === fresh.id ? fresh : c)));
+            const ov = await getTodayLearningOverview();
+            setOverview(ov);
+            onOverviewRefreshed?.(ov);
+          }}
+          onCourseDeleted={async (id, title) => {
+            onCancelCourseNotifications?.(id);
+            setSelectedCourseId(null);
+            setActiveSessionId(null);
+            setCourses((prev) => prev.filter((c) => c.id !== id));
+            const ov = await getTodayLearningOverview();
+            setOverview(ov);
+            onOverviewRefreshed?.(ov);
+            onNotify?.('general', 'Course removed.', `"${title}" removed from your library.`, {
+              dedupeKey: `course:deleted:${id}`,
+              durationMs: 4000,
+            });
+          }}
+        />
+        <CourseRepairModal
+          open={Boolean(repairTarget)}
+          course={repairTarget}
+          onClose={() => setRepairTarget(null)}
+          onRepaired={(repaired) => {
+            setCourses((prev) => prev.map((c) => (c.id === repaired.id ? repaired : c)));
+            onNotify?.(
+              'success',
+              'Course verified & repaired.',
+              `${repaired.title} rebuilt (${repaired.totalSessionsCount} sessions).`,
+              { dedupeKey: `course:repaired:${repaired.id}`, durationMs: 4000 }
+            );
+            void refreshData();
+          }}
+        />
+      </>
     );
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Workspace Masthead */}
+      {/* Decluttered Clean Masthead */}
       <header
         style={{
           display: 'flex',
@@ -239,109 +264,56 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
           >
             LEARN.
           </h1>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '6px' }}>
-            <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              YouTube Courses & Scheduled Study Plans
-            </span>
-            {storageStatus && (
-              <span
-                className="type-mono"
-                title={storageStatus.encryptedCipher}
-                style={{
-                  fontSize: '0.68rem',
-                  padding: '2px 7px',
-                  borderRadius: '6px',
-                  background: 'var(--surface-elevated)',
-                  border: '1px solid var(--border-hairline)',
-                  color: 'var(--ink-muted)',
-                }}
-              >
-                SQLCipher DPAPI
-              </span>
-            )}
-          </div>
+          <p className="type-caption" style={{ margin: '6px 0 0', color: 'var(--ink-secondary)' }}>
+            Structured YouTube study plans and verified daily progress.
+          </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <MeButton
+          variant="learn"
+          icon="add"
+          data-testid="learn-add-course-btn"
+          onClick={() => setAddModalOpen(true)}
+        >
+          Add Course
+        </MeButton>
+      </header>
+
+      {/* Repair Required Alert Strip */}
+      {repairCourses.length > 0 && (
+        <div
+          role="alert"
+          data-testid="learn-repair-alert"
+          style={{
+            padding: '14px 18px',
+            borderRadius: '14px',
+            background: 'rgba(255, 89, 52, 0.14)',
+            border: '1px solid rgba(255, 89, 52, 0.35)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span className="type-caption" style={{ color: 'var(--me-vermilion)', fontWeight: 700 }}>
+            {repairCourses.length}{' '}
+            {repairCourses.length === 1 ? 'course needs' : 'courses need'} duration verification before study can resume.
+          </span>
           <MeButton
             variant="secondary"
             size="sm"
-            icon="settings"
-            onClick={() => setShowKeyConfig((v) => !v)}
+            data-testid="learn-repair-first-btn"
+            onClick={() => setRepairTarget(repairCourses[0])}
           >
-            {storageStatus?.apiKeyConfigured ? 'API Key Configured' : 'YouTube API Key'}
+            Repair {repairCourses[0].title.slice(0, 26)}
           </MeButton>
-          <MeButton
-            variant="learn"
-            icon="add"
-            onClick={() => setAddModalOpen(true)}
-          >
-            Add Course
-          </MeButton>
-        </div>
-      </header>
-
-      {/* Optional YouTube API Key Configuration Drawer */}
-      {showKeyConfig && (
-        <div
-          style={{
-            padding: '16px 18px',
-            borderRadius: 'var(--radius-secondary)',
-            background: 'var(--surface-elevated)',
-            border: '1px solid var(--border-strong)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-          }}
-        >
-          <div className="type-title" style={{ fontSize: '0.98rem' }}>
-            Optional YouTube Data API v3 Key (Sealed via Windows DPAPI)
-          </div>
-          <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
-            Used strictly from the native Rust backend to expand playlists and inspect video durations automatically. Never exposed to the frontend or stored in plaintext.
-          </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <input
-              type="password"
-              value={apiKeyDraft}
-              onChange={(e) => setApiKeyDraft(e.target.value)}
-              placeholder={
-                storageStatus?.apiKeyConfigured
-                  ? 'Enter new YouTube API v3 key to replace existing sealed key'
-                  : 'Paste YouTube Data API v3 key (AIza...)'
-              }
-              style={{
-                flex: '1 1 260px',
-                padding: '9px 12px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-strong)',
-                background: 'var(--surface-sunken)',
-              }}
-            />
-            <MeButton
-              variant="learn"
-              size="sm"
-              disabled={!apiKeyDraft.trim() || keyBusy}
-              onClick={() => void handleSaveApiKey()}
-            >
-              Seal Key
-            </MeButton>
-            {storageStatus?.apiKeyConfigured && (
-              <MeButton
-                variant="ghost"
-                size="sm"
-                disabled={keyBusy}
-                onClick={() => void handleClearApiKey()}
-              >
-                Remove Key
-              </MeButton>
-            )}
-          </div>
         </div>
       )}
 
       {loadError && (
         <div
+          role="alert"
           style={{
             padding: '14px 16px',
             borderRadius: '14px',
@@ -363,10 +335,9 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             color: 'var(--ink-secondary)',
           }}
         >
-          Unlocking encrypted learning vault...
+          Loading your learning plans...
         </div>
       ) : courses.length === 0 ? (
-        /* Authentic Empty State */
         <div
           style={{
             padding: '36px 28px',
@@ -394,10 +365,10 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             <MeIcon name="learn" size={22} color="#FFFFFF" />
           </div>
           <h2 className="type-title" style={{ margin: 0, fontSize: '1.45rem' }}>
-            Turn any YouTube video or playlist into a calm daily syllabus.
+            Turn any YouTube video or playlist into a structured daily syllabus.
           </h2>
           <p style={{ margin: 0, maxWidth: '580px', color: 'var(--ink-secondary)', fontSize: '0.94rem', lineHeight: 1.55 }}>
-            Paste an official YouTube link, choose how many minutes per day you want to commit, and study inside ME. with encrypted local checkpoints.
+            Paste a YouTube link, choose your daily study commitment or finish date, and resume right where you paused.
           </p>
           <MeButton variant="learn" icon="add" onClick={() => setAddModalOpen(true)}>
             Add Your First Course
@@ -405,7 +376,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
         </div>
       ) : (
         <>
-          {/* Hero Continue Learning + Stats Split */}
           <div
             style={{
               display: 'grid',
@@ -414,7 +384,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
               alignItems: 'stretch',
             }}
           >
-            {/* Hero Continue Learning Cobalt Card */}
             {continueTarget ? (
               <div
                 style={{
@@ -430,7 +399,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div className="type-kicker" style={{ color: 'rgba(255,255,255,0.82)' }}>
-                    CONTINUE LEARNING · SESSION {String(continueTarget.session.sessionNumber).padStart(2, '0')} OF{' '}
+                    UP NEXT · SESSION {String(continueTarget.session.sessionNumber).padStart(2, '0')} OF{' '}
                     {String(continueTarget.course.totalSessionsCount).padStart(2, '0')}
                   </div>
                   <h2 className="type-title" style={{ margin: 0, fontSize: '1.42rem', color: '#FFFFFF' }}>
@@ -439,17 +408,18 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                   <div style={{ fontSize: '0.92rem', color: 'rgba(255,255,255,0.9)' }}>
                     {continueTarget.session.title}
                   </div>
-                  <div className="type-mono" style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.78)' }}>
-                    {continueTarget.session.scheduledDateLocal} at {continueTarget.course.preferredStartTimeLocal} ·{' '}
+                  <div className="type-mono" style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.8)' }}>
+                    {formatDisplayDate(continueTarget.session.scheduledDateLocal)} · {continueTarget.course.preferredStartTimeLocal} ·{' '}
                     {continueTarget.course.checkpoints[continueTarget.session.id]
                       ? `Resume at ${formatSecondsClock(continueTarget.course.checkpoints[continueTarget.session.id].positionSec)}`
-                      : `Duration ${formatSecondsClock(continueTarget.session.totalDurationSec)}`}
+                      : formatHumanDuration(continueTarget.session.totalDurationSec)}
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
+                    data-testid="hero-start-session-btn"
                     onClick={() => {
                       setSelectedCourseId(continueTarget.course.id);
                       setActiveSessionId(continueTarget.session.id);
@@ -499,18 +469,24 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 }}
               >
                 <div className="type-kicker" style={{ color: 'var(--accent-complete)' }}>
-                  SYLLABUS CLEAR
+                  {repairCourses.length > 0 ? 'VERIFICATION NEEDED' : 'SYLLABUS CLEAR'}
                 </div>
                 <div className="type-title" style={{ fontSize: '1.25rem' }}>
-                  All active sessions are complete or paused.
+                  {repairCourses.length > 0
+                    ? 'Verify pending course durations to continue.'
+                    : 'All active sessions are complete or paused.'}
                 </div>
-                <MeButton variant="learn" size="sm" icon="add" onClick={() => setAddModalOpen(true)}>
-                  Add Another Course
+                <MeButton
+                  variant="learn"
+                  size="sm"
+                  icon="add"
+                  onClick={() => (repairCourses.length > 0 ? setRepairTarget(repairCourses[0]) : setAddModalOpen(true))}
+                >
+                  {repairCourses.length > 0 ? 'Verify & Repair Course' : 'Add Another Course'}
                 </MeButton>
               </div>
             )}
 
-            {/* Real Learning Overview & 7-Day Bars */}
             {overview && (
               <div
                 style={{
@@ -525,7 +501,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 }}
               >
                 <div className="type-kicker" style={{ color: 'var(--ink-muted)' }}>
-                  VERIFIED STUDY TELEMETRY
+                  WEEKLY STUDY CADENCE
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px' }}>
                   <div>
@@ -533,7 +509,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                       {Math.round(overview.stats.totalVerifiedLearningSec / 60)}m
                     </div>
                     <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                      Verified Watched
+                      Verified Study
                     </div>
                   </div>
                   <div>
@@ -554,7 +530,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                   </div>
                 </div>
 
-                {/* 7-day miniature study cadence bar strip */}
                 <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', height: '48px' }}>
                   {overview.stats.weeklyActivityMinutes.map((pt) => {
                     const maxM = Math.max(
@@ -565,7 +540,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                     return (
                       <div
                         key={pt.dateLocal}
-                        title={`${pt.dateLocal}: ${pt.minutes} min`}
+                        title={`${formatDisplayDate(pt.dateLocal)}: ${pt.minutes} min`}
                         style={{
                           flex: 1,
                           height: '100%',
@@ -596,17 +571,26 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             )}
           </div>
 
-          {/* Course Collection Filter Tabs */}
+          {/* Filter Tabs */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {(['active', 'completed', 'paused', 'archived'] as const).map((tab) => {
-                const count = courses.filter((c) => c.status === tab).length;
-                const active = filterTab === tab;
+              {(
+                [
+                  { id: 'active', label: 'Active', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'active').length },
+                  ...(repairCourses.length > 0
+                    ? [{ id: 'repair_required' as const, label: 'Needs Repair', count: repairCourses.length }]
+                    : []),
+                  { id: 'completed', label: 'Completed', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'completed').length },
+                  { id: 'paused', label: 'Paused', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'paused').length },
+                  { id: 'archived', label: 'Archived', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'archived').length },
+                ] as const
+              ).map((tab) => {
+                const active = filterTab === tab.id;
                 return (
                   <button
-                    key={tab}
+                    key={tab.id}
                     type="button"
-                    onClick={() => setFilterTab(tab)}
+                    onClick={() => setFilterTab(tab.id)}
                     style={{
                       padding: '7px 14px',
                       borderRadius: '10px',
@@ -620,7 +604,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                       cursor: 'pointer',
                     }}
                   >
-                    {tab.charAt(0).toUpperCase() + tab.slice(1)} ({count})
+                    {tab.label} ({tab.count})
                   </button>
                 );
               })}
@@ -636,7 +620,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                   fontSize: '0.9rem',
                 }}
               >
-                No {filterTab} courses right now.
+                No courses in this view.
               </div>
             ) : (
               <div
@@ -647,48 +631,73 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 }}
               >
                 {filteredCourses.map((c) => {
+                  const isRepair = needsCourseRepair(c);
                   const nextSess =
                     c.sessions.find((s) => s.state === 'in_progress' || s.state === 'ready') ??
                     c.sessions.find((s) => s.state !== 'completed');
                   return (
                     <div
                       key={c.id}
+                      data-testid={`course-card-${c.id}`}
                       style={{
                         padding: '18px',
                         borderRadius: 'var(--radius-secondary)',
                         background: 'var(--surface-elevated)',
-                        border: '1px solid var(--border-hairline)',
+                        border: isRepair
+                          ? '1px solid rgba(255, 89, 52, 0.45)'
+                          : '1px solid var(--border-hairline)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
                         gap: '14px',
                       }}
                     >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <div className="type-kicker" style={{ color: 'var(--ink-muted)' }}>
-                          {c.channelName} · {c.dailyTargetMinutes}M/DAY
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                          {c.thumbnailUrl && (
+                            <img
+                              src={c.thumbnailUrl}
+                              alt={c.title}
+                              style={{
+                                width: 68,
+                                height: 38,
+                                borderRadius: '8px',
+                                objectFit: 'cover',
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          <div style={{ minWidth: 0 }}>
+                            <div className="type-kicker" style={{ color: isRepair ? 'var(--me-vermilion)' : 'var(--ink-muted)' }}>
+                              {c.channelName} · {isRepair ? 'NEEDS REPAIR' : `${c.dailyTargetMinutes}M/DAY`}
+                            </div>
+                            <h3 className="type-title" style={{ margin: '2px 0 0', fontSize: '1.05rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {c.title}
+                            </h3>
+                          </div>
                         </div>
-                        <h3 className="type-title" style={{ margin: 0, fontSize: '1.08rem' }}>
-                          {c.title}
-                        </h3>
-                        <div className="type-mono" style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
-                          {c.completedSessionsCount}/{c.totalSessionsCount} sessions · {c.completionPercent}% covered
+
+                        <div className="type-mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+                          {c.completedSessionsCount}/{c.totalSessionsCount} sessions · {formatHumanDuration(c.totalDurationSec)}
                         </div>
+
                         <div
                           style={{
                             height: '5px',
                             borderRadius: '999px',
                             background: 'var(--surface-sunken)',
                             overflow: 'hidden',
-                            marginTop: '4px',
                           }}
                         >
                           <div
                             style={{
                               height: '100%',
                               width: `${Math.min(100, c.completionPercent)}%`,
-                              background:
-                                c.status === 'completed' ? 'var(--me-mineral)' : 'var(--me-cobalt)',
+                              background: isRepair
+                                ? 'var(--me-vermilion)'
+                                : c.status === 'completed'
+                                  ? 'var(--me-mineral)'
+                                  : 'var(--me-cobalt)',
                             }}
                           />
                         </div>
@@ -702,18 +711,28 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         >
                           Open Course
                         </MeButton>
-                        {nextSess && (
+                        {isRepair ? (
                           <MeButton
-                            variant="learn"
+                            variant="primary"
                             size="sm"
-                            icon="play"
-                            onClick={() => {
-                              setSelectedCourseId(c.id);
-                              setActiveSessionId(nextSess.id);
-                            }}
+                            onClick={() => setRepairTarget(c)}
                           >
-                            {c.checkpoints[nextSess.id] ? 'Resume' : 'Study'}
+                            Verify & Repair
                           </MeButton>
+                        ) : (
+                          nextSess && (
+                            <MeButton
+                              variant="learn"
+                              size="sm"
+                              icon="play"
+                              onClick={() => {
+                                setSelectedCourseId(c.id);
+                                setActiveSessionId(nextSess.id);
+                              }}
+                            >
+                              {c.checkpoints[nextSess.id] ? 'Resume' : 'Study'}
+                            </MeButton>
+                          )
                         )}
                       </div>
                     </div>
@@ -725,25 +744,36 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
         </>
       )}
 
-      {/* Guided 5-step Course Wizard */}
       <AddCourseModal
         open={addModalOpen}
         existingCourses={courses}
-        storageStatus={storageStatus}
         onClose={() => setAddModalOpen(false)}
-        onStorageStatusChange={(st) => setStorageStatus(st)}
-        onCreated={(created, action) => {
+        onOpenLearningSettings={onOpenLearningSettings}
+        onCreated={(created) => {
           setAddModalOpen(false);
           setCourses((prev) => [created, ...prev]);
           setSelectedCourseId(created.id);
-          if (action === 'start_session_1' && created.sessions[0]) {
-            setActiveSessionId(created.sessions[0].id);
-          }
           onNotify?.(
             'learning',
-            'Learning course scheduled.',
-            `${created.title} (${created.totalSessionsCount} sessions) saved to encrypted SQLCipher storage.`,
-            { dedupeKey: `course_created:${created.id}`, persistent: true }
+            'Course scheduled.',
+            `${created.title} · ${created.totalSessionsCount} sessions ready.`,
+            { dedupeKey: `course:created:${created.id}`, durationMs: 4200 }
+          );
+          void refreshData();
+        }}
+      />
+
+      <CourseRepairModal
+        open={Boolean(repairTarget)}
+        course={repairTarget}
+        onClose={() => setRepairTarget(null)}
+        onRepaired={(repaired) => {
+          setCourses((prev) => prev.map((c) => (c.id === repaired.id ? repaired : c)));
+          onNotify?.(
+            'success',
+            'Course verified & repaired.',
+            `${repaired.title} rebuilt (${repaired.totalSessionsCount} sessions).`,
+            { dedupeKey: `course:repaired:${repaired.id}`, durationMs: 4000 }
           );
           void refreshData();
         }}

@@ -5,10 +5,11 @@ import type {
   WeekdayIndex,
 } from '@me/contracts';
 import {
+  buildAuthoritativeLearningPlan,
   computeRemainingSourceBoundaries,
+  formatDisplayDate,
+  formatHumanDuration,
   formatSecondsClock,
-  generateLearningSchedule,
-  segmentOrderedVideos,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import {
@@ -18,6 +19,7 @@ import {
   getLocalIanaTimezone,
   getLocalTodayDateString,
   regenerateFutureSessions,
+  toUserFriendlyError,
   updateCourseMetaOrStatus,
   upsertCourseContentRef,
 } from './learningApi';
@@ -36,6 +38,7 @@ export interface CourseDetailViewProps {
   readonly course: LearningCourseAggregate;
   readonly onBack: () => void;
   readonly onOpenSession: (session: ScheduledLearningSession) => void;
+  readonly onRequestRepair?: (course: LearningCourseAggregate) => void;
   readonly onCourseChanged: (updated: LearningCourseAggregate) => Promise<void> | void;
   readonly onCourseDeleted: (courseId: string, courseTitle: string) => Promise<void> | void;
 }
@@ -65,9 +68,11 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
   course,
   onBack,
   onOpenSession,
+  onRequestRepair,
   onCourseChanged,
   onCourseDeleted,
 }) => {
+  const [manageOpen, setManageOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState(course.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -75,14 +80,17 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
   const [planDailyMin, setPlanDailyMin] = useState(course.dailyTargetMinutes);
   const [planWeekdays, setPlanWeekdays] = useState<WeekdayIndex[]>([...course.selectedWeekdays]);
   const [planTime, setPlanTime] = useState(course.preferredStartTimeLocal);
+  const [showAllSessions, setShowAllSessions] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Notes state
   const [noteTitle, setNoteTitle] = useState('');
   const [noteBody, setNoteBody] = useState('');
   const [noteAnchorMin, setNoteAnchorMin] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+
+  const needsRepair =
+    course.integrityStatus !== 'ok' || course.metadataVerificationState !== 'verified';
 
   const nextActionableSession =
     course.sessions.find((s) => s.state === 'in_progress' || s.state === 'ready') ??
@@ -97,7 +105,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
       setRenaming(false);
       await onCourseChanged(updated);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(toUserFriendlyError(err));
     } finally {
       setBusyAction(false);
     }
@@ -105,12 +113,13 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
 
   const handleToggleStatus = async (status: LearningCourseAggregate['status']) => {
     setBusyAction(true);
+    setManageOpen(false);
     setErrorMsg(null);
     try {
       const updated = await updateCourseMetaOrStatus(course.id, { status });
       await onCourseChanged(updated);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(toUserFriendlyError(err));
     } finally {
       setBusyAction(false);
     }
@@ -123,7 +132,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
       await deleteCourseAtomic(course.id);
       await onCourseDeleted(course.id, course.title);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(toUserFriendlyError(err));
       setBusyAction(false);
     }
   };
@@ -152,32 +161,28 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
       }
 
       const startNumber = completed.length + 1;
-      const planned = segmentOrderedVideos(remainingSources, {
-        dailyTargetMinutes: Math.max(1, planDailyMin),
-        startSessionNumber: startNumber,
-      });
-
-      const generated = generateLearningSchedule(
-        course.id,
-        createLearningId('plan'),
-        planned,
-        {
+      const generated = buildAuthoritativeLearningPlan({
+        courseId: course.id,
+        planId: createLearningId('plan'),
+        sources: remainingSources,
+        config: {
+          schedulingMode: 'fixed_duration',
           startDateLocal: getLocalTodayDateString(),
           selectedWeekdays: planWeekdays,
           preferredTimeLocal: planTime,
           timezoneId: course.timezoneId || getLocalIanaTimezone(),
+          allowPastStartToday: true,
         },
-        {
-          dailyMinutes: Math.max(1, planDailyMin),
-          nowLocalDate: getLocalTodayDateString(),
-        }
-      );
+        dailyMinutes: Math.max(5, planDailyMin),
+        startSessionNumber: startNumber,
+        nowLocalDate: getLocalTodayDateString(),
+      });
 
       const updated = await regenerateFutureSessions(course.id, generated);
       setEditingPlan(false);
       await onCourseChanged(updated);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(toUserFriendlyError(err));
     } finally {
       setBusyAction(false);
     }
@@ -204,7 +209,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
       setNoteAnchorMin('');
       await onCourseChanged(course);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(toUserFriendlyError(err));
     } finally {
       setSavingNote(false);
     }
@@ -215,84 +220,221 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
       await deleteCourseContentRef(noteId);
       await onCourseChanged(course);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(toUserFriendlyError(err));
     }
   };
 
+  const visibleSessions = showAllSessions ? course.sessions : course.sessions.slice(0, 12);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Top Bar */}
+      {/* Clean Decluttered Top Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
         <MeButton variant="secondary" size="sm" icon="previous" onClick={onBack}>
           All Courses
         </MeButton>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {nextActionableSession && (
+
+        <div style={{ position: 'relative', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {needsRepair && onRequestRepair ? (
             <MeButton
-              variant="learn"
+              variant="primary"
               size="sm"
-              icon="play"
-              onClick={() => onOpenSession(nextActionableSession)}
+              data-testid="detail-repair-btn"
+              onClick={() => onRequestRepair(course)}
             >
-              {course.checkpoints[nextActionableSession.id] ? 'Resume Study' : 'Start Next Session'}
+              Verify & Repair Course
             </MeButton>
+          ) : (
+            nextActionableSession && (
+              <MeButton
+                variant="learn"
+                size="sm"
+                icon="play"
+                data-testid="detail-primary-study-btn"
+                onClick={() => onOpenSession(nextActionableSession)}
+              >
+                {course.checkpoints[nextActionableSession.id] ? 'Resume Study' : 'Start Next Session'}
+              </MeButton>
+            )
           )}
+
           <MeButton
             variant="secondary"
             size="sm"
-            onClick={() => setEditingPlan((v) => !v)}
+            data-testid="detail-manage-toggle"
+            onClick={() => setManageOpen((v) => !v)}
           >
-            {editingPlan ? 'Cancel Schedule Edit' : 'Adjust Schedule'}
+            Manage ▾
           </MeButton>
-          <MeButton
-            variant="ghost"
-            size="sm"
-            onClick={() => setRenaming((v) => !v)}
-          >
-            Rename
-          </MeButton>
-          {course.status === 'active' && (
-            <MeButton
-              variant="ghost"
-              size="sm"
-              disabled={busyAction}
-              onClick={() => void handleToggleStatus('paused')}
+
+          {manageOpen && (
+            <div
+              role="menu"
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                right: 0,
+                width: 196,
+                background: 'var(--surface-elevated)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: '14px',
+                padding: '6px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+                zIndex: 60,
+              }}
             >
-              Pause
-            </MeButton>
+              {!needsRepair && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManageOpen(false);
+                    setEditingPlan((v) => !v);
+                  }}
+                  className="type-caption"
+                  style={{
+                    textAlign: 'left',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--ink-primary)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {editingPlan ? 'Close Schedule Editor' : 'Adjust Schedule'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setManageOpen(false);
+                  setRenaming((v) => !v);
+                }}
+                className="type-caption"
+                style={{
+                  textAlign: 'left',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--ink-primary)',
+                  cursor: 'pointer',
+                }}
+              >
+                Rename Course
+              </button>
+              {course.status === 'active' && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleToggleStatus('paused')}
+                  className="type-caption"
+                  style={{
+                    textAlign: 'left',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--ink-primary)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Pause Course
+                </button>
+              )}
+              {(course.status === 'paused' || course.status === 'archived') && !needsRepair && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleToggleStatus('active')}
+                  className="type-caption"
+                  style={{
+                    textAlign: 'left',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--ink-primary)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Resume Active
+                </button>
+              )}
+              {course.status !== 'archived' && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleToggleStatus('archived')}
+                  className="type-caption"
+                  style={{
+                    textAlign: 'left',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--ink-primary)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Archive Course
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="detail-delete-menu-btn"
+                onClick={() => {
+                  setManageOpen(false);
+                  setConfirmDelete((v) => !v);
+                }}
+                className="type-caption"
+                style={{
+                  textAlign: 'left',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--me-vermilion)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Delete Course
+              </button>
+            </div>
           )}
-          {(course.status === 'paused' || course.status === 'archived') && (
-            <MeButton
-              variant="ghost"
-              size="sm"
-              disabled={busyAction}
-              onClick={() => void handleToggleStatus('active')}
-            >
-              Resume Active
-            </MeButton>
-          )}
-          {course.status !== 'archived' && (
-            <MeButton
-              variant="ghost"
-              size="sm"
-              disabled={busyAction}
-              onClick={() => void handleToggleStatus('archived')}
-            >
-              Archive
-            </MeButton>
-          )}
-          <MeButton
-            variant="ghost"
-            size="sm"
-            onClick={() => setConfirmDelete((v) => !v)}
-            style={{ color: 'var(--me-vermilion)' }}
-          >
-            Delete
-          </MeButton>
         </div>
       </div>
 
-      {/* Inline Rename or Delete Confirmation */}
+      {needsRepair && (
+        <div
+          role="alert"
+          data-testid="detail-repair-banner"
+          style={{
+            padding: '14px 16px',
+            borderRadius: '14px',
+            background: 'rgba(255, 89, 52, 0.14)',
+            border: '1px solid rgba(255, 89, 52, 0.35)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span className="type-caption" style={{ color: 'var(--me-vermilion)', fontWeight: 700 }}>
+            {course.integrityReason ?? 'Course source duration must be verified before tracking completion or XP.'}
+          </span>
+          {onRequestRepair && (
+            <MeButton variant="secondary" size="sm" onClick={() => onRequestRepair(course)}>
+              Verify & Repair Now
+            </MeButton>
+          )}
+        </div>
+      )}
+
       {renaming && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input
@@ -304,6 +446,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
               borderRadius: '10px',
               border: '1px solid var(--border-strong)',
               background: 'var(--surface-sunken)',
+              color: 'var(--ink-primary)',
             }}
           />
           <MeButton variant="learn" size="sm" disabled={busyAction} onClick={() => void handleRename()}>
@@ -327,13 +470,19 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           }}
         >
           <span style={{ fontSize: '0.88rem' }}>
-            Permanently delete <strong>{course.title}</strong> and all scheduled sessions & checkpoints?
+            Permanently delete <strong>{course.title}</strong> and all scheduled sessions?
           </span>
           <div style={{ display: 'flex', gap: '8px' }}>
             <MeButton variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
               Cancel
             </MeButton>
-            <MeButton variant="primary" size="sm" disabled={busyAction} onClick={() => void handleDelete()}>
+            <MeButton
+              variant="primary"
+              size="sm"
+              data-testid="detail-confirm-delete-btn"
+              disabled={busyAction}
+              onClick={() => void handleDelete()}
+            >
               {busyAction ? 'Deleting...' : 'Confirm Delete'}
             </MeButton>
           </div>
@@ -344,7 +493,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         <div style={{ color: 'var(--me-vermilion)', fontSize: '0.85rem' }}>{errorMsg}</div>
       )}
 
-      {/* Hero Course Overview Card */}
+      {/* Hero Course Summary Card */}
       <div
         style={{
           padding: '22px',
@@ -356,25 +505,34 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           gap: '14px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <div style={{ minWidth: 0, flex: '1 1 300px' }}>
-            <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
-              {course.channelName} · {course.status.toUpperCase()} · {course.dailyTargetMinutes}M/DAY
-            </div>
-            <h2 className="type-title" style={{ margin: '6px 0 4px', fontSize: '1.5rem' }}>
-              {course.title}
-            </h2>
-            <div className="type-mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', wordBreak: 'break-all' }}>
-              {course.sourceUrl}
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '14px', alignItems: 'center', minWidth: 0, flex: '1 1 280px' }}>
+            {course.thumbnailUrl && (
+              <img
+                src={course.thumbnailUrl}
+                alt={course.title}
+                style={{ width: 92, height: 52, borderRadius: '10px', objectFit: 'cover', flexShrink: 0 }}
+              />
+            )}
+            <div style={{ minWidth: 0 }}>
+              <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
+                {course.channelName} · {course.dailyTargetMinutes}M/DAY
+              </div>
+              <h2 className="type-title" style={{ margin: '4px 0', fontSize: '1.42rem' }}>
+                {course.title}
+              </h2>
+              <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+                {formatHumanDuration(course.totalDurationSec)} total
+              </div>
             </div>
           </div>
+
           <div style={{ textAlign: 'right' }}>
-            <div className="type-title" style={{ fontSize: '1.8rem', color: 'var(--accent-learn)' }}>
+            <div className="type-title" style={{ fontSize: '1.7rem', color: 'var(--accent-learn)' }}>
               {course.completionPercent}%
             </div>
             <div className="type-mono" style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
-              {course.completedSessionsCount}/{course.totalSessionsCount} sessions ·{' '}
-              {formatSecondsClock(course.totalDurationSec)}
+              {course.completedSessionsCount}/{course.totalSessionsCount} sessions
             </div>
           </div>
         </div>
@@ -411,28 +569,29 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           }}
         >
           <div className="type-title" style={{ fontSize: '1rem' }}>
-            Regenerate Uncompleted Sessions (Completed History Preserved)
+            Adjust Remaining Study Schedule
           </div>
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <span className="type-caption">Daily Minutes</span>
               <input
                 type="number"
-                min={1}
-                max={240}
+                min={5}
+                max={360}
                 value={planDailyMin}
-                onChange={(e) => setPlanDailyMin(Math.max(1, Number.parseInt(e.target.value || '15', 10) || 15))}
+                onChange={(e) => setPlanDailyMin(Math.max(5, Number.parseInt(e.target.value || '30', 10) || 30))}
                 style={{
                   width: '90px',
                   padding: '8px 10px',
                   borderRadius: '8px',
                   border: '1px solid var(--border-strong)',
                   background: 'var(--surface-sunken)',
+                  color: 'var(--ink-primary)',
                 }}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <span className="type-caption">Preferred Time</span>
+              <span className="type-caption">Study Time</span>
               <input
                 type="time"
                 value={planTime}
@@ -442,6 +601,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                   borderRadius: '8px',
                   border: '1px solid var(--border-strong)',
                   background: 'var(--surface-sunken)',
+                  color: 'var(--ink-primary)',
                 }}
               />
             </label>
@@ -484,22 +644,21 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
               Cancel
             </MeButton>
             <MeButton variant="learn" size="sm" disabled={busyAction} onClick={() => void handleRegeneratePlan()}>
-              Regenerate Remaining Plan
+              Regenerate Future Sessions
             </MeButton>
           </div>
         </div>
       )}
 
-      {/* Sessions & Study Notes Split */}
+      {/* Sessions & Study Notes Responsive Split */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
           gap: '20px',
           alignItems: 'start',
         }}
       >
-        {/* Sessions List */}
         <div
           style={{
             padding: '18px',
@@ -511,10 +670,29 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             gap: '10px',
           }}
         >
-          <div className="type-title" style={{ fontSize: '1.02rem' }}>
-            Scheduled Sessions ({course.sessions.length})
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <div className="type-title" style={{ fontSize: '1.02rem' }}>
+              Scheduled Sessions ({course.sessions.length})
+            </div>
+            {course.sessions.length > 12 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSessions((v) => !v)}
+                className="type-caption"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--accent-learn)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {showAllSessions ? 'Show fewer' : `Show all ${course.sessions.length}`}
+              </button>
+            )}
           </div>
-          {course.sessions.map((sess) => {
+
+          {visibleSessions.map((sess) => {
             const meta = sessionStatusLabel(sess.state);
             const firstSeg = sess.segments[0];
             const lastSeg = sess.segments[sess.segments.length - 1];
@@ -534,7 +712,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                   flexWrap: 'wrap',
                 }}
               >
-                <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                <div style={{ minWidth: 0, flex: '1 1 190px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span
                       className="type-mono"
@@ -552,16 +730,17 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                     <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>{sess.title}</span>
                   </div>
                   <div className="type-mono" style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-                    {sess.scheduledDateLocal} ·{' '}
+                    {formatDisplayDate(sess.scheduledDateLocal)} · {formatHumanDuration(sess.totalDurationSec)}
                     {firstSeg && lastSeg
-                      ? `${formatSecondsClock(firstSeg.startSec)} -> ${formatSecondsClock(lastSeg.endSec)}`
+                      ? ` · ${formatSecondsClock(firstSeg.startSec)}–${formatSecondsClock(lastSeg.endSec)}`
                       : ''}
-                    {cp ? ` · Checkpoint ${formatSecondsClock(cp.positionSec)}` : ''}
+                    {cp ? ` · Paused at ${formatSecondsClock(cp.positionSec)}` : ''}
                   </div>
                 </div>
                 <MeButton
                   variant={sess.state === 'completed' ? 'ghost' : 'learn'}
                   size="sm"
+                  disabled={needsRepair}
                   onClick={() => onOpenSession(sess)}
                 >
                   {sess.state === 'completed'
@@ -590,18 +769,19 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           }}
         >
           <div className="type-title" style={{ fontSize: '1.02rem' }}>
-            Course Notes & References ({course.notes.length})
+            Study Notes ({course.notes.length})
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <input
               value={noteTitle}
               onChange={(e) => setNoteTitle(e.target.value)}
-              placeholder="Note heading (e.g. Async State Machine)"
+              placeholder="Note heading"
               style={{
                 padding: '9px 11px',
                 borderRadius: '9px',
                 border: '1px solid var(--border-strong)',
                 background: 'var(--surface-sunken)',
+                color: 'var(--ink-primary)',
                 fontSize: '0.85rem',
               }}
             />
@@ -615,6 +795,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 borderRadius: '9px',
                 border: '1px solid var(--border-strong)',
                 background: 'var(--surface-sunken)',
+                color: 'var(--ink-primary)',
                 fontSize: '0.85rem',
               }}
             />
@@ -624,13 +805,14 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 min={0}
                 value={noteAnchorMin}
                 onChange={(e) => setNoteAnchorMin(e.target.value)}
-                placeholder="Min anchor"
+                placeholder="Minute"
                 style={{
                   width: '104px',
                   padding: '7px 9px',
                   borderRadius: '8px',
                   border: '1px solid var(--border-strong)',
                   background: 'var(--surface-sunken)',
+                  color: 'var(--ink-primary)',
                   fontSize: '0.8rem',
                 }}
               />

@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
+  GlobalNotificationProvider,
+  useGlobalNotifications,
+} from './components/notifications/GlobalNotificationContext';
+import { FloatingNotificationRegion } from './components/notifications/NotificationSystem';
+import {
   LaunchSplashOverlay,
   type StartupAnimationMode,
 } from './components/shell/LaunchSplashOverlay';
@@ -26,6 +31,20 @@ function resolveInitialStartupMode(): StartupAnimationMode {
   }
   return 'cinematic';
 }
+
+const AppNotificationHost: React.FC<{ reducedMotion: boolean }> = ({ reducedMotion }) => {
+  const { activeFloating, dismissToast, pauseActiveTimer, resumeActiveTimer } =
+    useGlobalNotifications();
+  return (
+    <FloatingNotificationRegion
+      activeNotification={activeFloating}
+      onDismiss={dismissToast}
+      onPauseTimer={pauseActiveTimer}
+      onResumeTimer={resumeActiveTimer}
+      reducedMotion={reducedMotion}
+    />
+  );
+};
 
 export function App() {
   const params = new URLSearchParams(window.location.search);
@@ -71,6 +90,7 @@ export function App() {
 
   return (
     <MeMotionProvider forceReducedMotion={reducedMotion}>
+      <GlobalNotificationProvider>
       <WindowChromeStrip reducedMotion={reducedMotion} />
       <LaunchSplashOverlay
         mode={startupMode}
@@ -119,6 +139,8 @@ export function App() {
           }}
         />
       )}
+      {viewMode !== 'ds' && <AppNotificationHost reducedMotion={reducedMotion} />}
+      </GlobalNotificationProvider>
     </MeMotionProvider>
   );
 }

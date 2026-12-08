@@ -8,6 +8,33 @@ use std::sync::Mutex;
 use crate::migrations;
 use crate::vault_key;
 
+fn default_duration_source() -> String {
+    "youtube_oembed".to_string()
+}
+
+fn default_verification_state() -> String {
+    "verified".to_string()
+}
+
+fn default_provider() -> String {
+    "youtube_player".to_string()
+}
+
+fn default_scheduling_mode() -> String {
+    "fixed_duration".to_string()
+}
+
+fn default_policy_version() -> String {
+    "2026.03.1.1".to_string()
+}
+
+fn max_allowed_missing_sec(total_sec: u64) -> u64 {
+    if total_sec == 0 {
+        return 0;
+    }
+    2u64.min(total_sec / 100)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceVideoDto {
@@ -19,6 +46,10 @@ pub struct SourceVideoDto {
     pub duration_sec: u64,
     pub thumbnail_url: Option<String>,
     pub availability: String,
+    #[serde(default = "default_duration_source")]
+    pub duration_source: String,
+    #[serde(default)]
+    pub is_live_or_unbounded: bool,
     pub chapters: Option<Value>,
 }
 
@@ -71,6 +102,8 @@ pub struct LearningPlaybackCheckpointDto {
     pub playback_rate: f64,
     pub furthest_reached_sec: f64,
     pub last_player_state: i32,
+    #[serde(default)]
+    pub write_seq: u64,
     pub updated_at_utc: String,
 }
 
@@ -98,6 +131,14 @@ pub struct LearningCourseAggregateDto {
     pub channel_name: String,
     pub thumbnail_url: Option<String>,
     pub status: String,
+    pub metadata_verification_state: String,
+    pub metadata_provider: String,
+    pub metadata_verified_at_utc: Option<String>,
+    pub integrity_status: String,
+    pub integrity_reason: Option<String>,
+    pub scheduling_mode: String,
+    pub plan_version: u32,
+    pub policy_version: String,
     pub daily_target_minutes: u32,
     pub preferred_start_time_local: String,
     pub selected_weekdays: Vec<u8>,
@@ -153,6 +194,7 @@ pub struct LearningStatsSummaryDto {
 #[serde(rename_all = "camelCase")]
 pub struct TodayLearningOverviewDto {
     pub has_active_courses: bool,
+    pub repair_required_count: u32,
     pub next_course_id: Option<String>,
     pub next_course_title: Option<String>,
     pub next_course_thumbnail: Option<String>,
@@ -180,7 +222,49 @@ pub struct CreateCourseInput {
     pub normalized_source_key: String,
     pub channel_name: String,
     pub thumbnail_url: Option<String>,
+    #[serde(default = "default_verification_state")]
+    pub metadata_verification_state: String,
+    #[serde(default = "default_provider")]
+    pub metadata_provider: String,
+    pub metadata_verified_at_utc: Option<String>,
+    #[serde(default = "default_scheduling_mode")]
+    pub scheduling_mode: String,
+    #[serde(default = "default_policy_version")]
+    pub policy_version: String,
+    #[serde(default)]
+    pub config_hash: String,
     pub created_at_utc: String,
+    pub videos: Vec<SourceVideoDto>,
+    pub plan_id: String,
+    pub segmentation_mode: String,
+    pub daily_minutes: u32,
+    pub start_date_local: String,
+    pub estimated_completion_date_local: String,
+    pub target_completion_date_local: Option<String>,
+    pub selected_weekdays: Vec<u8>,
+    pub preferred_time_local: String,
+    pub timezone_id: String,
+    pub total_duration_sec: u64,
+    pub sessions: Vec<ScheduledLearningSessionDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairCourseInput {
+    pub course_id: String,
+    pub title: String,
+    pub channel_name: String,
+    pub thumbnail_url: Option<String>,
+    #[serde(default = "default_verification_state")]
+    pub metadata_verification_state: String,
+    #[serde(default = "default_provider")]
+    pub metadata_provider: String,
+    pub metadata_verified_at_utc: Option<String>,
+    #[serde(default = "default_scheduling_mode")]
+    pub scheduling_mode: String,
+    #[serde(default)]
+    pub config_hash: String,
+    pub updated_at_utc: String,
     pub videos: Vec<SourceVideoDto>,
     pub plan_id: String,
     pub segmentation_mode: String,
@@ -206,6 +290,8 @@ pub struct SaveCheckpointInput {
     pub playback_rate: f64,
     pub furthest_reached_sec: f64,
     pub last_player_state: i32,
+    #[serde(default)]
+    pub write_seq: u64,
     pub updated_at_utc: String,
 }
 
@@ -226,6 +312,8 @@ pub struct WatchTickPersistedSummary {
     pub session_id: String,
     pub actual_elapsed_sec: u64,
     pub verified_coverage_sec: u64,
+    pub missing_sec: u64,
+    pub allowed_missing_sec: u64,
     pub coverage_percent: u32,
     pub eligible_for_completion: bool,
 }
@@ -250,6 +338,21 @@ pub struct CompleteSessionOutcome {
     pub source_coverage_percent: u32,
     pub xp_pending_event_id: String,
     pub xp_eligible_minutes: u32,
+    pub xp_sync_state: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressionOutboxItemDto {
+    pub id: String,
+    pub course_id: String,
+    pub session_id: String,
+    pub event_id: String,
+    pub xp_eligible_minutes: u32,
+    pub status: String,
+    pub reason: Option<String>,
+    pub created_at_utc: String,
+    pub updated_at_utc: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -257,6 +360,10 @@ pub struct CompleteSessionOutcome {
 pub struct RegenerateFuturePlanInput {
     pub course_id: String,
     pub plan_id: String,
+    #[serde(default = "default_scheduling_mode")]
+    pub scheduling_mode: String,
+    #[serde(default)]
+    pub config_hash: String,
     pub segmentation_mode: String,
     pub daily_minutes: u32,
     pub start_date_local: String,
@@ -307,15 +414,22 @@ impl LearningStore {
         input: CreateCourseInput,
     ) -> Result<LearningCourseAggregateDto, String> {
         let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
-        if input.title.trim().is_empty() {
-            return Err("Course title cannot be empty.".to_string());
+        if !matches!(
+            input.scheduling_mode.as_str(),
+            "fixed_duration" | "target_deadline"
+        ) {
+            return Err("Invalid scheduling mode.".to_string());
         }
-        if input.videos.is_empty() || input.sessions.is_empty() || input.total_duration_sec == 0 {
-            return Err("Course must include at least one valid video and one scheduled session.".to_string());
-        }
-        if input.selected_weekdays.is_empty() {
-            return Err("Select at least one weekday for the learning schedule.".to_string());
-        }
+        let (integrity_status, initial_status) = validate_course_plan_invariants(
+            &input.title,
+            input.daily_minutes,
+            &input.selected_weekdays,
+            &input.metadata_verification_state,
+            input.total_duration_sec,
+            &input.videos,
+            &input.sessions,
+            true,
+        )?;
 
         let mut conn = self.open_conn()?;
         let tx = conn
@@ -335,8 +449,13 @@ impl LearningStore {
         }
 
         tx.execute(
-            "INSERT INTO courses (id, title, source_kind, normalized_source_key, canonical_url, channel_name, thumbnail_url, status, total_duration_sec, created_at_utc, updated_at_utc)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'active', ?8, ?9, ?9)",
+            "INSERT INTO courses (
+                id, title, source_kind, normalized_source_key, canonical_url, channel_name, thumbnail_url,
+                status, total_duration_sec, created_at_utc, updated_at_utc,
+                metadata_verification_state, metadata_provider, metadata_verified_at_utc,
+                integrity_status, integrity_reason, scheduling_mode, policy_version, plan_version
+             )
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, NULL, ?15, ?16, 1)",
             params![
                 input.id,
                 input.title.trim(),
@@ -345,8 +464,15 @@ impl LearningStore {
                 input.source_url,
                 input.channel_name,
                 input.thumbnail_url,
+                initial_status,
                 input.total_duration_sec as i64,
-                input.created_at_utc
+                input.created_at_utc,
+                input.metadata_verification_state,
+                input.metadata_provider,
+                input.metadata_verified_at_utc,
+                integrity_status,
+                input.scheduling_mode,
+                input.policy_version
             ],
         )
         .map_err(|e| format!("Failed inserting course: {e}"))?;
@@ -357,8 +483,8 @@ impl LearningStore {
                 .as_ref()
                 .map(|c| serde_json::to_string(c).unwrap_or_else(|_| "[]".to_string()));
             tx.execute(
-                "INSERT INTO source_videos (id, course_id, order_index, video_id, title, channel_name, duration_sec, thumbnail_url, availability, chapters_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO source_videos (id, course_id, order_index, video_id, title, channel_name, duration_sec, thumbnail_url, availability, chapters_json, duration_source, is_live_or_unbounded)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     v.id,
                     input.id,
@@ -369,7 +495,9 @@ impl LearningStore {
                     v.duration_sec as i64,
                     v.thumbnail_url,
                     v.availability,
-                    chapters_json
+                    chapters_json,
+                    v.duration_source,
+                    if v.is_live_or_unbounded { 1 } else { 0 }
                 ],
             )
             .map_err(|e| format!("Failed inserting source video: {e}"))?;
@@ -378,8 +506,8 @@ impl LearningStore {
         let weekdays_json =
             serde_json::to_string(&input.selected_weekdays).map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc)
-             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11)",
+            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash)
+             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13)",
             params![
                 input.plan_id,
                 input.id,
@@ -391,7 +519,9 @@ impl LearningStore {
                 input.preferred_time_local,
                 input.timezone_id,
                 input.target_completion_date_local,
-                input.created_at_utc
+                input.created_at_utc,
+                input.scheduling_mode,
+                input.config_hash
             ],
         )
         .map_err(|e| format!("Failed inserting learning plan: {e}"))?;
@@ -456,11 +586,12 @@ impl LearningStore {
     pub fn list_courses(&self, today_local_date: Option<&str>) -> Result<Vec<LearningCourseAggregateDto>, String> {
         let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
         let conn = self.open_conn()?;
+        audit_existing_courses_conn(&conn)?;
         if let Some(today) = today_local_date {
             reconcile_overdue_sessions(&conn, today)?;
         }
         let mut stmt = conn
-            .prepare("SELECT id FROM courses ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END, updated_at_utc DESC")
+            .prepare("SELECT id FROM courses ORDER BY CASE integrity_status WHEN 'repair_required' THEN 0 ELSE 1 END, CASE status WHEN 'active' THEN 1 WHEN 'paused' THEN 2 WHEN 'completed' THEN 3 ELSE 4 END, updated_at_utc DESC")
             .map_err(|e| format!("Failed listing courses: {e}"))?;
         let ids: Vec<String> = stmt
             .query_map([], |r| r.get(0))
@@ -482,6 +613,7 @@ impl LearningStore {
     ) -> Result<LearningCourseAggregateDto, String> {
         let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
         let conn = self.open_conn()?;
+        audit_existing_courses_conn(&conn)?;
         if let Some(today) = today_local_date {
             reconcile_overdue_sessions(&conn, today)?;
         }
@@ -499,9 +631,28 @@ impl LearningStore {
         let mut conn = self.open_conn()?;
         let tx = conn.transaction().map_err(|e| format!("Transaction failed: {e}"))?;
 
+        let existing_seq: i64 = tx
+            .query_row(
+                "SELECT write_seq FROM playback_checkpoints WHERE session_id = ?1",
+                params![input.session_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .unwrap_or(-1);
+
+        if input.write_seq > 0 && (input.write_seq as i64) <= existing_seq {
+            return Ok(());
+        }
+        let effective_seq = if input.write_seq > 0 {
+            input.write_seq as i64
+        } else {
+            existing_seq.max(0) + 1
+        };
+
         tx.execute(
-            "INSERT INTO playback_checkpoints (session_id, course_id, segment_id, video_id, position_sec, playback_rate, furthest_reached_sec, last_player_state, updated_at_utc)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO playback_checkpoints (session_id, course_id, segment_id, video_id, position_sec, playback_rate, furthest_reached_sec, last_player_state, write_seq, updated_at_utc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(session_id) DO UPDATE SET
                segment_id = excluded.segment_id,
                video_id = excluded.video_id,
@@ -509,6 +660,7 @@ impl LearningStore {
                playback_rate = excluded.playback_rate,
                furthest_reached_sec = MAX(playback_checkpoints.furthest_reached_sec, excluded.furthest_reached_sec),
                last_player_state = excluded.last_player_state,
+               write_seq = excluded.write_seq,
                updated_at_utc = excluded.updated_at_utc",
             params![
                 input.session_id,
@@ -519,6 +671,7 @@ impl LearningStore {
                 input.playback_rate,
                 input.furthest_reached_sec,
                 input.last_player_state,
+                effective_seq,
                 input.updated_at_utc
             ],
         )
@@ -553,9 +706,33 @@ impl LearningStore {
         {
             return Err("Invalid watched interval bounds.".to_string());
         }
+        if (input.end_sec - input.start_sec) > 20.0 {
+            return Err("Rejected suspicious bulk watch interval exceeding poll verification limit.".to_string());
+        }
 
         let mut conn = self.open_conn()?;
         let tx = conn.transaction().map_err(|e| format!("Transaction failed: {e}"))?;
+
+        let (seg_start, seg_end, integrity_status): (f64, f64, String) = tx
+            .query_row(
+                "SELECT seg.start_sec, seg.end_sec, c.integrity_status
+                 FROM learning_session_segments seg
+                 JOIN courses c ON c.id = seg.course_id
+                 WHERE seg.id = ?1 AND seg.session_id = ?2",
+                params![input.segment_id, input.session_id],
+                |r| Ok((r.get::<_, i64>(0)? as f64, r.get::<_, i64>(1)? as f64, r.get(2)?)),
+            )
+            .map_err(|_| "Session segment not found for watch recording.".to_string())?;
+
+        if integrity_status != "ok" {
+            return Err("Course requires verification or repair before recording watch completion.".to_string());
+        }
+
+        let clamped_start = input.start_sec.max(seg_start).min(seg_end);
+        let clamped_end = input.end_sec.max(seg_start).min(seg_end);
+        if clamped_end <= clamped_start {
+            return recompute_session_coverage_tx(&tx, &input.session_id);
+        }
 
         tx.execute(
             "INSERT INTO watched_intervals (session_id, segment_id, start_sec, end_sec, recorded_at_utc)
@@ -563,14 +740,14 @@ impl LearningStore {
             params![
                 input.session_id,
                 input.segment_id,
-                input.start_sec,
-                input.end_sec,
+                clamped_start,
+                clamped_end,
                 input.recorded_at_utc
             ],
         )
         .map_err(|e| format!("Failed inserting watched interval: {e}"))?;
 
-        let add_sec = input.add_elapsed_sec.max(0.0).min(30.0).round() as i64;
+        let add_sec = input.add_elapsed_sec.max(0.0).min(15.0).round() as i64;
         tx.execute(
             "UPDATE learning_sessions SET actual_elapsed_sec = actual_elapsed_sec + ?1 WHERE id = ?2",
             params![add_sec, input.session_id],
@@ -602,22 +779,31 @@ impl LearningStore {
         let mut conn = self.open_conn()?;
         let tx = conn.transaction().map_err(|e| format!("Transaction failed: {e}"))?;
 
-        let current_state: String = tx
+        let (current_state, integrity_status, ver_state): (String, String, String) = tx
             .query_row(
-                "SELECT state FROM learning_sessions WHERE id = ?1 AND course_id = ?2",
+                "SELECT ls.state, c.integrity_status, c.metadata_verification_state
+                 FROM learning_sessions ls
+                 JOIN courses c ON c.id = ls.course_id
+                 WHERE ls.id = ?1 AND ls.course_id = ?2",
                 params![input.session_id, input.course_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .map_err(|_| "Session not found for completion.".to_string())?;
+        if integrity_status != "ok" || ver_state != "verified" {
+            return Err("Verify or repair this course before completing sessions or claiming XP.".to_string());
+        }
         if current_state == "completed" {
             return Err("Session is already completed; duplicate XP emission blocked.".to_string());
         }
 
         let summary = recompute_session_coverage_tx(&tx, &input.session_id)?;
         if !summary.eligible_for_completion {
+            let total = summary.verified_coverage_sec + summary.missing_sec;
             return Err(format!(
-                "Verified coverage is {}%. Watch at least 90% of every segment in this session without skipping ahead.",
-                summary.coverage_percent
+                "{}s of this session remains unwatched ({}s / {}s verified). Watch the full session without skipping ahead.",
+                summary.missing_sec,
+                summary.verified_coverage_sec,
+                total
             ));
         }
 
@@ -631,9 +817,10 @@ impl LearningStore {
             .max(0) as u64;
 
         let bounded_min = actual_elapsed_sec.min(summary.verified_coverage_sec) / 60;
-        let xp_eligible_minutes = bounded_min.max(1) as u32;
+        let xp_eligible_minutes = bounded_min as u32;
         let xp_event_id = format!("learn_complete:{}", input.session_id);
         let comp_id = format!("comp_{}", input.session_id);
+        let outbox_id = format!("outbox_{}", input.session_id);
 
         tx.execute(
             "INSERT INTO learning_completions (id, session_id, course_id, completed_at_utc, verified_content_sec, actual_elapsed_sec, source_coverage_percent, xp_pending_event_id, xp_eligible_minutes, xp_sync_state)
@@ -653,6 +840,20 @@ impl LearningStore {
         .map_err(|e| format!("Failed recording session completion: {e}"))?;
 
         tx.execute(
+            "INSERT OR IGNORE INTO progression_outbox (id, course_id, session_id, event_id, xp_eligible_minutes, status, reason, created_at_utc, updated_at_utc)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'pending', NULL, ?6, ?6)",
+            params![
+                outbox_id,
+                input.course_id,
+                input.session_id,
+                xp_event_id,
+                xp_eligible_minutes as i64,
+                input.completed_at_utc
+            ],
+        )
+        .map_err(|e| format!("Failed recording durable XP outbox event: {e}"))?;
+
+        tx.execute(
             "UPDATE learning_sessions
              SET state = 'completed',
                  completed_at_utc = ?1,
@@ -670,7 +871,6 @@ impl LearningStore {
         )
         .map_err(|e| format!("Failed marking session completed: {e}"))?;
 
-        // Promote next upcoming session in the active plan to 'ready'
         let next_ready: Option<String> = tx
             .query_row(
                 "SELECT id FROM learning_sessions
@@ -720,7 +920,297 @@ impl LearningStore {
             source_coverage_percent: summary.coverage_percent,
             xp_pending_event_id: xp_event_id,
             xp_eligible_minutes,
+            xp_sync_state: "pending_progression_persistence".to_string(),
         })
+    }
+
+    pub fn flag_course_repair_required(
+        &self,
+        course_id: &str,
+        reason: &str,
+        updated_at_utc: &str,
+    ) -> Result<LearningCourseAggregateDto, String> {
+        let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let conn = self.open_conn()?;
+        conn.execute(
+            "UPDATE courses
+             SET integrity_status = 'repair_required',
+                 metadata_verification_state = 'repair_required',
+                 integrity_reason = ?1,
+                 updated_at_utc = ?2
+             WHERE id = ?3",
+            params![reason.trim(), updated_at_utc, course_id],
+        )
+        .map_err(|e| format!("Failed flagging course for repair: {e}"))?;
+        load_course_aggregate_conn(&conn, course_id)
+    }
+
+    pub fn repair_course_with_verified_metadata(
+        &self,
+        input: RepairCourseInput,
+    ) -> Result<LearningCourseAggregateDto, String> {
+        let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        if input.metadata_verification_state != "verified" {
+            return Err("Repair requires verified source durations from YouTube.".to_string());
+        }
+        if !matches!(
+            input.scheduling_mode.as_str(),
+            "fixed_duration" | "target_deadline"
+        ) {
+            return Err("Invalid scheduling mode during course repair.".to_string());
+        }
+        validate_course_plan_invariants(
+            &input.title,
+            input.daily_minutes,
+            &input.selected_weekdays,
+            &input.metadata_verification_state,
+            input.total_duration_sec,
+            &input.videos,
+            &input.sessions,
+            true,
+        )?;
+
+        let mut conn = self.open_conn()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("Failed starting repair transaction: {e}"))?;
+
+        let existing_exists: bool = tx
+            .query_row(
+                "SELECT 1 FROM courses WHERE id = ?1",
+                params![input.course_id],
+                |_| Ok(true),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .unwrap_or(false);
+        if !existing_exists {
+            return Err("Course to repair was not found.".to_string());
+        }
+
+        // Revoke any invalid historical completion & outbox claims linked to corrupted sessions
+        tx.execute(
+            "UPDATE learning_completions
+             SET xp_sync_state = 'corrected_revoked'
+             WHERE course_id = ?1",
+            params![input.course_id],
+        )
+        .map_err(|e| format!("Failed revoking stale completions during repair: {e}"))?;
+
+        tx.execute(
+            "UPDATE progression_outbox
+             SET status = 'revoked',
+                 reason = 'Course metadata repaired from invalid duration/schedule',
+                 updated_at_utc = ?1
+             WHERE course_id = ?2 AND status != 'revoked'",
+            params![input.updated_at_utc, input.course_id],
+        )
+        .map_err(|e| format!("Failed revoking outbox events during repair: {e}"))?;
+
+        // Clean broken checkpoints/intervals/sessions/videos while leaving notes (`course_content_refs`) intact!
+        tx.execute(
+            "DELETE FROM playback_checkpoints WHERE course_id = ?1",
+            params![input.course_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM learning_sessions WHERE course_id = ?1",
+            params![input.course_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM source_videos WHERE course_id = ?1",
+            params![input.course_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "UPDATE learning_plans SET is_active = 0 WHERE course_id = ?1",
+            params![input.course_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+        let next_ver: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) + 1 FROM learning_plans WHERE course_id = ?1",
+                params![input.course_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+
+        tx.execute(
+            "UPDATE courses
+             SET title = ?1,
+                 channel_name = ?2,
+                 thumbnail_url = ?3,
+                 status = 'active',
+                 total_duration_sec = ?4,
+                 metadata_verification_state = 'verified',
+                 metadata_provider = ?5,
+                 metadata_verified_at_utc = ?6,
+                 integrity_status = 'ok',
+                 integrity_reason = NULL,
+                 scheduling_mode = ?7,
+                 plan_version = ?8,
+                 updated_at_utc = ?9
+             WHERE id = ?10",
+            params![
+                input.title.trim(),
+                input.channel_name,
+                input.thumbnail_url,
+                input.total_duration_sec as i64,
+                input.metadata_provider,
+                input.metadata_verified_at_utc,
+                input.scheduling_mode,
+                next_ver,
+                input.updated_at_utc,
+                input.course_id
+            ],
+        )
+        .map_err(|e| format!("Failed updating repaired course: {e}"))?;
+
+        for v in &input.videos {
+            let chapters_json = v
+                .chapters
+                .as_ref()
+                .map(|c| serde_json::to_string(c).unwrap_or_else(|_| "[]".to_string()));
+            tx.execute(
+                "INSERT INTO source_videos (id, course_id, order_index, video_id, title, channel_name, duration_sec, thumbnail_url, availability, chapters_json, duration_source, is_live_or_unbounded)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    v.id,
+                    input.course_id,
+                    v.order_index as i64,
+                    v.video_id,
+                    v.title,
+                    v.channel_name,
+                    v.duration_sec as i64,
+                    v.thumbnail_url,
+                    v.availability,
+                    chapters_json,
+                    v.duration_source,
+                    if v.is_live_or_unbounded { 1 } else { 0 }
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        let weekdays_json =
+            serde_json::to_string(&input.selected_weekdays).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?14)",
+            params![
+                input.plan_id,
+                input.course_id,
+                next_ver,
+                input.segmentation_mode,
+                input.daily_minutes as i64,
+                input.start_date_local,
+                input.estimated_completion_date_local,
+                weekdays_json,
+                input.preferred_time_local,
+                input.timezone_id,
+                input.target_completion_date_local,
+                input.updated_at_utc,
+                input.scheduling_mode,
+                input.config_hash
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        for sess in &input.sessions {
+            tx.execute(
+                "INSERT INTO learning_sessions (id, course_id, plan_id, session_number, title, total_duration_sec, scheduled_date_local, scheduled_start_utc, scheduled_end_utc, timezone_id, state, completed_at_utc, actual_elapsed_sec, verified_coverage_sec, coverage_percent, assessment_status, xp_pending_event_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, 0, 0, 0, 'not_implemented', NULL)",
+                params![
+                    sess.id,
+                    input.course_id,
+                    input.plan_id,
+                    sess.session_number as i64,
+                    sess.title,
+                    sess.total_duration_sec as i64,
+                    sess.scheduled_date_local,
+                    sess.scheduled_start_utc,
+                    sess.scheduled_end_utc,
+                    sess.timezone_id,
+                    sess.state
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+
+            for seg in &sess.segments {
+                let pos_json = serde_json::to_string(&seg.source_position).map_err(|e| e.to_string())?;
+                tx.execute(
+                    "INSERT INTO learning_session_segments (id, session_id, course_id, order_index, source_video_id, video_id, video_title, start_sec, end_sec, duration_sec, chapter_label, source_position_json)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    params![
+                        seg.id,
+                        sess.id,
+                        input.course_id,
+                        seg.order_index as i64,
+                        seg.source_video_id,
+                        seg.video_id,
+                        seg.video_title,
+                        seg.start_sec as i64,
+                        seg.end_sec as i64,
+                        seg.duration_sec as i64,
+                        seg.chapter_label,
+                        pos_json
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+
+        tx.commit().map_err(|e| format!("Failed committing repair: {e}"))?;
+        load_course_aggregate_conn(&conn, &input.course_id)
+    }
+
+    pub fn list_progression_outbox(&self) -> Result<Vec<ProgressionOutboxItemDto>, String> {
+        let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let conn = self.open_conn()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, course_id, session_id, event_id, xp_eligible_minutes, status, reason, created_at_utc, updated_at_utc
+                 FROM progression_outbox
+                 ORDER BY created_at_utc ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(ProgressionOutboxItemDto {
+                    id: r.get(0)?,
+                    course_id: r.get(1)?,
+                    session_id: r.get(2)?,
+                    event_id: r.get(3)?,
+                    xp_eligible_minutes: r.get::<_, i64>(4)?.max(0) as u32,
+                    status: r.get(5)?,
+                    reason: r.get(6)?,
+                    created_at_utc: r.get(7)?,
+                    updated_at_utc: r.get(8)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        Ok(rows)
+    }
+
+    pub fn mark_progression_outbox_applied(
+        &self,
+        event_id: &str,
+        updated_at_utc: &str,
+    ) -> Result<(), String> {
+        let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let conn = self.open_conn()?;
+        conn.execute(
+            "UPDATE progression_outbox
+             SET status = 'applied', updated_at_utc = ?1
+             WHERE event_id = ?2 AND status = 'pending'",
+            params![updated_at_utc, event_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub fn update_course_meta_or_status(
@@ -827,8 +1317,8 @@ impl LearningStore {
         let weekdays_json =
             serde_json::to_string(&input.selected_weekdays).map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12)",
+            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?14)",
             params![
                 input.plan_id,
                 input.course_id,
@@ -841,7 +1331,9 @@ impl LearningStore {
                 input.preferred_time_local,
                 input.timezone_id,
                 input.target_completion_date_local,
-                input.updated_at_utc
+                input.updated_at_utc,
+                input.scheduling_mode,
+                input.config_hash
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -898,8 +1390,8 @@ impl LearningStore {
         }
 
         tx.execute(
-            "UPDATE courses SET updated_at_utc = ?1 WHERE id = ?2",
-            params![input.updated_at_utc, input.course_id],
+            "UPDATE courses SET scheduling_mode = ?1, plan_version = ?2, updated_at_utc = ?3 WHERE id = ?4",
+            params![input.scheduling_mode, next_ver, input.updated_at_utc, input.course_id],
         )
         .map_err(|e| e.to_string())?;
 
@@ -981,11 +1473,21 @@ impl LearningStore {
     ) -> Result<TodayLearningOverviewDto, String> {
         let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
         let conn = self.open_conn()?;
+        audit_existing_courses_conn(&conn)?;
         reconcile_overdue_sessions(&conn, today_local_date)?;
+
+        let repair_required_count: u32 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM courses WHERE integrity_status = 'repair_required'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(|e| e.to_string())?
+            .max(0) as u32;
 
         let active_courses_count: u32 = conn
             .query_row(
-                "SELECT COUNT(*) FROM courses WHERE status = 'active'",
+                "SELECT COUNT(*) FROM courses WHERE status = 'active' AND integrity_status = 'ok'",
                 [],
                 |r| r.get::<_, i64>(0),
             )
@@ -1027,7 +1529,7 @@ impl LearningStore {
                         s.title, s.scheduled_start_utc, s.scheduled_end_utc, s.total_duration_sec, s.state
                  FROM learning_sessions s
                  JOIN courses c ON c.id = s.course_id
-                 WHERE c.status = 'active'
+                 WHERE c.status = 'active' AND c.integrity_status = 'ok'
                    AND (s.scheduled_date_local = ?1 OR s.state IN ('in_progress', 'ready'))
                  ORDER BY CASE s.state WHEN 'in_progress' THEN 0 WHEN 'ready' THEN 1 WHEN 'upcoming' THEN 2 WHEN 'missed' THEN 3 ELSE 4 END,
                           s.scheduled_date_local ASC, s.session_number ASC",
@@ -1073,7 +1575,7 @@ impl LearningStore {
                         s.scheduled_date_local, s.total_duration_sec, s.verified_coverage_sec
                  FROM learning_sessions s
                  JOIN courses c ON c.id = s.course_id
-                 WHERE c.status = 'active' AND s.state != 'completed'
+                 WHERE c.status = 'active' AND c.integrity_status = 'ok' AND s.state != 'completed'
                  ORDER BY CASE s.state WHEN 'in_progress' THEN 0 WHEN 'ready' THEN 1 WHEN 'missed' THEN 2 WHEN 'upcoming' THEN 3 ELSE 4 END,
                           s.scheduled_date_local ASC, s.session_number ASC
                  LIMIT 1",
@@ -1164,6 +1666,7 @@ impl LearningStore {
 
             Ok(TodayLearningOverviewDto {
                 has_active_courses: active_courses_count > 0,
+                repair_required_count,
                 next_course_id: Some(c_id),
                 next_course_title: Some(c_title),
                 next_course_thumbnail: c_thumb,
@@ -1189,6 +1692,7 @@ impl LearningStore {
         } else {
             Ok(TodayLearningOverviewDto {
                 has_active_courses: active_courses_count > 0,
+                repair_required_count,
                 next_course_id: None,
                 next_course_title: None,
                 next_course_thumbnail: None,
@@ -1213,6 +1717,148 @@ impl LearningStore {
             })
         }
     }
+}
+
+fn validate_course_plan_invariants(
+    title: &str,
+    daily_minutes: u32,
+    selected_weekdays: &[u8],
+    verification_state: &str,
+    total_duration_sec: u64,
+    videos: &[SourceVideoDto],
+    sessions: &[ScheduledLearningSessionDto],
+    require_full_coverage: bool,
+) -> Result<(String, String), String> {
+    if title.trim().is_empty() {
+        return Err("Course title cannot be empty.".to_string());
+    }
+    if daily_minutes == 0 {
+        return Err("Daily study duration must be at least 1 minute.".to_string());
+    }
+    if selected_weekdays.is_empty() {
+        return Err("Select at least one weekday for the learning schedule.".to_string());
+    }
+    if !matches!(verification_state, "verified" | "provisional") {
+        return Err("Course duration must be verified before saving an active plan.".to_string());
+    }
+    if videos.is_empty() || sessions.is_empty() || total_duration_sec == 0 {
+        return Err("Course must include at least one valid video and one scheduled session.".to_string());
+    }
+
+    let mut available_by_id = HashMap::<&str, u64>::new();
+    let mut video_sum: u64 = 0;
+    for v in videos {
+        if v.availability == "available" {
+            if v.is_live_or_unbounded {
+                return Err(format!("Live stream \"{}\" cannot be scheduled as a finite course.", v.title));
+            }
+            if v.duration_sec == 0 {
+                return Err(format!("Source video \"{}\" duration could not be verified (>0s required).", v.title));
+            }
+            available_by_id.insert(v.id.as_str(), v.duration_sec);
+            video_sum += v.duration_sec;
+        }
+    }
+    if available_by_id.is_empty() || video_sum == 0 {
+        return Err("At least one playable video with verified duration is required.".to_string());
+    }
+    if video_sum != total_duration_sec {
+        return Err(format!(
+            "Total course duration ({total_duration_sec}s) does not match verified video sum ({video_sum}s)."
+        ));
+    }
+
+    let mut ranges_by_source = HashMap::<String, Vec<(u64, u64)>>::new();
+    let mut sessions_sum: u64 = 0;
+
+    for sess in sessions {
+        if sess.total_duration_sec == 0 || sess.segments.is_empty() {
+            return Err(format!("Session {} must have positive duration and segments.", sess.session_number));
+        }
+        let mut seg_sum: u64 = 0;
+        for seg in &sess.segments {
+            if seg.end_sec <= seg.start_sec || seg.duration_sec != seg.end_sec - seg.start_sec {
+                return Err(format!("Invalid segment bounds in session {}.", sess.session_number));
+            }
+            let max_dur = available_by_id
+                .get(seg.source_video_id.as_str())
+                .copied()
+                .ok_or_else(|| format!("Segment in session {} references unknown source video.", sess.session_number))?;
+            if seg.end_sec > max_dur {
+                return Err(format!(
+                    "Segment end {}s exceeds source video duration {}s.",
+                    seg.end_sec, max_dur
+                ));
+            }
+            seg_sum += seg.duration_sec;
+            ranges_by_source
+                .entry(seg.source_video_id.clone())
+                .or_default()
+                .push((seg.start_sec, seg.end_sec));
+        }
+        if seg_sum != sess.total_duration_sec {
+            return Err(format!("Session {} duration disagrees with segment sum.", sess.session_number));
+        }
+        sessions_sum += sess.total_duration_sec;
+    }
+
+    if require_full_coverage {
+        if sessions_sum > total_duration_sec || sessions_sum == 0 {
+            return Err(format!(
+                "Scheduled session duration ({sessions_sum}s) exceeds verified course length ({total_duration_sec}s)."
+            ));
+        }
+        for (sv_id, ranges) in &mut ranges_by_source {
+            ranges.sort_by_key(|r| r.0);
+            let mut cursor = ranges[0].0;
+            for &(s, e) in ranges.iter() {
+                if s != cursor {
+                    return Err(format!("Source video \"{sv_id}\" has overlapping or gapped segments at {cursor}s."));
+                }
+                cursor = e;
+            }
+            let expected_end = available_by_id[sv_id.as_str()];
+            if cursor != expected_end {
+                return Err(format!("Source video \"{sv_id}\" ends at {cursor}s instead of {expected_end}s."));
+            }
+        }
+    }
+
+    if verification_state == "provisional" {
+        Ok(("unverified_draft".to_string(), "paused".to_string()))
+    } else {
+        Ok(("ok".to_string(), "active".to_string()))
+    }
+}
+
+fn audit_existing_courses_conn(conn: &Connection) -> Result<(), String> {
+    conn.execute(
+        "UPDATE courses
+         SET integrity_status = 'repair_required',
+             metadata_verification_state = 'repair_required',
+             integrity_reason = 'Course metadata or completion history failed validation and must be repaired.'
+         WHERE integrity_status = 'ok'
+           AND (
+             total_duration_sec <= 1
+             OR total_duration_sec != COALESCE((
+                 SELECT SUM(sv.duration_sec)
+                 FROM source_videos sv
+                 WHERE sv.course_id = courses.id AND sv.availability = 'available'
+             ), 0)
+             OR NOT EXISTS (
+                 SELECT 1 FROM learning_session_segments seg WHERE seg.course_id = courses.id
+             )
+             OR EXISTS (
+                 SELECT 1 FROM learning_sessions ls
+                 WHERE ls.course_id = courses.id
+                   AND ls.state = 'completed'
+                   AND (ls.total_duration_sec - ls.verified_coverage_sec) > MIN(2, ls.total_duration_sec / 100)
+             )
+           )",
+        [],
+    )
+    .map_err(|e| format!("Failed auditing existing courses: {e}"))?;
+    Ok(())
 }
 
 fn reconcile_overdue_sessions(conn: &Connection, today_local_date: &str) -> Result<(), String> {
@@ -1304,7 +1950,7 @@ fn recompute_session_coverage_tx(
 
     let mut total_dur = 0u64;
     let mut total_cov = 0u64;
-    let mut all_segs_90 = !segs.is_empty();
+    let mut all_segs_within_tolerance = !segs.is_empty();
 
     for (seg_id, s_start, s_end, seg_dur) in segs {
         let mut iv_stmt = conn
@@ -1322,13 +1968,18 @@ fn recompute_session_coverage_tx(
             .map(|(a, b)| (b - a).max(0.0))
             .sum::<f64>()
             .round() as u64;
-        let seg_pct = ((covered_sec as f64 / seg_dur as f64) * 100.0).round().min(100.0) as u32;
-        if seg_pct < 90 {
-            all_segs_90 = false;
+        let capped_cov = covered_sec.min(seg_dur);
+        let seg_tol = max_allowed_missing_sec(seg_dur);
+        let seg_missing = seg_dur.saturating_sub(capped_cov);
+        if capped_cov == 0 || seg_missing > seg_tol {
+            all_segs_within_tolerance = false;
         }
         total_dur += seg_dur;
-        total_cov += covered_sec.min(seg_dur);
+        total_cov += capped_cov;
     }
+
+    let allowed_missing_sec = max_allowed_missing_sec(total_dur);
+    let missing_sec = total_dur.saturating_sub(total_cov);
 
     let overall_pct = if total_dur > 0 {
         ((total_cov as f64 / total_dur as f64) * 100.0)
@@ -1342,8 +1993,10 @@ fn recompute_session_coverage_tx(
         session_id: session_id.to_string(),
         actual_elapsed_sec,
         verified_coverage_sec: total_cov,
+        missing_sec,
+        allowed_missing_sec,
         coverage_percent: overall_pct,
-        eligible_for_completion: all_segs_90 && overall_pct >= 90,
+        eligible_for_completion: all_segs_within_tolerance && missing_sec <= allowed_missing_sec,
     })
 }
 
@@ -1363,6 +2016,14 @@ fn load_course_aggregate_conn(
         total_duration_sec,
         created_at_utc,
         updated_at_utc,
+        metadata_verification_state,
+        metadata_provider,
+        metadata_verified_at_utc,
+        integrity_status,
+        integrity_reason,
+        scheduling_mode,
+        plan_version,
+        policy_version,
     ): (
         String,
         String,
@@ -1375,9 +2036,18 @@ fn load_course_aggregate_conn(
         u64,
         String,
         String,
+        String,
+        String,
+        Option<String>,
+        String,
+        Option<String>,
+        String,
+        u32,
+        String,
     ) = conn
         .query_row(
-            "SELECT id, title, source_kind, normalized_source_key, canonical_url, channel_name, thumbnail_url, status, total_duration_sec, created_at_utc, updated_at_utc
+            "SELECT id, title, source_kind, normalized_source_key, canonical_url, channel_name, thumbnail_url, status, total_duration_sec, created_at_utc, updated_at_utc,
+                    metadata_verification_state, metadata_provider, metadata_verified_at_utc, integrity_status, integrity_reason, scheduling_mode, plan_version, policy_version
              FROM courses WHERE id = ?1",
             params![course_id],
             |r| {
@@ -1393,6 +2063,14 @@ fn load_course_aggregate_conn(
                     r.get::<_, i64>(8)?.max(0) as u64,
                     r.get(9)?,
                     r.get(10)?,
+                    r.get(11)?,
+                    r.get(12)?,
+                    r.get(13)?,
+                    r.get(14)?,
+                    r.get(15)?,
+                    r.get(16)?,
+                    r.get::<_, i64>(17)?.max(1) as u32,
+                    r.get(18)?,
                 ))
             },
         )
@@ -1429,7 +2107,7 @@ fn load_course_aggregate_conn(
 
     let mut v_stmt = conn
         .prepare(
-            "SELECT id, order_index, video_id, title, channel_name, duration_sec, thumbnail_url, availability, chapters_json
+            "SELECT id, order_index, video_id, title, channel_name, duration_sec, thumbnail_url, availability, chapters_json, duration_source, is_live_or_unbounded
              FROM source_videos WHERE course_id = ?1 ORDER BY order_index ASC",
         )
         .map_err(|e| e.to_string())?;
@@ -1447,6 +2125,8 @@ fn load_course_aggregate_conn(
                 thumbnail_url: r.get(6)?,
                 availability: r.get(7)?,
                 chapters,
+                duration_source: r.get(9)?,
+                is_live_or_unbounded: r.get::<_, i64>(10)? != 0,
             })
         })
         .map_err(|e| e.to_string())?
@@ -1563,7 +2243,7 @@ fn load_course_aggregate_conn(
 
     let mut cp_stmt = conn
         .prepare(
-            "SELECT session_id, course_id, segment_id, video_id, position_sec, playback_rate, furthest_reached_sec, last_player_state, updated_at_utc
+            "SELECT session_id, course_id, segment_id, video_id, position_sec, playback_rate, furthest_reached_sec, last_player_state, write_seq, updated_at_utc
              FROM playback_checkpoints WHERE course_id = ?1",
         )
         .map_err(|e| e.to_string())?;
@@ -1579,7 +2259,8 @@ fn load_course_aggregate_conn(
                 playback_rate: r.get(5)?,
                 furthest_reached_sec: r.get(6)?,
                 last_player_state: r.get(7)?,
-                updated_at_utc: r.get(8)?,
+                write_seq: r.get::<_, i64>(8)?.max(0) as u64,
+                updated_at_utc: r.get(9)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -1629,6 +2310,14 @@ fn load_course_aggregate_conn(
         channel_name,
         thumbnail_url,
         status,
+        metadata_verification_state,
+        metadata_provider,
+        metadata_verified_at_utc,
+        integrity_status,
+        integrity_reason,
+        scheduling_mode,
+        plan_version,
+        policy_version,
         daily_target_minutes,
         preferred_start_time_local,
         selected_weekdays,
@@ -1672,6 +2361,12 @@ mod tests {
             normalized_source_key: "yt:video:M7lc1UVf-VE".into(),
             channel_name: "Google Developers".into(),
             thumbnail_url: None,
+            metadata_verification_state: "verified".into(),
+            metadata_provider: "youtube_player".into(),
+            metadata_verified_at_utc: Some("2026-12-08T10:00:00Z".into()),
+            scheduling_mode: "fixed_duration".into(),
+            policy_version: "2026.03.1.1".into(),
+            config_hash: "cfg_sample01".into(),
             created_at_utc: "2026-12-08T10:00:00Z".into(),
             videos: vec![SourceVideoDto {
                 id: "sv_1".into(),
@@ -1682,6 +2377,8 @@ mod tests {
                 duration_sec: 120,
                 thumbnail_url: None,
                 availability: "available".into(),
+                duration_source: "youtube_player".into(),
+                is_live_or_unbounded: false,
                 chapters: None,
             }],
             plan_id: "plan_1".into(),
@@ -1736,6 +2433,7 @@ mod tests {
         // 1. Atomic creation + persistence
         let created = store.create_course_with_plan(sample_course_input()).unwrap();
         assert_eq!(created.sessions.len(), 1);
+        assert_eq!(created.integrity_status, "ok");
 
         // Verify encrypted SQLite file is unreadable without key (wrong key rejection!)
         let raw_conn = Connection::open(&store.db_path).unwrap();
@@ -1748,7 +2446,7 @@ mod tests {
         // 2. Reject invalid transaction (duplicate key & empty title) cleanly without corruption
         assert!(store.create_course_with_plan(sample_course_input()).is_err());
 
-        // 3. Checkpoint + watched intervals survive simulated restart (new LearningStore handle)
+        // 3. Monotonic checkpoint sequence prevents out-of-order regression
         store
             .save_playback_checkpoint(SaveCheckpointInput {
                 session_id: "sess_1".into(),
@@ -1759,24 +2457,53 @@ mod tests {
                 playback_rate: 1.0,
                 furthest_reached_sec: 64.5,
                 last_player_state: 2,
+                write_seq: 5,
                 updated_at_utc: "2026-12-08T10:05:00Z".into(),
             })
             .unwrap();
+        store
+            .save_playback_checkpoint(SaveCheckpointInput {
+                session_id: "sess_1".into(),
+                course_id: "course_rust_1".into(),
+                segment_id: "seg_1".into(),
+                video_id: "M7lc1UVf-VE".into(),
+                position_sec: 12.0,
+                playback_rate: 1.0,
+                furthest_reached_sec: 12.0,
+                last_player_state: 1,
+                write_seq: 3,
+                updated_at_utc: "2026-12-08T10:04:00Z".into(),
+            })
+            .unwrap();
 
-        let tick1 = store
+        // Record watched intervals in realistic <=10s poll ticks
+        for chunk in 0..10 {
+            let s = (chunk * 11) as f64;
+            let e = (s + 11.0).min(110.0);
+            store
+                .record_watched_interval(RecordWatchTickInput {
+                    session_id: "sess_1".into(),
+                    segment_id: "seg_1".into(),
+                    start_sec: s,
+                    end_sec: e,
+                    add_elapsed_sec: e - s,
+                    recorded_at_utc: "2026-12-08T10:05:00Z".into(),
+                })
+                .unwrap();
+        }
+        // Reject spoofed bulk single interval (>20s span)
+        assert!(store
             .record_watched_interval(RecordWatchTickInput {
                 session_id: "sess_1".into(),
                 segment_id: "seg_1".into(),
                 start_sec: 0.0,
-                end_sec: 65.0,
-                add_elapsed_sec: 65.0,
-                recorded_at_utc: "2026-12-08T10:05:00Z".into(),
+                end_sec: 120.0,
+                add_elapsed_sec: 1.0,
+                recorded_at_utc: "2026-12-08T10:05:05Z".into(),
             })
-            .unwrap();
-        assert_eq!(tick1.coverage_percent, 54);
-        assert!(!tick1.eligible_for_completion);
+            .is_err());
 
-        // Completion blocked at 54% coverage
+        // Completion BLOCKED at 92% (110/120) — old 90% loophole eliminated!
         assert!(store
             .complete_learning_session(CompleteSessionInput {
                 session_id: "sess_1".into(),
@@ -1785,26 +2512,27 @@ mod tests {
             })
             .is_err());
 
-        // Fresh store simulates process restart -> checkpoint & progress intact!
+        // Fresh store simulates process restart -> monotonic write_seq=5 checkpoint intact!
         let reopened_store = LearningStore::new(&dir);
         let reloaded = reopened_store
             .get_course_aggregate("course_rust_1", Some("2026-12-08"))
             .unwrap();
         assert_eq!(reloaded.checkpoints["sess_1"].position_sec, 64.5);
+        assert_eq!(reloaded.checkpoints["sess_1"].write_seq, 5);
         assert_eq!(reloaded.sessions[0].state, "in_progress");
 
-        // Cover remaining interval cleanly and complete session
-        let tick2 = reopened_store
+        // Complete remaining up to 119/120 (within min(2, floor(120*0.01)) = 1s tolerance)
+        let tick_final = reopened_store
             .record_watched_interval(RecordWatchTickInput {
                 session_id: "sess_1".into(),
                 segment_id: "seg_1".into(),
-                start_sec: 65.0,
-                end_sec: 118.0,
-                add_elapsed_sec: 55.0,
+                start_sec: 110.0,
+                end_sec: 119.0,
+                add_elapsed_sec: 9.0,
                 recorded_at_utc: "2026-12-08T10:06:00Z".into(),
             })
             .unwrap();
-        assert!(tick2.eligible_for_completion);
+        assert!(tick_final.eligible_for_completion);
 
         let comp = reopened_store
             .complete_learning_session(CompleteSessionInput {
@@ -1815,6 +2543,14 @@ mod tests {
             .unwrap();
         assert!(comp.course_completed);
         assert_eq!(comp.xp_eligible_minutes, 1);
+        assert_eq!(comp.xp_sync_state, "pending_progression_persistence");
+
+        let outbox = reopened_store.list_progression_outbox().unwrap();
+        assert_eq!(outbox.len(), 1);
+        assert_eq!(outbox[0].status, "pending");
+        reopened_store
+            .mark_progression_outbox_applied(&comp.xp_pending_event_id, "2026-12-08T10:06:06Z")
+            .unwrap();
 
         // Note + Overview + Pause/Archive + Atomic Delete
         reopened_store
@@ -1841,6 +2577,243 @@ mod tests {
             .unwrap();
         reopened_store.delete_course_atomic("course_rust_1").unwrap();
         assert!(reopened_store.list_courses(None).unwrap().is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrates_corrupted_v1_one_second_course_preserves_notes_and_repairs_transactionally() {
+        let dir = test_app_dir("v1_repair");
+        let vault_dir = dir.join("vault");
+        let db_path = dir.join("me_learning.db");
+        fs::create_dir_all(&vault_dir).unwrap();
+
+        // Seed an exact Phase 03.1 v1 SQLCipher DB with the broken 1s e5ExoaAJtxc course + fake completion + user note
+        let key = vault_key::ensure_database_key(&vault_dir, &db_path).unwrap();
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&format!("PRAGMA key = \"{}\";", key.as_sqlcipher_pragma_hex()))
+                .unwrap();
+            conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+            conn.execute_batch(include_str!("../migrations/0001_learning_foundation.sql"))
+                .unwrap();
+            conn.execute_batch(
+                "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at_utc TEXT NOT NULL);
+                 INSERT INTO schema_migrations VALUES (1, '0001_learning_foundation', 'epoch-1');",
+            )
+            .unwrap();
+            conn.execute_batch(
+                "INSERT INTO courses VALUES ('c_bad', 'Learn AI From Zero in 2027', 'youtube_video', 'yt:video:e5ExoaAJtxc', 'https://www.youtube.com/watch?v=e5ExoaAJtxc', 'Kamran AI Insights', NULL, 'completed', 1, '2026-12-01T10:00:00Z', '2026-12-01T10:01:00Z');
+                 INSERT INTO source_videos VALUES ('sv_bad', 'c_bad', 0, 'e5ExoaAJtxc', 'Learn AI From Zero in 2027', 'Kamran AI Insights', 1, NULL, 'available', NULL);
+                 INSERT INTO learning_plans VALUES ('p_bad', 'c_bad', 1, 'fixed_duration', 30, '2026-12-01', '2026-12-01', '[1,2,3,4,5]', '19:30', 'UTC', NULL, 1, '2026-12-01T10:00:00Z');
+                 INSERT INTO learning_sessions VALUES ('s_bad', 'c_bad', 'p_bad', 1, 'Session 01', 1, '2026-12-01', '2026-12-01T19:30:00Z', '2026-12-01T19:30:01Z', 'UTC', 'completed', '2026-12-01T10:01:00Z', 1, 1, 100, 'not_implemented', 'learn_complete:s_bad');
+                 INSERT INTO learning_session_segments VALUES ('seg_bad', 's_bad', 'c_bad', 0, 'sv_bad', 'e5ExoaAJtxc', 'Learn AI', 0, 1, 1, NULL, '{\"kind\":\"video_seconds\",\"videoId\":\"e5ExoaAJtxc\",\"positionSec\":0}');
+                 INSERT INTO learning_completions VALUES ('comp_bad', 's_bad', 'c_bad', '2026-12-01T10:01:00Z', 1, 1, 100, 'learn_complete:s_bad', 1, 'pending_progression_persistence');
+                 INSERT INTO course_content_refs VALUES ('note_preserve', 'c_bad', 's_bad', 'user_notes', 'Important note', 'Do not lose this user note during repair!', 0, '2026-12-01T10:00:30Z', '2026-12-01T10:00:30Z');",
+            )
+            .unwrap();
+        }
+
+        // Open through LearningStore -> triggers pre_v2 backup + v2 migration + auto repair_required flagging
+        let store = LearningStore::new(&dir);
+        let courses = store.list_courses(Some("2026-12-08")).unwrap();
+        assert_eq!(courses.len(), 1);
+        assert_eq!(courses[0].integrity_status, "repair_required");
+        assert_eq!(courses[0].metadata_verification_state, "repair_required");
+        assert_eq!(courses[0].notes.len(), 1);
+        assert!(dir.join("backups").read_dir().unwrap().count() >= 1);
+
+        let overview = store
+            .get_today_learning_overview("2026-12-08", &["2026-12-08".into()])
+            .unwrap();
+        assert_eq!(overview.repair_required_count, 1);
+
+        // Failed invalid repair must roll back atomically leaving repair_required + note intact!
+        assert!(store
+            .repair_course_with_verified_metadata(RepairCourseInput {
+                course_id: "c_bad".into(),
+                title: "Learn AI From Zero in 2027".into(),
+                channel_name: "Kamran AI Insights".into(),
+                thumbnail_url: None,
+                metadata_verification_state: "provisional".into(),
+                metadata_provider: "manual".into(),
+                metadata_verified_at_utc: None,
+                scheduling_mode: "fixed_duration".into(),
+                config_hash: "bad".into(),
+                updated_at_utc: "2026-12-08T12:00:00Z".into(),
+                videos: vec![],
+                plan_id: "p_fail".into(),
+                segmentation_mode: "fixed_duration".into(),
+                daily_minutes: 30,
+                start_date_local: "2026-12-08".into(),
+                estimated_completion_date_local: "2026-12-08".into(),
+                target_completion_date_local: None,
+                selected_weekdays: vec![1, 2, 3, 4, 5],
+                preferred_time_local: "19:30".into(),
+                timezone_id: "UTC".into(),
+                total_duration_sec: 1,
+                sessions: vec![],
+            })
+            .is_err());
+
+        // Real transactional repair to 99112s (56 x 30m sessions)
+        let mut sessions = Vec::new();
+        for i in 0..56u32 {
+            let start = (i as u64) * 1800;
+            let end = (start + 1800).min(99112);
+            let dur = end - start;
+            sessions.push(ScheduledLearningSessionDto {
+                id: format!("sess_rep_{i}"),
+                session_number: i + 1,
+                title: format!("Session {}", i + 1),
+                total_duration_sec: dur,
+                segments: vec![PlannedSessionSegmentDto {
+                    id: format!("seg_rep_{i}"),
+                    order_index: 0,
+                    source_video_id: "sv_rep".into(),
+                    video_id: "e5ExoaAJtxc".into(),
+                    video_title: "Learn AI From Zero in 2027".into(),
+                    start_sec: start,
+                    end_sec: end,
+                    duration_sec: dur,
+                    chapter_label: None,
+                    source_position: serde_json::json!({"kind":"video_seconds","videoId":"e5ExoaAJtxc","positionSec":start}),
+                }],
+                course_id: "c_bad".into(),
+                plan_id: "p_rep".into(),
+                scheduled_date_local: "2026-12-08".into(),
+                scheduled_start_utc: "2026-12-08T19:30:00Z".into(),
+                scheduled_end_utc: "2026-12-08T20:00:00Z".into(),
+                timezone_id: "UTC".into(),
+                state: if i == 0 { "ready".into() } else { "upcoming".into() },
+                completed_at_utc: None,
+                actual_elapsed_sec: 0,
+                verified_coverage_sec: 0,
+                coverage_percent: 0,
+                assessment_status: "not_implemented".into(),
+                xp_pending_event_id: None,
+            });
+        }
+
+        let repaired = store
+            .repair_course_with_verified_metadata(RepairCourseInput {
+                course_id: "c_bad".into(),
+                title: "Learn AI From Zero in 2027".into(),
+                channel_name: "Kamran AI Insights".into(),
+                thumbnail_url: None,
+                metadata_verification_state: "verified".into(),
+                metadata_provider: "youtube_player".into(),
+                metadata_verified_at_utc: Some("2026-12-08T12:05:00Z".into()),
+                scheduling_mode: "fixed_duration".into(),
+                config_hash: "cfg_repaired".into(),
+                updated_at_utc: "2026-12-08T12:05:00Z".into(),
+                videos: vec![SourceVideoDto {
+                    id: "sv_rep".into(),
+                    order_index: 0,
+                    video_id: "e5ExoaAJtxc".into(),
+                    title: "Learn AI From Zero in 2027".into(),
+                    channel_name: Some("Kamran AI Insights".into()),
+                    duration_sec: 99112,
+                    thumbnail_url: None,
+                    availability: "available".into(),
+                    duration_source: "youtube_player".into(),
+                    is_live_or_unbounded: false,
+                    chapters: None,
+                }],
+                plan_id: "p_rep".into(),
+                segmentation_mode: "fixed_duration".into(),
+                daily_minutes: 30,
+                start_date_local: "2026-12-08".into(),
+                estimated_completion_date_local: "2027-02-01".into(),
+                target_completion_date_local: None,
+                selected_weekdays: vec![0, 1, 2, 3, 4, 5, 6],
+                preferred_time_local: "19:30".into(),
+                timezone_id: "UTC".into(),
+                total_duration_sec: 99112,
+                sessions,
+            })
+            .unwrap();
+
+        assert_eq!(repaired.integrity_status, "ok");
+        assert_eq!(repaired.status, "active");
+        assert_eq!(repaired.total_duration_sec, 99112);
+        assert_eq!(repaired.sessions.len(), 56);
+        assert_eq!(repaired.notes.len(), 1);
+        assert_eq!(repaired.notes[0].id, "note_preserve");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn blocks_sub_minute_xp_inflation_and_provisional_draft_completion() {
+        let dir = test_app_dir("sub_min_xp");
+        let store = LearningStore::new(&dir);
+
+        // Sub-60s verified clip completes strictly at 100% coverage with 0 xp_eligible_minutes
+        let mut short = sample_course_input();
+        short.id = "c_short".into();
+        short.plan_id = "plan_short".into();
+        short.normalized_source_key = "yt:video:short000001".into();
+        short.total_duration_sec = 45;
+        short.videos[0].id = "sv_short".into();
+        short.videos[0].video_id = "short000001".into();
+        short.videos[0].duration_sec = 45;
+        short.sessions[0].id = "s_short".into();
+        short.sessions[0].course_id = "c_short".into();
+        short.sessions[0].plan_id = "plan_short".into();
+        short.sessions[0].total_duration_sec = 45;
+        short.sessions[0].segments[0].id = "seg_short".into();
+        short.sessions[0].segments[0].source_video_id = "sv_short".into();
+        short.sessions[0].segments[0].end_sec = 45;
+        short.sessions[0].segments[0].duration_sec = 45;
+        store.create_course_with_plan(short).unwrap();
+
+        for s in [0.0, 15.0, 30.0] {
+            store
+                .record_watched_interval(RecordWatchTickInput {
+                    session_id: "s_short".into(),
+                    segment_id: "seg_short".into(),
+                    start_sec: s,
+                    end_sec: s + 15.0,
+                    add_elapsed_sec: 15.0,
+                    recorded_at_utc: "2026-12-08T10:10:00Z".into(),
+                })
+                .unwrap();
+        }
+        let outcome = store
+            .complete_learning_session(CompleteSessionInput {
+                session_id: "s_short".into(),
+                course_id: "c_short".into(),
+                completed_at_utc: "2026-12-08T10:11:00Z".into(),
+            })
+            .unwrap();
+        assert_eq!(outcome.xp_eligible_minutes, 0);
+
+        // Provisional draft cannot be marked complete until verified
+        let mut draft = sample_course_input();
+        draft.id = "c_draft".into();
+        draft.plan_id = "plan_draft".into();
+        draft.normalized_source_key = "yt:video:draft000001".into();
+        draft.metadata_verification_state = "provisional".into();
+        draft.metadata_provider = "manual".into();
+        draft.videos[0].id = "sv_draft".into();
+        draft.sessions[0].id = "s_draft".into();
+        draft.sessions[0].course_id = "c_draft".into();
+        draft.sessions[0].plan_id = "plan_draft".into();
+        draft.sessions[0].segments[0].id = "seg_draft".into();
+        draft.sessions[0].segments[0].source_video_id = "sv_draft".into();
+        let created_draft = store.create_course_with_plan(draft).unwrap();
+        assert_eq!(created_draft.integrity_status, "unverified_draft");
+        assert!(store
+            .record_watched_interval(RecordWatchTickInput {
+                session_id: "s_draft".into(),
+                segment_id: "seg_draft".into(),
+                start_sec: 0.0,
+                end_sec: 10.0,
+                add_elapsed_sec: 10.0,
+                recorded_at_utc: "2026-12-08T10:12:00Z".into(),
+            })
+            .is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

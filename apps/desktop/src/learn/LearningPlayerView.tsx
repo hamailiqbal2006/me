@@ -5,8 +5,10 @@ import type {
 } from '@me/contracts';
 import {
   evaluateWatchTick,
+  formatHumanDuration,
   formatSecondsClock,
-  SESSION_COMPLETION_THRESHOLD_PERCENT,
+  maxAllowedMissingSeconds,
+  normalizePlayerDurationSeconds,
   YT_PLAYER_STATE,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
@@ -14,80 +16,16 @@ import { MeIcon } from '../icons/MeIcon';
 import {
   completeLearningSession,
   type CompleteSessionOutcome,
+  flagCourseRepairRequired,
   recordWatchedInterval,
   savePlaybackCheckpoint,
+  toUserFriendlyError,
 } from './learningApi';
-
-interface YtPlayerInstance {
-  loadVideoById(opts: { videoId: string; startSeconds?: number }): void;
-  playVideo(): void;
-  pauseVideo(): void;
-  seekTo(seconds: number, allowSeekAhead: boolean): void;
-  getCurrentTime(): number;
-  getPlayerState(): number;
-  getPlaybackRate(): number;
-  destroy(): void;
-}
-
-interface YtGlobal {
-  Player: new (
-    el: string | HTMLElement,
-    options: {
-      videoId: string;
-      width?: string | number;
-      height?: string | number;
-      playerVars?: Record<string, string | number>;
-      events?: {
-        onReady?: (ev: { target: YtPlayerInstance }) => void;
-        onStateChange?: (ev: { data: number; target: YtPlayerInstance }) => void;
-        onError?: (ev: { data: number }) => void;
-      };
-    }
-  ) => YtPlayerInstance;
-}
-
-function loadYouTubeIframeApi(): Promise<YtGlobal> {
-  const win = window as unknown as {
-    YT?: YtGlobal;
-    onYouTubeIframeAPIReady?: () => void;
-    __meYtPromise?: Promise<YtGlobal>;
-  };
-
-  if (win.YT && typeof win.YT.Player === 'function') {
-    return Promise.resolve(win.YT);
-  }
-  if (win.__meYtPromise) {
-    return win.__meYtPromise;
-  }
-
-  win.__meYtPromise = new Promise<YtGlobal>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      reject(new Error('YouTube IFrame API timed out. Check network connectivity.'));
-    }, 15000);
-
-    const prevCallback = win.onYouTubeIframeAPIReady;
-    win.onYouTubeIframeAPIReady = () => {
-      window.clearTimeout(timeout);
-      prevCallback?.();
-      if (win.YT) resolve(win.YT);
-      else reject(new Error('YouTube IFrame API failed to initialize YT.Player.'));
-    };
-
-    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
-    if (!existing) {
-      const script = document.createElement('script');
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      script.onerror = () => {
-        window.clearTimeout(timeout);
-        reject(new Error('Failed loading official YouTube IFrame API script.'));
-      };
-      document.head.appendChild(script);
-    }
-  });
-
-  return win.__meYtPromise;
-}
+import {
+  describeYouTubeErrorCode,
+  loadYouTubeIframeApi,
+  type YtPlayerInstance,
+} from './youtubeIframeApi';
 
 export interface LearningPlayerViewProps {
   readonly course: LearningCourseAggregate;
@@ -96,6 +34,8 @@ export interface LearningPlayerViewProps {
   readonly onSessionUpdated: (course: LearningCourseAggregate) => Promise<void> | void;
   readonly onSessionCompleted: (outcome: CompleteSessionOutcome) => void;
   readonly onOpenNextSession?: (nextSessionId: string) => void;
+  readonly onRequestRepair?: (course: LearningCourseAggregate) => void;
+  readonly onPlayingStateChange?: (playing: boolean) => void;
 }
 
 export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
@@ -105,6 +45,8 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   onSessionUpdated,
   onSessionCompleted,
   onOpenNextSession,
+  onRequestRepair,
+  onPlayingStateChange,
 }) => {
   const savedCheckpoint = course.checkpoints[session.id];
   const initialSegmentIndex = useMemo(() => {
@@ -128,15 +70,30 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     return activeSegment?.startSec ?? 0;
   });
 
+  const allowedMissingSec = useMemo(
+    () => maxAllowedMissingSeconds(session.totalDurationSec),
+    [session.totalDurationSec]
+  );
+
   const [coveragePercent, setCoveragePercent] = useState(session.coveragePercent);
   const [verifiedSec, setVerifiedSec] = useState(session.verifiedCoverageSec);
+  const [missingSec, setMissingSec] = useState(() =>
+    Math.max(0, session.totalDurationSec - session.verifiedCoverageSec)
+  );
   const [elapsedSec, setElapsedSec] = useState(session.actualElapsedSec);
   const [eligibleForCompletion, setEligibleForCompletion] = useState(
-    session.coveragePercent >= SESSION_COMPLETION_THRESHOLD_PERCENT
+    () =>
+      course.integrityStatus === 'ok' &&
+      course.metadataVerificationState === 'verified' &&
+      session.verifiedCoverageSec > 0 &&
+      session.totalDurationSec - session.verifiedCoverageSec <= allowedMissingSec
   );
+
+  const [checkpointStatus, setCheckpointStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [segmentBoundaryPaused, setSegmentBoundaryPaused] = useState(false);
   const [completionOutcome, setCompletionOutcome] = useState<CompleteSessionOutcome | null>(null);
   const [skipNotice, setSkipNotice] = useState<string | null>(null);
+  const [runtimeMismatch, setRuntimeMismatch] = useState<string | null>(null);
   const [playerError, setPlayerError] = useState<{ code?: number; message: string } | null>(null);
   const [completing, setCompleting] = useState(false);
   const [completeError, setCompleteError] = useState<string | null>(null);
@@ -145,12 +102,19 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   const ytRef = useRef<YtPlayerInstance | null>(null);
   const playerStateRef = useRef<number>(YT_PLAYER_STATE.UNSTARTED);
   const pendingResumeSeekRef = useRef<number | null>(null);
-  const lastSampleRef = useRef<{ playhead: number; wallMs: number }>({
+  const writeSeqRef = useRef<number>(savedCheckpoint?.writeSeq ?? 0);
+  const lastSampleRef = useRef<{
+    playhead: number;
+    perfMs: number;
+    rate: number;
+  }>({
     playhead: currentTimeSec,
-    wallMs: Date.now(),
+    perfMs: performance.now(),
+    rate: savedCheckpoint?.playbackRate ?? 1,
   });
   const latestPosRef = useRef<number>(currentTimeSec);
   const furthestRef = useRef<number>(savedCheckpoint?.furthestReachedSec ?? currentTimeSec);
+  const skipNoticeTimerRef = useRef<number | null>(null);
   const pendingFlushRef = useRef<{
     segmentId: string;
     startSec: number;
@@ -158,12 +122,22 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     elapsedSec: number;
   } | null>(null);
 
+  useEffect(() => {
+    onPlayingStateChange?.(playerState === YT_PLAYER_STATE.PLAYING);
+  }, [playerState, onPlayingStateChange]);
+
+  useEffect(() => {
+    return () => {
+      onPlayingStateChange?.(false);
+    };
+  }, [onPlayingStateChange]);
+
   const flushCheckpoint = useCallback(
     async (explicitState?: number) => {
       if (!activeSegment) return;
       const player = ytRef.current;
       let pos = latestPosRef.current;
-      let rate = 1;
+      let rate = lastSampleRef.current.rate || 1;
       let st = explicitState ?? playerStateRef.current;
       if (player) {
         try {
@@ -176,12 +150,15 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           }
           st = explicitState ?? player.getPlayerState();
         } catch {
-          // Player may already be tearing down
+          // Player already tearing down
         }
       }
       latestPosRef.current = pos;
       furthestRef.current = Math.max(furthestRef.current, pos);
+      writeSeqRef.current += 1;
+      const nextSeq = writeSeqRef.current;
 
+      setCheckpointStatus('saving');
       try {
         await savePlaybackCheckpoint({
           sessionId: session.id,
@@ -192,31 +169,48 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           playbackRate: rate,
           furthestReachedSec: Math.max(0, Number(furthestRef.current.toFixed(2))),
           lastPlayerState: st,
+          writeSeq: nextSeq,
         });
+        setCheckpointStatus('saved');
       } catch {
-        // Non-fatal during rapid blur/unmount
+        setCheckpointStatus('idle');
       }
     },
     [activeSegment, course.id, session.id]
   );
 
   const enqueueIntervalSample = useCallback(
-    (segId: string, segStart: number, segEnd: number, nextPlayhead: number, nowWall: number, rate: number, state: number) => {
-      const deltaWallMs = nowWall - lastSampleRef.current.wallMs;
+    (
+      segId: string,
+      segStart: number,
+      segEnd: number,
+      nextPlayhead: number,
+      nowPerf: number,
+      rate: number,
+      state: number
+    ) => {
+      const deltaWallMs = nowPerf - lastSampleRef.current.perfMs;
       const outcome = evaluateWatchTick({
         previousPlayheadSec: lastSampleRef.current.playhead,
         currentPlayheadSec: nextPlayhead,
         deltaWallMs,
         playbackRate: rate,
+        previousPlaybackRate: lastSampleRef.current.rate,
         playerState: state,
         segmentStartSec: segStart,
         segmentEndSec: segEnd,
       });
 
       if (outcome.classification === 'forward_seek_skipped') {
-        setSkipNotice('Forward seek jump detected — skipped minutes are not counted toward completion.');
+        setSkipNotice('Forward seek detected — skipped minutes do not count toward completion.');
+        if (skipNoticeTimerRef.current !== null) {
+          window.clearTimeout(skipNoticeTimerRef.current);
+        }
+        skipNoticeTimerRef.current = window.setTimeout(() => {
+          skipNoticeTimerRef.current = null;
+          setSkipNotice(null);
+        }, 4000);
       } else if (outcome.intervalToRecord) {
-        setSkipNotice(null);
         const q = pendingFlushRef.current;
         if (!q || q.segmentId !== segId) {
           pendingFlushRef.current = {
@@ -235,7 +229,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         }
       }
 
-      lastSampleRef.current = { playhead: nextPlayhead, wallMs: nowWall };
+      lastSampleRef.current = {
+        playhead: nextPlayhead,
+        perfMs: nowPerf,
+        rate,
+      };
     },
     []
   );
@@ -254,20 +252,26 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       });
       setCoveragePercent(summary.coveragePercent);
       setVerifiedSec(summary.verifiedCoverageSec);
+      setMissingSec(summary.missingSec);
       setElapsedSec(summary.actualElapsedSec);
-      setEligibleForCompletion(summary.eligibleForCompletion);
+      setEligibleForCompletion(
+        summary.eligibleForCompletion &&
+          course.integrityStatus === 'ok' &&
+          !runtimeMismatch
+      );
     } catch {
-      // Ignored if transient during close
+      // Transient flush failure
     }
-  }, [session.id]);
+  }, [session.id, course.integrityStatus, runtimeMismatch]);
 
-  // Mount / re-mount YT.Player for current segment's videoId cleanly
+  // Mount & cross-check YT.Player
   useEffect(() => {
     if (!activeSegment || !hostRef.current) return;
     let cancelled = false;
     setPlayerReady(false);
     setPlayerError(null);
     setSegmentBoundaryPaused(false);
+    setRuntimeMismatch(null);
 
     const startPoint =
       savedCheckpoint && savedCheckpoint.segmentId === activeSegment.id
@@ -279,7 +283,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
 
     latestPosRef.current = startPoint;
     setCurrentTimeSec(startPoint);
-    lastSampleRef.current = { playhead: startPoint, wallMs: Date.now() };
+    lastSampleRef.current = {
+      playhead: startPoint,
+      perfMs: performance.now(),
+      rate: savedCheckpoint?.playbackRate ?? 1,
+    };
     pendingResumeSeekRef.current = startPoint > 0 ? startPoint : null;
 
     loadYouTubeIframeApi()
@@ -306,6 +314,21 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               if (cancelled) return;
               ytRef.current = ev.target;
               setPlayerReady(true);
+
+              // Runtime integrity verification against stored source duration
+              const sourceVid = course.videos.find((v) => v.id === activeSegment.sourceVideoId);
+              const observedDur = normalizePlayerDurationSeconds(ev.target.getDuration());
+              if (sourceVid && observedDur !== null && Math.abs(observedDur - sourceVid.durationSec) > 2) {
+                const msg = `Video length on YouTube (${formatHumanDuration(observedDur)}) differs from stored plan (${formatHumanDuration(sourceVid.durationSec)}).`;
+                setRuntimeMismatch(msg);
+                setEligibleForCompletion(false);
+                try {
+                  ev.target.pauseVideo();
+                } catch {}
+                void flagCourseRepairRequired(course.id, msg).then((updated) => {
+                  void onSessionUpdated(updated);
+                });
+              }
             },
             onStateChange: (ev) => {
               if (cancelled) return;
@@ -313,6 +336,13 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               const prevState = playerStateRef.current;
               playerStateRef.current = ev.data;
               setPlayerState(ev.data);
+
+              let rate = 1;
+              try {
+                rate = ev.target.getPlaybackRate?.() || 1;
+              } catch {
+                rate = 1;
+              }
               const t = ev.target.getCurrentTime();
               const validT = Number.isFinite(t) ? t : latestPosRef.current;
               latestPosRef.current = validT;
@@ -320,27 +350,52 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
 
               if (ev.data === YT_PLAYER_STATE.PLAYING) {
                 setSegmentBoundaryPaused(false);
+                // Detect seeks that went through BUFFERING before returning to PLAYING
+                const prevWallSec = Math.max(0.05, (performance.now() - lastSampleRef.current.perfMs) / 1000);
+                const jumpAhead = validT - lastSampleRef.current.playhead;
+                const isFirstResumeSeek =
+                  pendingResumeSeekRef.current !== null && pendingResumeSeekRef.current > 0;
+                if (!isFirstResumeSeek && jumpAhead > prevWallSec * rate + 2.5) {
+                  setSkipNotice('Forward seek detected — skipped minutes do not count toward completion.');
+                  if (skipNoticeTimerRef.current !== null) {
+                    window.clearTimeout(skipNoticeTimerRef.current);
+                  }
+                  skipNoticeTimerRef.current = window.setTimeout(() => {
+                    skipNoticeTimerRef.current = null;
+                    setSkipNotice(null);
+                  }, 4000);
+                }
+
+                // Perform seek if queued on first play
+                if (pendingResumeSeekRef.current !== null && pendingResumeSeekRef.current > 0) {
+                  const target = pendingResumeSeekRef.current;
+                  pendingResumeSeekRef.current = null;
+                  if (Math.abs(validT - target) > 2) {
+                    lastSampleRef.current = { playhead: target, perfMs: performance.now(), rate };
+                    window.setTimeout(() => {
+                      try {
+                        ev.target.seekTo(target, true);
+                      } catch {}
+                    }, 120);
+                    return;
+                  }
+                }
                 lastSampleRef.current = {
                   playhead: validT,
-                  wallMs: Date.now(),
+                  perfMs: performance.now(),
+                  rate,
                 };
               } else if (
                 ev.data === YT_PLAYER_STATE.PAUSED ||
                 ev.data === YT_PLAYER_STATE.ENDED
               ) {
                 if (prevState === YT_PLAYER_STATE.PLAYING) {
-                  let rate = 1;
-                  try {
-                    rate = ev.target.getPlaybackRate?.() || 1;
-                  } catch {
-                    rate = 1;
-                  }
                   enqueueIntervalSample(
                     activeSegment.id,
                     activeSegment.startSec,
                     activeSegment.endSec,
                     validT,
-                    Date.now(),
+                    performance.now(),
                     rate,
                     YT_PLAYER_STATE.PLAYING
                   );
@@ -350,14 +405,10 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             },
             onError: (ev) => {
               if (cancelled) return;
-              const code = ev.data;
-              const message =
-                code === 101 || code === 150
-                  ? 'The video owner restricted embedded playback outside YouTube (Error 101/150).'
-                  : code === 100
-                  ? 'Video unavailable or removed on YouTube (Error 100).'
-                  : `YouTube player reported error code ${code}.`;
-              setPlayerError({ code, message });
+              setPlayerError({
+                code: ev.data,
+                message: describeYouTubeErrorCode(ev.data),
+              });
             },
           },
         });
@@ -365,9 +416,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       })
       .catch((err) => {
         if (!cancelled) {
-          setPlayerError({
-            message: err instanceof Error ? err.message : 'Unable to initialize YouTube player.',
-          });
+          setPlayerError({ message: toUserFriendlyError(err) });
         }
       });
 
@@ -376,12 +425,9 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       void flushWatchedQueue().then(() => flushCheckpoint());
       try {
         ytRef.current?.destroy();
-      } catch {
-        // ignore cleanup failure
-      }
+      } catch {}
       ytRef.current = null;
     };
-    // Intentionally keyed to activeSegment.id & videoId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSegment?.id, activeSegment?.videoId]);
 
@@ -398,9 +444,9 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     activeSegment,
   };
 
-  // 400ms playback telemetry, boundary guard, and periodic SQLCipher checkpoint loop (mirrors proven S02 spike)
+  // High-precision 400ms monotonic polling loop (auto-checkpoints every ~5s)
   useEffect(() => {
-    if (!activeSegment || playerState !== YT_PLAYER_STATE.PLAYING) return;
+    if (!activeSegment || playerState !== YT_PLAYER_STATE.PLAYING || runtimeMismatch) return;
     let ticks = 0;
 
     const timer = window.setInterval(() => {
@@ -418,21 +464,15 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       let nowPos = latestPosRef.current;
       let rate = 1;
       try {
-        if (typeof player.getPlayerState === 'function') {
-          const s = player.getPlayerState();
-          if (typeof s === 'number') st = s;
-        }
+        const s = player.getPlayerState();
+        if (typeof s === 'number') st = s;
       } catch {}
       try {
-        if (typeof player.getCurrentTime === 'function') {
-          const t = player.getCurrentTime();
-          if (typeof t === 'number' && Number.isFinite(t)) nowPos = t;
-        }
+        const t = player.getCurrentTime();
+        if (typeof t === 'number' && Number.isFinite(t)) nowPos = t;
       } catch {}
       try {
-        if (typeof player.getPlaybackRate === 'function') {
-          rate = player.getPlaybackRate() || 1;
-        }
+        rate = player.getPlaybackRate() || 1;
       } catch {}
 
       if (st !== YT_PLAYER_STATE.PLAYING || !Number.isFinite(nowPos)) return;
@@ -445,7 +485,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           seg.startSec,
           seg.endSec,
           seg.endSec,
-          Date.now(),
+          performance.now(),
           rate,
           YT_PLAYER_STATE.PLAYING
         );
@@ -457,8 +497,8 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         return;
       }
 
-      sampleFn(seg.id, seg.startSec, seg.endSec, nowPos, Date.now(), rate, YT_PLAYER_STATE.PLAYING);
-      if (ticks % 4 === 0) {
+      sampleFn(seg.id, seg.startSec, seg.endSec, nowPos, performance.now(), rate, YT_PLAYER_STATE.PLAYING);
+      if (ticks % 6 === 0) {
         void flushWatchFn();
       }
       if (ticks % 12 === 0) {
@@ -468,23 +508,23 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
 
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playerState, activeSegment?.id]);
+  }, [playerState, activeSegment?.id, runtimeMismatch]);
 
-  // Visibility & window close durability guards
+  // Blur, visibility change & beforeunload durability guards
   useEffect(() => {
-    const onHidden = () => {
-      if (document.visibilityState === 'hidden') {
-        void flushWatchedQueue().then(() => flushCheckpoint());
-      }
-    };
-    const onUnload = () => {
+    const flushNow = () => {
       void flushWatchedQueue().then(() => flushCheckpoint());
     };
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
     document.addEventListener('visibilitychange', onHidden);
-    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('blur', flushNow);
+    window.addEventListener('beforeunload', flushNow);
     return () => {
       document.removeEventListener('visibilitychange', onHidden);
-      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('blur', flushNow);
+      window.removeEventListener('beforeunload', flushNow);
     };
   }, [flushCheckpoint, flushWatchedQueue]);
 
@@ -495,11 +535,22 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       await flushWatchedQueue();
       await flushCheckpoint();
       const outcome = await completeLearningSession(course.id, session.id);
+      try {
+        ytRef.current?.pauseVideo();
+        ytRef.current?.destroy();
+      } catch {}
+      ytRef.current = null;
+      if (hostRef.current) {
+        hostRef.current.innerHTML = '';
+      }
+      await new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+      });
       setCompletionOutcome(outcome);
       onSessionCompleted(outcome);
       await onSessionUpdated(course);
     } catch (err) {
-      setCompleteError(err instanceof Error ? err.message : String(err));
+      setCompleteError(toUserFriendlyError(err));
     } finally {
       setCompleting(false);
     }
@@ -508,7 +559,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   if (completionOutcome) {
     return (
       <div
+        key="player-complete"
+        data-testid="session-complete-panel"
         style={{
+          position: 'relative',
+          zIndex: 2,
           padding: '28px',
           borderRadius: 'var(--radius-major)',
           background: 'var(--notif-tint-mineral)',
@@ -519,7 +574,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         }}
       >
         <div className="type-kicker" style={{ color: 'var(--accent-complete)' }}>
-          VERIFIED SESSION RECORDED · SQLCIPHER
+          SESSION RECORDED · VERIFIED STUDY
         </div>
         <h2
           className="type-wordmark"
@@ -550,7 +605,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             </div>
           </div>
           <div style={{ padding: '12px', borderRadius: '12px', background: 'var(--surface-elevated)' }}>
-            <div className="type-kicker">DISCIPLINE XP ELIGIBLE</div>
+            <div className="type-kicker">DISCIPLINE XP</div>
             <div className="type-title" style={{ fontSize: '1.25rem', marginTop: '4px', color: 'var(--accent-complete)' }}>
               +{completionOutcome.xpEligibleMinutes} XP
             </div>
@@ -575,8 +630,8 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Top Studio Header */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {/* Clean Player Studio Header */}
       <div
         style={{
           display: 'flex',
@@ -586,12 +641,20 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 280px' }}>
           <MeButton variant="secondary" size="sm" icon="previous" onClick={onBackToCourse}>
             Course
           </MeButton>
-          <div style={{ minWidth: 0 }}>
-            <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div
+              className="type-kicker"
+              style={{
+                color: 'var(--accent-learn)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               {course.title} · SESSION {String(session.sessionNumber).padStart(2, '0')} OF{' '}
               {String(course.totalSessionsCount).padStart(2, '0')}
             </div>
@@ -611,7 +674,12 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <span className="type-mono" style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
+          {checkpointStatus !== 'idle' && (
+            <span className="type-timer" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+              {checkpointStatus === 'saving' ? 'SAVING…' : 'SAVED'}
+            </span>
+          )}
+          <span className="type-mono" data-testid="player-time-readout" style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
             {activeSegment
               ? `${formatSecondsClock(currentTimeSec)} / ${formatSecondsClock(activeSegment.endSec)}`
               : ''}
@@ -619,7 +687,8 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           <MeButton
             variant={eligibleForCompletion ? 'complete' : 'secondary'}
             size="sm"
-            disabled={!eligibleForCompletion || completing || session.state === 'completed'}
+            data-testid="player-complete-btn"
+            disabled={!eligibleForCompletion || completing || session.state === 'completed' || Boolean(runtimeMismatch)}
             onClick={() => void handleCompleteSession()}
           >
             {session.state === 'completed'
@@ -628,12 +697,42 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               ? 'Completing...'
               : eligibleForCompletion
               ? 'Complete Session'
-              : `Watch ${SESSION_COMPLETION_THRESHOLD_PERCENT}% to Complete`}
+              : missingSec > 0
+              ? `${formatHumanDuration(missingSec)} left`
+              : 'Watch Full Session'}
           </MeButton>
         </div>
       </div>
 
-      {/* Playlist / Multi-segment Switcher */}
+      {/* Runtime Metadata Mismatch Alert */}
+      {(runtimeMismatch || course.integrityStatus !== 'ok') && (
+        <div
+          role="alert"
+          data-testid="player-repair-banner"
+          style={{
+            padding: '12px 16px',
+            borderRadius: '12px',
+            background: 'rgba(255, 89, 52, 0.14)',
+            border: '1px solid rgba(255, 89, 52, 0.35)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span className="type-caption" style={{ color: 'var(--me-vermilion)', fontWeight: 700 }}>
+            {runtimeMismatch ?? course.integrityReason ?? 'This course needs verification before study can complete.'}
+          </span>
+          {onRequestRepair && (
+            <MeButton variant="secondary" size="sm" onClick={() => onRequestRepair(course)}>
+              Verify & Repair Course
+            </MeButton>
+          )}
+        </div>
+      )}
+
+      {/* Multi-segment Switcher */}
       {session.segments.length > 1 && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {session.segments.map((seg, idx) => (
@@ -666,14 +765,14 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         </div>
       )}
 
-      {/* Official YouTube Player Stage */}
+      {/* Responsive Official 16:9 YouTube Player Stage (Zero Obstructions Inside Video) */}
       <div
         className="me-yt-stage"
         style={{
           position: 'relative',
           width: '100%',
           aspectRatio: '16 / 9',
-          minHeight: '270px',
+          minHeight: '240px',
           maxHeight: '540px',
           borderRadius: 'var(--radius-major)',
           overflow: 'hidden',
@@ -686,7 +785,6 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
         />
 
-        {/* Error 101/150 or network error overlay */}
         {playerError && (
           <div
             style={{
@@ -724,64 +822,62 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
                   fontSize: '0.86rem',
                 }}
               >
-                Open Segment on YouTube
+                Open Video on YouTube
               </a>
             )}
           </div>
         )}
-
-        {/* Segment boundary stop banner */}
-        {segmentBoundaryPaused && !playerError && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 'auto 16px 16px 16px',
-              padding: '14px 16px',
-              borderRadius: '14px',
-              background: 'rgba(17, 17, 17, 0.92)',
-              border: '1px solid rgba(120, 148, 255, 0.45)',
-              backdropFilter: 'blur(8px)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div>
-              <div className="type-kicker" style={{ color: '#7894FF' }}>
-                SEGMENT BOUNDARY REACHED
-              </div>
-              <div style={{ color: '#F2EFE6', fontSize: '0.88rem', marginTop: '2px' }}>
-                Paused at {formatSecondsClock(activeSegment.endSec)} so daily pacing stays controlled.
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {segmentIndex + 1 < session.segments.length ? (
-                <MeButton
-                  variant="learn"
-                  size="sm"
-                  onClick={() => setSegmentIndex(segmentIndex + 1)}
-                >
-                  Continue to Part {segmentIndex + 2}
-                </MeButton>
-              ) : (
-                eligibleForCompletion && (
-                  <MeButton
-                    variant="complete"
-                    size="sm"
-                    onClick={() => void handleCompleteSession()}
-                  >
-                    Finish & Complete Session
-                  </MeButton>
-                )
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Controls & Live Coverage Telemetry Strip */}
+      {/* Segment Boundary Paused Card (Cleanly BELOW player, never overlapping iframe) */}
+      {segmentBoundaryPaused && !playerError && activeSegment && (
+        <div
+          data-testid="segment-boundary-banner"
+          style={{
+            padding: '14px 18px',
+            borderRadius: '14px',
+            background: 'var(--notif-tint-cobalt)',
+            border: '1px solid rgba(66, 99, 235, 0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
+              SEGMENT BOUNDARY REACHED
+            </div>
+            <div className="type-caption" style={{ fontSize: '0.86rem', marginTop: '2px' }}>
+              Paused cleanly at {formatSecondsClock(activeSegment.endSec)} so daily pacing stays controlled.
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {segmentIndex + 1 < session.segments.length ? (
+              <MeButton
+                variant="learn"
+                size="sm"
+                onClick={() => setSegmentIndex(segmentIndex + 1)}
+              >
+                Continue to Part {segmentIndex + 2}
+              </MeButton>
+            ) : (
+              eligibleForCompletion && (
+                <MeButton
+                  variant="complete"
+                  size="sm"
+                  onClick={() => void handleCompleteSession()}
+                >
+                  Complete Session
+                </MeButton>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Controls & Live Coverage Bar */}
       <div
         style={{
           padding: '16px 18px',
@@ -806,27 +902,16 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             <MeButton
               variant="learn"
               size="sm"
+              data-testid="player-play-toggle"
               icon={playerState === YT_PLAYER_STATE.PLAYING ? 'pause' : 'play'}
-              disabled={!playerReady || Boolean(playerError)}
+              disabled={!playerReady || Boolean(playerError) || Boolean(runtimeMismatch)}
               onClick={() => {
                 if (!ytRef.current) return;
                 if (playerState === YT_PLAYER_STATE.PLAYING) {
                   ytRef.current.pauseVideo();
                 } else {
                   setSegmentBoundaryPaused(false);
-                  const resumeSeek = pendingResumeSeekRef.current;
-                  pendingResumeSeekRef.current = null;
                   ytRef.current.playVideo();
-                  if (resumeSeek !== null && resumeSeek > 0) {
-                    lastSampleRef.current = { playhead: resumeSeek, wallMs: Date.now() };
-                    window.setTimeout(() => {
-                      try {
-                        ytRef.current?.seekTo(resumeSeek, true);
-                      } catch {
-                        // ignore if unmounted
-                      }
-                    }, 180);
-                  }
                 }
               }}
             >
@@ -839,6 +924,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             <MeButton
               variant="ghost"
               size="sm"
+              data-testid="player-save-checkpoint"
               onClick={() => void flushWatchedQueue().then(() => flushCheckpoint())}
             >
               Save Checkpoint
@@ -847,16 +933,15 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
 
           <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '0.82rem' }}>
             <span>
-              Coverage: <strong className="type-mono">{coveragePercent}%</strong> (
+              Coverage: <strong className="type-mono" data-testid="player-coverage-pct">{coveragePercent}%</strong> (
               {formatSecondsClock(verifiedSec)} / {formatSecondsClock(session.totalDurationSec)})
             </span>
             <span>
-              Wall Time: <strong className="type-mono">{formatSecondsClock(elapsedSec)}</strong>
+              Elapsed: <strong className="type-mono">{formatSecondsClock(elapsedSec)}</strong>
             </span>
           </div>
         </div>
 
-        {/* Verified coverage progress track */}
         <div
           style={{
             height: '6px',

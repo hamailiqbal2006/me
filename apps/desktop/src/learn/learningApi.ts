@@ -7,10 +7,13 @@ import type {
   LearningPlaybackCheckpoint,
   LearningSessionStatus,
   LearningSourceKind,
+  MetadataProviderKind,
+  MetadataVerificationState,
   SourceVideoDescriptor,
   TodayLearningOverview,
   YouTubeMetadataResult,
 } from '@me/contracts';
+import { LEARNING_POLICY_VERSION } from '@me/contracts';
 import { addDaysToLocalDate } from '@me/learn';
 
 export interface LearningStorageStatus {
@@ -19,10 +22,18 @@ export interface LearningStorageStatus {
   readonly dbInitialized: boolean;
 }
 
+export interface ApiKeyTestResult {
+  readonly ok: boolean;
+  readonly statusCode: number;
+  readonly message: string;
+}
+
 export interface WatchTickPersistedSummary {
   readonly sessionId: string;
   readonly actualElapsedSec: number;
   readonly verifiedCoverageSec: number;
+  readonly missingSec: number;
+  readonly allowedMissingSec: number;
   readonly coveragePercent: number;
   readonly eligibleForCompletion: boolean;
 }
@@ -37,6 +48,38 @@ export interface CompleteSessionOutcome {
   readonly sourceCoveragePercent: number;
   readonly xpPendingEventId: string;
   readonly xpEligibleMinutes: number;
+  readonly xpSyncState: 'pending_progression_persistence' | 'corrected_revoked';
+}
+
+export interface ProgressionOutboxItem {
+  readonly id: string;
+  readonly courseId: string;
+  readonly sessionId: string;
+  readonly eventId: string;
+  readonly xpEligibleMinutes: number;
+  readonly status: 'pending' | 'applied' | 'revoked';
+  readonly reason?: string;
+  readonly createdAtUtc: string;
+  readonly updatedAtUtc: string;
+}
+
+export function toUserFriendlyError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (!raw.trim()) return 'Something unexpected happened. Please try again.';
+  // Strip SQLite / file path / internal stack details cleanly
+  if (
+    raw.includes('courses.normalized_source_key') ||
+    raw.includes('already in your library')
+  ) {
+    return 'This course link is already in your library.';
+  }
+  if (raw.includes('WinHttp') || raw.includes('offline') || raw.includes('TLS')) {
+    return 'Unable to reach YouTube right now. Check your internet connection and try again.';
+  }
+  if (raw.includes('SQLCipher') || raw.includes('PRAGMA') || raw.includes('Failed')) {
+    return raw.replace(/:\s*[^:]*sqlite[^:]*/gi, '').slice(0, 200);
+  }
+  return raw;
 }
 
 export function isTauriRuntime(): boolean {
@@ -46,9 +89,7 @@ export function isTauriRuntime(): boolean {
 
 function assertTauri(): void {
   if (!isTauriRuntime()) {
-    throw new Error(
-      'Encrypted SQLCipher persistence requires launching inside ME. Desktop (me-desktop).'
-    );
+    throw new Error('Local course storage requires launching inside ME. Desktop.');
   }
 }
 
@@ -99,6 +140,13 @@ export async function clearYouTubeApiKey(): Promise<LearningStorageStatus> {
   return invoke<LearningStorageStatus>('clear_youtube_api_key');
 }
 
+export async function testYouTubeApiKey(apiKey?: string): Promise<ApiKeyTestResult> {
+  assertTauri();
+  return invoke<ApiKeyTestResult>('test_youtube_api_key', {
+    apiKey: apiKey?.trim() ? apiKey.trim() : null,
+  });
+}
+
 export async function fetchYouTubeMetadata(
   videoId?: string,
   playlistId?: string
@@ -118,6 +166,9 @@ export interface CreateCoursePayload {
   readonly normalizedSourceKey: string;
   readonly channelName: string;
   readonly thumbnailUrl?: string;
+  readonly metadataVerificationState: Extract<MetadataVerificationState, 'verified' | 'provisional'>;
+  readonly metadataProvider: MetadataProviderKind;
+  readonly metadataVerifiedAtUtc?: string;
   readonly videos: readonly SourceVideoDescriptor[];
   readonly plan: GeneratedLearningPlan;
   readonly targetCompletionDateLocal?: string;
@@ -136,6 +187,12 @@ export async function createCourseWithPlan(
       normalizedSourceKey: payload.normalizedSourceKey,
       channelName: payload.channelName,
       thumbnailUrl: payload.thumbnailUrl ?? null,
+      metadataVerificationState: payload.metadataVerificationState,
+      metadataProvider: payload.metadataProvider,
+      metadataVerifiedAtUtc: payload.metadataVerifiedAtUtc ?? null,
+      schedulingMode: payload.plan.schedulingMode,
+      policyVersion: LEARNING_POLICY_VERSION,
+      configHash: payload.plan.configHash,
       createdAtUtc: new Date().toISOString(),
       videos: payload.videos,
       planId: payload.plan.planId,
@@ -150,6 +207,62 @@ export async function createCourseWithPlan(
       totalDurationSec: payload.plan.totalDurationSec,
       sessions: payload.plan.sessions,
     },
+  });
+}
+
+export interface RepairCoursePayload {
+  readonly courseId: string;
+  readonly title: string;
+  readonly channelName: string;
+  readonly thumbnailUrl?: string;
+  readonly metadataProvider: MetadataProviderKind;
+  readonly metadataVerifiedAtUtc: string;
+  readonly videos: readonly SourceVideoDescriptor[];
+  readonly plan: GeneratedLearningPlan;
+  readonly targetCompletionDateLocal?: string;
+}
+
+export async function repairCourseWithVerifiedMetadata(
+  payload: RepairCoursePayload
+): Promise<LearningCourseAggregate> {
+  assertTauri();
+  return invoke<LearningCourseAggregate>('repair_course_with_verified_metadata', {
+    input: {
+      courseId: payload.courseId,
+      title: payload.title,
+      channelName: payload.channelName,
+      thumbnailUrl: payload.thumbnailUrl ?? null,
+      metadataVerificationState: 'verified',
+      metadataProvider: payload.metadataProvider,
+      metadataVerifiedAtUtc: payload.metadataVerifiedAtUtc,
+      schedulingMode: payload.plan.schedulingMode,
+      configHash: payload.plan.configHash,
+      updatedAtUtc: new Date().toISOString(),
+      videos: payload.videos,
+      planId: payload.plan.planId,
+      segmentationMode: payload.plan.segmentationMode,
+      dailyMinutes: payload.plan.dailyMinutes,
+      startDateLocal: payload.plan.startDateLocal,
+      estimatedCompletionDateLocal: payload.plan.estimatedCompletionDateLocal,
+      targetCompletionDateLocal: payload.targetCompletionDateLocal ?? null,
+      selectedWeekdays: [...payload.plan.selectedWeekdays],
+      preferredTimeLocal: payload.plan.preferredTimeLocal,
+      timezoneId: payload.plan.timezoneId,
+      totalDurationSec: payload.plan.totalDurationSec,
+      sessions: payload.plan.sessions,
+    },
+  });
+}
+
+export async function flagCourseRepairRequired(
+  courseId: string,
+  reason: string
+): Promise<LearningCourseAggregate> {
+  assertTauri();
+  return invoke<LearningCourseAggregate>('flag_course_repair_required', {
+    courseId,
+    reason,
+    updatedAtUtc: new Date().toISOString(),
   });
 }
 
@@ -210,6 +323,19 @@ export async function completeLearningSession(
   });
 }
 
+export async function listProgressionOutbox(): Promise<ProgressionOutboxItem[]> {
+  assertTauri();
+  return invoke<ProgressionOutboxItem[]>('list_progression_outbox');
+}
+
+export async function markProgressionOutboxApplied(eventId: string): Promise<void> {
+  assertTauri();
+  return invoke('mark_progression_outbox_applied', {
+    eventId,
+    updatedAtUtc: new Date().toISOString(),
+  });
+}
+
 export async function updateCourseMetaOrStatus(
   courseId: string,
   updates: { readonly title?: string; readonly status?: CourseStatus }
@@ -245,6 +371,8 @@ export async function regenerateFutureSessions(
     input: {
       courseId,
       planId: plan.planId,
+      schedulingMode: plan.schedulingMode,
+      configHash: plan.configHash,
       segmentationMode: plan.segmentationMode,
       dailyMinutes: plan.dailyMinutes,
       startDateLocal: plan.startDateLocal,

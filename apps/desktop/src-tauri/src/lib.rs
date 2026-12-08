@@ -10,10 +10,11 @@ use tauri::{Manager, State};
 use learn_store::{
     CompleteSessionInput, CompleteSessionOutcome, CreateCourseInput,
     LearningContentReferenceDto, LearningCourseAggregateDto, LearningStore,
-    RecordWatchTickInput, RegenerateFuturePlanInput, SaveCheckpointInput,
-    TodayLearningOverviewDto, UpsertNoteInput, WatchTickPersistedSummary,
+    ProgressionOutboxItemDto, RecordWatchTickInput, RegenerateFuturePlanInput,
+    RepairCourseInput, SaveCheckpointInput, TodayLearningOverviewDto, UpsertNoteInput,
+    WatchTickPersistedSummary,
 };
-use youtube_meta::YouTubeMetadataResponse;
+use youtube_meta::{ApiKeyTestResult, YouTubeMetadataResponse};
 
 struct AppLearningState {
     store: Arc<LearningStore>,
@@ -63,6 +64,62 @@ fn set_youtube_api_key(state: State<'_, AppLearningState>, api_key: String) -> R
 fn clear_youtube_api_key(state: State<'_, AppLearningState>) -> Result<LearningStorageStatus, String> {
     vault_key::clear_youtube_api_key(&state.store.vault_dir)?;
     Ok(get_learning_storage_status(state))
+}
+
+#[tauri::command]
+async fn test_youtube_api_key(
+    state: State<'_, AppLearningState>,
+    api_key: Option<String>,
+) -> Result<ApiKeyTestResult, String> {
+    let vault_dir = state.store.vault_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key_to_test = match api_key {
+            Some(k) if !k.trim().is_empty() => k,
+            _ => vault_key::load_youtube_api_key(&vault_dir)?
+                .ok_or_else(|| "No YouTube Data API key is configured yet.".to_string())?,
+        };
+        youtube_meta::test_youtube_api_key(&key_to_test)
+    })
+    .await
+    .map_err(|e| format!("API key check task failed: {e}"))?
+}
+
+#[tauri::command]
+fn flag_course_repair_required(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    reason: String,
+    updated_at_utc: String,
+) -> Result<LearningCourseAggregateDto, String> {
+    state
+        .store
+        .flag_course_repair_required(&course_id, &reason, &updated_at_utc)
+}
+
+#[tauri::command]
+fn repair_course_with_verified_metadata(
+    state: State<'_, AppLearningState>,
+    input: RepairCourseInput,
+) -> Result<LearningCourseAggregateDto, String> {
+    state.store.repair_course_with_verified_metadata(input)
+}
+
+#[tauri::command]
+fn list_progression_outbox(
+    state: State<'_, AppLearningState>,
+) -> Result<Vec<ProgressionOutboxItemDto>, String> {
+    state.store.list_progression_outbox()
+}
+
+#[tauri::command]
+fn mark_progression_outbox_applied(
+    state: State<'_, AppLearningState>,
+    event_id: String,
+    updated_at_utc: String,
+) -> Result<(), String> {
+    state
+        .store
+        .mark_progression_outbox_applied(&event_id, &updated_at_utc)
 }
 
 #[tauri::command]
@@ -269,6 +326,14 @@ pub fn run() {
                 .path()
                 .app_local_data_dir()
                 .map_err(|e| format!("Failed resolving app_local_data_dir: {e}"))?;
+            #[cfg(debug_assertions)]
+            let me_data_dir = match std::env::var("ME_DEBUG_VAULT_DIR") {
+                Ok(override_dir) if !override_dir.trim().is_empty() => {
+                    std::path::PathBuf::from(override_dir)
+                }
+                _ => base_dir.join("learning_vault"),
+            };
+            #[cfg(not(debug_assertions))]
             let me_data_dir = base_dir.join("learning_vault");
             let store = Arc::new(LearningStore::new(&me_data_dir));
             app.manage(AppLearningState { store });
@@ -279,13 +344,18 @@ pub fn run() {
             get_learning_storage_status,
             set_youtube_api_key,
             clear_youtube_api_key,
+            test_youtube_api_key,
             fetch_youtube_metadata,
             create_course_with_plan,
+            repair_course_with_verified_metadata,
+            flag_course_repair_required,
             list_courses,
             get_course_aggregate,
             save_playback_checkpoint,
             record_watched_interval,
             complete_learning_session,
+            list_progression_outbox,
+            mark_progression_outbox_applied,
             update_course_meta_or_status,
             update_session_state,
             regenerate_future_sessions,

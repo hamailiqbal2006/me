@@ -1,0 +1,111 @@
+{
+  "qaVaultDir": "C:\\Users\\ANNIHI~1\\AppData\\Local\\Temp\\me_qa_vault_1796721547715",
+  "consoleErrors": [],
+  "pageErrors": [],
+  "layoutChecks": [
+    {
+      "label": "today_1360x880",
+      "vw": 1360,
+      "vh": 880,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    },
+    {
+      "label": "toast_visible_course_detail",
+      "vw": 1360,
+      "vh": 880,
+      "overflowX": false,
+      "toastRect": {
+        "left": 1059,
+        "top": 809.296875,
+        "right": 1287,
+        "bottom": 846.703125
+      },
+      "overlaps": []
+    },
+    {
+      "label": "player_1360x880",
+      "vw": 1360,
+      "vh": 880,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    },
+    {
+      "label": "vp_1920x1080",
+      "vw": 1920,
+      "vh": 1080,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    },
+    {
+      "label": "vp_1536x960",
+      "vw": 1536,
+      "vh": 960,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    },
+    {
+      "label": "vp_1366x768",
+      "vw": 1366,
+      "vh": 768,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    },
+    {
+      "label": "vp_1280x800",
+      "vw": 1280,
+      "vh": 800,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    },
+    {
+      "label": "vp_960x640",
+      "vw": 960,
+      "vh": 640,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    },
+    {
+      "label": "vp_683x768",
+      "vw": 683,
+      "vh": 768,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    },
+    {
+      "label": "vp_480x520",
+      "vw": 480,
+      "vh": 520,
+      "overflowX": false,
+      "toastRect": null,
+      "overlaps": []
+    }
+  ],
+  "scenarios": {
+    "scenarioA": {
+      "badgeText": "VERIFIED · 27h 31m 52s (27:31:52)",
+      "hasManualBoxes": 0,
+      "fixedSummaryText": "Plan Preview: 56 sessions · 30m/sessionEstimated Finish: 1 Feb 2027",
+      "toastAutoDismissed": true
+    },
+    "scenarioSeek": {
+      "skipNoticeVisible": false,
+      "completeStillBlocked": true
+    },
+    "scenarioBC": {
+      "shortBadgeText": "VERIFIED · 19s (00:00:19)",
+      "coverageBeforeClose": "37%",
+      "completeDisabledBeforeFull": true,
+      "resumedTimeText": "00:00:07 / 00:00:19",
+      "completeUnlocked": true
+    }
+  }
+}

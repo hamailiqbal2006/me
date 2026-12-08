@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; img-src 'self' data: https://i.ytimg.com https://s.ytimg.com; connect-src 'self' https://www.youtube.com https://www.youtube-nocookie.com"
+      "csp": "default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; img-src 'self' data: https://i.ytimg.com https://i9.ytimg.com https://img.youtube.com https://s.ytimg.com; connect-src 'self' https://www.youtube.com https://www.youtube-nocookie.com"
     }
   },
   "bundle": {

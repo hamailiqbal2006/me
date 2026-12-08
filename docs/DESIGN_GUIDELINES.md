@@ -140,11 +140,13 @@ Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `
 
 ---
 
-## 12. `LEARN.` Studio Workspace (`Phase 03.1`)
+## 12. `LEARN.` Studio Workspace (`Phase 03.1.1`)
 
-- **Shared Shell & Navigation (`CompactIconRail.tsx`):** `IMPLEMENTED_RAIL_ROUTES` activates `'learn'` alongside `'today'`, switching seamlessly between `TODAY.` and `LEARN.` inside the shared frameless shell with identical Cobalt (`#4263EB`), Mineral Green (`#6F9D83`), Vermilion (`#FF5934`), Carbon (`#151515`), and Warm Ivory (`#F2EFE6`) tokens.
+- **Shared Shell & Navigation (`CompactIconRail.tsx`):** `IMPLEMENTED_RAIL_ROUTES` activates `'learn'` alongside `'today'`, switching seamlessly between `TODAY.` and `LEARN.` inside the shared frameless shell with identical Cobalt (`#4263EB`), Mineral Green (`#6F9D83`), Vermilion (`#FF5934`), Carbon (`#151515`), and Warm Ivory (`#F2EFE6`) tokens without internal technical badges or exposed database terminology.
+- **Global Floating Notifications & Settings Separation (`App.tsx`, `GlobalNotificationContext.tsx`, `NotificationSystem.tsx`, `TodayWorkspace.tsx`):** `INBOX.` persistence is decoupled cleanly from floating status capsules (`4s`/`6s`/`8s` finite timers with hover pause/resume and adaptive bottom-right placement avoiding chrome, rail, XP pill, Inbox bell, dialogs, and video iframes). YouTube Data API v3 integration (`Save`, `Test`, `Replace`, `Remove`) lives inside `Preferences -> Learning`.
 - **Dedicated In-App Study Studio (`apps/desktop/src/learn/`):**
-  - `LearnWorkspace.tsx`: Bold `Archivo` `LEARN.` masthead, SQLCipher vault pill, DPAPI-sealed optional YouTube API key popover, uncluttered empty-vault onboarding card, dominant Cobalt **Continue Learning** surface, `Active | Completed | Paused | Archived` collection filters, and real 7-day SQLCipher verified watch telemetry.
-  - `AddCourseModal.tsx`: Five-step guided wizard validating HTTPS YouTube links, fetching official metadata (or manual duration / playlist fallback), configuring weekdays, daily duration, and target pacing, previewing segmented plans with conflict warnings, and saving atomically.
-  - `CourseDetailView.tsx`: Syllabus schedule inspection, `Study Early`, inline commitment rescheduling (`regenerateFutureSessions` preserving completed sessions), Pause/Resume/Archive/Rename/Delete controls, and timestamped study notes.
-  - `LearningPlayerView.tsx`: Full `16:9` official YouTube IFrame stage (`minHeight: 270px`), checkpoint resume (`Resume Study`), multi-video playlist segment continuation, seek-skip warning feedback, compliant `Error 101/150` external browser fallback, live coverage bar, and Mineral Green **`SESSION COMPLETE.`** surface.
+  - `LearnWorkspace.tsx`: Clean `LEARN.` masthead (`+ Add Course`), `Needs Repair` banner when integrity alerts exist, dominant Cobalt **Up Next** card, `Active | Needs Repair | Completed | Paused | Archived` tabs, thumbnail course cards, and 7-day cadence chart.
+  - `AddCourseModal.tsx`: Calm 3-stage workflow (`1. IMPORT -> 2. COMMIT -> 3. CONFIRM`) featuring automatic embedded `YT.Player` duration verification, playlist/video & timestamp choices, mutually exclusive Fixed Pace vs Target Deadline modes, and windowed session preview.
+  - `CourseRepairModal.tsx`: Guided source re-verification and transactional plan repair preserving user notes.
+  - `CourseDetailView.tsx`: Primary `Resume Study` CTA, clean single `Manage` popover menu (`Adjust Schedule`, `Rename Course`, `Pause Course`, `Archive Course`, `Delete Course`), windowed sessions, and study notes.
+  - `LearningPlayerView.tsx`: Unobstructed `16:9` official YouTube IFrame stage, runtime duration cross-check, monotonic `writeSeq` saving badge, seek-skip warning feedback, below-player boundary notice, strict completion gate, and compositor-clean Mineral Green **`SESSION COMPLETE.`** surface.

@@ -5,59 +5,88 @@ import { ME_EASING, ME_TRANSITION } from '../../motion/tokens';
 import {
   NOTIFICATION_VARIANT_META,
   type MeNotificationItem,
-  type MeNotificationVariant,
 } from '../../services/mockNotificationService';
 import { MeTooltip } from '../primitives/FeedbackAndOverlays';
 
-export interface ActiveToast {
-  id: string;
-  dedupeKey: string;
-  variant: MeNotificationVariant;
-  title: string;
-  detail?: string;
-  persistent: boolean;
-  priority?: 'urgent' | 'normal';
-  durationMs: number;
-  actionLabel?: string;
-  onAction?: () => void;
-}
+import {
+  computeSafeToastPlacement,
+  type FloatingToastSpec,
+  type RectBox,
+  type ToastPlacement,
+} from './notificationEngine';
+
+export type { FloatingToastSpec as ActiveToast };
 
 export type InboxFilter = 'all' | 'unread';
 
 export interface FloatingNotificationRegionProps {
-  activeNotification: ActiveToast | null;
-  workspaceRef: React.RefObject<HTMLElement | null>;
+  activeNotification: FloatingToastSpec | null;
+  workspaceRef?: React.RefObject<HTMLElement | null>;
   onDismiss: (id: string) => void;
+  onPauseTimer?: () => void;
+  onResumeTimer?: () => void;
   reducedMotion?: boolean;
   enhancedAnimations?: boolean;
 }
 
+function collectOccupiedUiRects(): RectBox[] {
+  const selectors = [
+    'iframe',
+    'header button',
+    '[role="dialog"] button',
+    '[data-xp-pill="true"]',
+    '[aria-label="Notifications"]',
+    '[data-notif-guard="true"]',
+  ];
+  const out: RectBox[] = [];
+  for (const sel of selectors) {
+    document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+      }
+    });
+  }
+  return out;
+}
+
 /**
- * Top-centre floating ME status capsule aligned horizontally to the usable workspace
- * (excluding navigation rail), beneath window controls, showing one non-disruptive item at a time.
+ * Adaptive non-overlapping floating status capsule hosted at App shell level.
+ * Always auto-dismisses after finite timeout, pauses countdown on hover,
+ * and avoids Chrome strip, Nav rail, XP pill, Inbox bell, Modals, and YouTube iframe.
  */
 export const FloatingNotificationRegion: React.FC<FloatingNotificationRegionProps> = ({
   activeNotification,
   workspaceRef,
   onDismiss,
+  onPauseTimer,
+  onResumeTimer,
   reducedMotion,
   enhancedAnimations = true,
 }) => {
-  const [regionBox, setRegionBox] = useState<{ left: number; width: number }>({
-    left: 260,
-    width: 340,
-  });
+  const [placement, setPlacement] = useState<ToastPlacement>(() =>
+    computeSafeToastPlacement({
+      viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1280,
+      viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 800,
+    })
+  );
 
   const recomputeBounds = useCallback(() => {
     const vw = window.innerWidth;
-    const wsRect = workspaceRef.current?.getBoundingClientRect();
-    const usableLeft = wsRect ? wsRect.left : vw <= 720 ? 74 : 92;
-    const usableWidth = wsRect ? wsRect.width : Math.max(280, vw - usableLeft);
-    const width = Math.min(352, Math.max(256, Math.round(usableWidth - 28)));
-    const rawLeft = usableLeft + (usableWidth - width) / 2;
-    const left = Math.max(usableLeft + 10, Math.min(vw - width - 10, Math.round(rawLeft)));
-    setRegionBox({ left, width });
-  }, [workspaceRef]);
+    const vh = window.innerHeight;
+    const wsRect = workspaceRef?.current?.getBoundingClientRect();
+    const railRight = wsRect ? Math.max(68, Math.round(wsRect.left)) : vw <= 720 ? 72 : 84;
+    const occupied = activeNotification ? collectOccupiedUiRects() : [];
+    setPlacement(
+      computeSafeToastPlacement({
+        viewportWidth: vw,
+        viewportHeight: vh,
+        railRight,
+        chromeBottom: 36,
+        occupiedRects: occupied,
+      })
+    );
+  }, [workspaceRef, activeNotification]);
 
   useLayoutEffect(() => {
     recomputeBounds();
@@ -91,15 +120,15 @@ export const FloatingNotificationRegion: React.FC<FloatingNotificationRegionProp
 
       <div
         aria-label="Floating notifications"
-        data-floating-region="top-centre"
+        data-floating-region={placement.anchor}
         style={{
           position: 'fixed',
-          top: 46,
-          left: regionBox.left,
-          width: regionBox.width,
+          top: placement.top,
+          left: placement.left,
+          width: placement.width,
           display: 'flex',
           justifyContent: 'center',
-          zIndex: 'var(--z-toast)',
+          zIndex: 98,
           pointerEvents: 'none',
         }}
       >
@@ -110,14 +139,15 @@ export const FloatingNotificationRegion: React.FC<FloatingNotificationRegionProp
               <m.div
                 key={activeNotification.id}
                 role={activeNotification.variant === 'error' ? 'alert' : 'status'}
+                onMouseEnter={() => onPauseTimer?.()}
+                onMouseLeave={() => onResumeTimer?.()}
                 initial={
                   reducedMotion
                     ? { opacity: 0 }
                     : {
                         opacity: 0,
-                        y: -12,
+                        y: placement.anchor.startsWith('bottom') ? 10 : -10,
                         scale: 0.96,
-                        clipPath: 'inset(0 0 100% 0 round 18px)',
                       }
                 }
                 animate={
@@ -127,7 +157,6 @@ export const FloatingNotificationRegion: React.FC<FloatingNotificationRegionProp
                         opacity: 1,
                         y: 0,
                         scale: 1,
-                        clipPath: 'inset(0 0 0% 0 round 18px)',
                       }
                 }
                 exit={
@@ -135,7 +164,7 @@ export const FloatingNotificationRegion: React.FC<FloatingNotificationRegionProp
                     ? { opacity: 0, transition: { duration: 0.1 } }
                     : {
                         opacity: 0,
-                        y: -10,
+                        y: placement.anchor.startsWith('bottom') ? 8 : -8,
                         scale: 0.96,
                         transition: { duration: 0.2, ease: ME_EASING.exit },
                       }
@@ -262,29 +291,27 @@ export const FloatingNotificationRegion: React.FC<FloatingNotificationRegionProp
                   <MeIcon name="close" size={13} label="Dismiss notification" />
                 </m.button>
 
-                {!activeNotification.persistent && (
-                  <m.div
-                    aria-hidden="true"
-                    initial={{ scaleX: 1 }}
-                    animate={{ scaleX: 0 }}
-                    transition={
-                      reducedMotion
-                        ? { duration: 0 }
-                        : { duration: activeNotification.durationMs / 1000, ease: 'linear' }
-                    }
-                    style={{
-                      position: 'absolute',
-                      left: 16,
-                      right: 16,
-                      bottom: 0,
-                      height: 2.5,
-                      borderRadius: '9999px',
-                      transformOrigin: 'left center',
-                      background: meta.accent,
-                      opacity: 0.9,
-                    }}
-                  />
-                )}
+                <m.div
+                  aria-hidden="true"
+                  initial={{ scaleX: 1 }}
+                  animate={{ scaleX: 0 }}
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : { duration: activeNotification.autoDismissMs / 1000, ease: 'linear' }
+                  }
+                  style={{
+                    position: 'absolute',
+                    left: 16,
+                    right: 16,
+                    bottom: 0,
+                    height: 2.5,
+                    borderRadius: '9999px',
+                    transformOrigin: 'left center',
+                    background: meta.accent,
+                    opacity: 0.9,
+                  }}
+                />
               </m.div>
             );
           })()}

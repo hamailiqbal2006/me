@@ -12,6 +12,8 @@ pub struct SourceVideoDescriptorDto {
     pub duration_sec: u64,
     pub thumbnail_url: Option<String>,
     pub availability: String,
+    pub duration_source: String,
+    pub is_live_or_unbounded: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,8 +31,17 @@ pub struct YouTubeMetadataResponse {
     pub missing_duration_videos_count: u32,
     pub unavailable_videos_count: u32,
     pub api_key_configured: bool,
-    pub requires_manual_duration: bool,
+    pub requires_player_verification: bool,
+    pub requires_manual_fallback: bool,
     pub warning_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeyTestResult {
+    pub ok: bool,
+    pub status_code: u32,
+    pub message: String,
 }
 
 fn is_valid_id(val: &str, min_len: usize, max_len: usize) -> bool {
@@ -336,6 +347,8 @@ fn fetch_data_api_video(video_id: &str, api_key: &str) -> Result<SourceVideoDesc
     );
     let dur_iso = item["contentDetails"]["duration"].as_str().unwrap_or("PT0S");
     let duration_sec = parse_iso8601_duration_sec(dur_iso);
+    let broadcast = snippet["liveBroadcastContent"].as_str().unwrap_or("none");
+    let is_live = broadcast == "live" || broadcast == "upcoming" || (duration_sec == 0 && dur_iso == "P0D");
     let embeddable = item["status"]["embeddable"].as_bool().unwrap_or(true);
     let privacy = item["status"]["privacyStatus"].as_str().unwrap_or("public");
     let availability = if privacy == "private" {
@@ -355,6 +368,8 @@ fn fetch_data_api_video(video_id: &str, api_key: &str) -> Result<SourceVideoDesc
         duration_sec,
         thumbnail_url: thumb,
         availability,
+        duration_source: "youtube_data_api_v3".to_string(),
+        is_live_or_unbounded: is_live,
     })
 }
 
@@ -459,9 +474,10 @@ fn fetch_data_api_playlist(playlist_id: &str, api_key: &str) -> Result<YouTubeMe
         for (offset, (vid, fallback_title)) in chunk.iter().enumerate() {
             let order_index = (chunk_idx * 50 + offset) as u32;
             if let Some(detail) = by_id.get(vid) {
-                let dur_sec = parse_iso8601_duration_sec(
-                    detail["contentDetails"]["duration"].as_str().unwrap_or("PT0S"),
-                );
+                let dur_iso = detail["contentDetails"]["duration"].as_str().unwrap_or("PT0S");
+                let dur_sec = parse_iso8601_duration_sec(dur_iso);
+                let broadcast = detail["snippet"]["liveBroadcastContent"].as_str().unwrap_or("none");
+                let is_live = broadcast == "live" || broadcast == "upcoming" || (dur_sec == 0 && dur_iso == "P0D");
                 let title = sanitize_text(
                     detail["snippet"]["title"].as_str().unwrap_or(fallback_title),
                     180,
@@ -479,7 +495,7 @@ fn fetch_data_api_playlist(playlist_id: &str, api_key: &str) -> Result<YouTubeMe
                     unavailable_count += 1;
                     "unavailable".to_string()
                 } else {
-                    if dur_sec == 0 {
+                    if dur_sec == 0 && !is_live {
                         missing_dur_count += 1;
                     }
                     total_dur += dur_sec;
@@ -494,6 +510,8 @@ fn fetch_data_api_playlist(playlist_id: &str, api_key: &str) -> Result<YouTubeMe
                     duration_sec: dur_sec,
                     thumbnail_url: thumb,
                     availability,
+                    duration_source: "youtube_data_api_v3".to_string(),
+                    is_live_or_unbounded: is_live,
                 });
             } else {
                 unavailable_count += 1;
@@ -506,6 +524,8 @@ fn fetch_data_api_playlist(playlist_id: &str, api_key: &str) -> Result<YouTubeMe
                     duration_sec: 0,
                     thumbnail_url: None,
                     availability: "unavailable".to_string(),
+                    duration_source: "youtube_data_api_v3".to_string(),
+                    is_live_or_unbounded: false,
                 });
             }
         }
@@ -524,9 +544,10 @@ fn fetch_data_api_playlist(playlist_id: &str, api_key: &str) -> Result<YouTubeMe
         missing_duration_videos_count: missing_dur_count,
         unavailable_videos_count: unavailable_count,
         api_key_configured: true,
-        requires_manual_duration: missing_dur_count > 0,
+        requires_player_verification: missing_dur_count > 0,
+        requires_manual_fallback: false,
         warning_message: if unavailable_count > 0 {
-            Some(format!("{unavailable_count} playlist item(s) are private or non-embeddable and excluded by default."))
+            Some(format!("{unavailable_count} playlist item(s) are private or playback-restricted and excluded by default."))
         } else {
             None
         },
@@ -566,13 +587,16 @@ pub fn resolve_youtube_metadata(
                     duration_sec: 0,
                     thumbnail_url: th,
                     availability: "available".to_string(),
+                    duration_source: "youtube_oembed".to_string(),
+                    is_live_or_unbounded: false,
                 });
             }
         }
 
         let missing = videos.len() as u32;
+        let has_seed = !videos.is_empty();
         return Ok(YouTubeMetadataResponse {
-            provider: if videos.is_empty() { "manual" } else { "youtube_oembed" }.to_string(),
+            provider: if !has_seed { "manual" } else { "youtube_oembed" }.to_string(),
             source_kind: "youtube_playlist".to_string(),
             normalized_source_key: format!("yt:playlist:{pid}"),
             canonical_url: format!("https://www.youtube.com/playlist?list={pid}"),
@@ -584,9 +608,10 @@ pub fn resolve_youtube_metadata(
             missing_duration_videos_count: missing,
             unavailable_videos_count: 0,
             api_key_configured: false,
-            requires_manual_duration: true,
+            requires_player_verification: has_seed,
+            requires_manual_fallback: true,
             warning_message: Some(
-                "No YouTube Data API v3 key is stored. Automatic multi-video playlist expansion requires an API key in Learning Preferences, or you can paste/add playlist video URLs and durations manually below."
+                "Full multi-video playlist expansion requires a YouTube Data API key in Settings -> Learning, or you can import the selected video alone."
                     .to_string(),
             ),
         });
@@ -598,10 +623,12 @@ pub fn resolve_youtube_metadata(
 
     if let Some(key) = api_key {
         let desc = fetch_data_api_video(vid, key)?;
-        let missing = if desc.duration_sec == 0 { 1 } else { 0 };
+        let missing = if desc.duration_sec == 0 && !desc.is_live_or_unbounded { 1 } else { 0 };
         let unavailable = if desc.availability == "available" { 0 } else { 1 };
-        let warning = if unavailable > 0 {
-            Some("YouTube reports embedding is disabled for this video (Error 101/150). You can still review/study manually.".to_string())
+        let warning = if desc.is_live_or_unbounded {
+            Some("Live streams without a finite duration cannot be imported as fixed courses.".to_string())
+        } else if unavailable > 0 {
+            Some("Embedding is disabled for this video by the creator. It cannot play inline inside ME.".to_string())
         } else {
             None
         };
@@ -618,7 +645,8 @@ pub fn resolve_youtube_metadata(
             missing_duration_videos_count: missing,
             unavailable_videos_count: unavailable,
             api_key_configured: true,
-            requires_manual_duration: missing > 0,
+            requires_player_verification: missing > 0,
+            requires_manual_fallback: false,
             warning_message: warning,
         });
     }
@@ -633,6 +661,8 @@ pub fn resolve_youtube_metadata(
         duration_sec: 0,
         thumbnail_url: thumb.clone(),
         availability: "available".to_string(),
+        duration_source: "youtube_oembed".to_string(),
+        is_live_or_unbounded: false,
     };
 
     Ok(YouTubeMetadataResponse {
@@ -648,12 +678,47 @@ pub fn resolve_youtube_metadata(
         missing_duration_videos_count: 1,
         unavailable_videos_count: 0,
         api_key_configured: false,
-        requires_manual_duration: true,
-        warning_message: Some(
-            "YouTube oEmbed does not return video duration without an API key. Enter the duration in minutes below, or configure an optional YouTube Data API v3 key."
-                .to_string(),
-        ),
+        requires_player_verification: true,
+        requires_manual_fallback: false,
+        warning_message: None,
     })
+}
+
+pub fn test_youtube_api_key(api_key: &str) -> Result<ApiKeyTestResult, String> {
+    let trimmed = api_key.trim();
+    if trimmed.len() < 20
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Ok(ApiKeyTestResult {
+            ok: false,
+            status_code: 400,
+            message: "API key format looks invalid.".to_string(),
+        });
+    }
+    let path = format!("/youtube/v3/videos?part=id&id=M7lc1UVf-VE&key={trimmed}");
+    match win_https::https_get_json("www.googleapis.com", &path) {
+        Ok((200, _)) => Ok(ApiKeyTestResult {
+            ok: true,
+            status_code: 200,
+            message: "YouTube Data API connection verified cleanly.".to_string(),
+        }),
+        Ok((code, _)) => Ok(ApiKeyTestResult {
+            ok: false,
+            status_code: code,
+            message: if code == 400 || code == 403 {
+                "YouTube Data API rejected this key or its quota/restrictions.".to_string()
+            } else {
+                format!("YouTube Data API returned status {code}.")
+            },
+        }),
+        Err(msg) => Ok(ApiKeyTestResult {
+            ok: false,
+            status_code: 0,
+            message: msg,
+        }),
+    }
 }
 
 #[cfg(test)]

@@ -68,6 +68,12 @@ export function parseAndNormalizeYouTubeUrl(input: string): ParsedYouTubeUrl {
   }
 
   const host = parsed.hostname.toLowerCase();
+  if (host.includes('xn--') || /[^\x20-\x7e]/.test(raw.slice(0, 64))) {
+    return {
+      valid: false,
+      rejectionReason: 'Encoded or lookalike internationalized domains are rejected for security.',
+    };
+  }
   if (!ALLOWED_YOUTUBE_HOSTS.has(host)) {
     return {
       valid: false,

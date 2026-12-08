@@ -11,11 +11,18 @@ struct Migration {
     sql: &'static str,
 }
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "0001_learning_foundation",
-    sql: include_str!("../migrations/0001_learning_foundation.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "0001_learning_foundation",
+        sql: include_str!("../migrations/0001_learning_foundation.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_learning_integrity_and_repair",
+        sql: include_str!("../migrations/0002_learning_integrity_and_repair.sql"),
+    },
+];
 
 fn epoch_utc_iso_now() -> String {
     let secs = SystemTime::now()

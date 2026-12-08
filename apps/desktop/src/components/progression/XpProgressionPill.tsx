@@ -72,7 +72,7 @@ export const XpProgressionPill: React.FC<XpProgressionPillProps> = ({
       : 'var(--border-hairline)';
 
   return (
-    <div ref={pillRef} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+    <div ref={pillRef} data-xp-pill="true" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
       {/* Temporary delta indicator: floats cleanly to the left without shifting layout */}
       <AnimatePresence>
         {deltaVisible && lastDelta !== null && (
