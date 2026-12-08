@@ -778,7 +778,9 @@ impl LearningStore {
         for q in &questions {
             let qid = q["id"].as_str().unwrap_or("").to_string();
             let qnum = q["questionNumber"].as_u64().unwrap_or(1);
-            let correct_opt = q["correctOption"].as_str().unwrap_or("A");
+            let correct_opt = q["correctOption"].as_str()
+                .filter(|key| matches!(*key, "A" | "B" | "C" | "D"))
+                .ok_or_else(|| "Assessment contains an invalid answer key and cannot be graded.".to_string())?;
             let selected_opt = answers_map.get(&qid).and_then(|o| o.clone());
             if selected_opt.is_some() {
                 answered_count += 1;
