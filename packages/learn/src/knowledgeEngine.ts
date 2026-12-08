@@ -138,6 +138,13 @@ export function compareReferenceClaim(claim:KnowledgeClaim,reference:KnowledgeGr
 }
 export const KNOWLEDGE_REFERENCE_REGISTRY:Readonly<Record<string,string>>={
  'cs50-search':'https://cs50.harvard.edu/ai/notes/0/',
+ 'cs50-knowledge':'https://cs50.harvard.edu/ai/notes/1/',
+ 'cs50-uncertainty':'https://cs50.harvard.edu/ai/notes/2/',
+ 'cs50-optimization':'https://cs50.harvard.edu/ai/notes/3/',
+ 'cs50-language':'https://cs50.harvard.edu/ai/notes/6/',
+ 'python-classes':'https://docs.python.org/3/tutorial/classes.html',
+ 'python-flow':'https://docs.python.org/3/tutorial/controlflow.html',
+ 'python-modules':'https://docs.python.org/3/tutorial/modules.html',
  'cs50-learning':'https://cs50.harvard.edu/ai/notes/4/',
  'cs50-neural':'https://cs50.harvard.edu/ai/notes/5/',
  'cs50-accounts':'https://cs50.harvard.edu/cybersecurity/notes/0/',
@@ -148,11 +155,20 @@ export function relevantKnowledgeReferences(courseTitle:string,topic:string):str
  const combined=courseTitle+' '+topic;
  if(/cybersecurity|ethical hacking|account security|authentication|passkey/i.test(combined))return ['cs50-accounts'];
  if(/artificial intelligence|\bai\b|machine learning|neural network|search algorithm/i.test(combined)){
+  if(/logic|proposition|inference|entailment|knowledge base/i.test(topic))return ['cs50-knowledge'];
+  if(/probability|bayes|uncertainty|random variable|markov/i.test(topic))return ['cs50-uncertainty'];
+  if(/optimization|constraint|hill climbing|annealing|linear programming/i.test(topic))return ['cs50-optimization'];
+  if(/language|token|grammar|parsing|ngram|n-gram/i.test(topic))return ['cs50-language'];
   if(/neural|activation|backpropagation|convolution/i.test(topic))return ['cs50-neural','cs50-learning'];
   if(/learning|classification|regression/i.test(topic))return ['cs50-learning','cs50-neural'];
   return ['cs50-search','cs50-learning','cs50-neural'];
  }
- if(/python/i.test(combined))return ['python-data'];
+ if(/python/i.test(combined)){
+  if(/class|namespace|scope|inheritance|object|attribute|method/i.test(topic))return ['python-classes'];
+  if(/function|loop|statement|argument|parameter|control flow/i.test(topic))return ['python-flow'];
+  if(/module|import|package/i.test(topic))return ['python-modules'];
+  return ['python-data','python-flow','python-classes'];
+ }
  if(/html|css|javascript|web development/i.test(combined))return ['mdn-core'];
  return [];
 }
