@@ -21,3 +21,5 @@ export * from './studyMaterial.ts';
 export * from './teachingEngine.ts';
 
 export * from './knowledgeEngine.ts';
+
+export * from './tutorIntent.ts';
