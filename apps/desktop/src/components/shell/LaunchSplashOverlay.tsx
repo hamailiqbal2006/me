@@ -164,6 +164,15 @@ export const LaunchSplashOverlay: React.FC<LaunchSplashOverlayProps> = ({
     };
   }, []);
 
+  // Hide only the in-app pointer during formation, and restore before the exit.
+  useEffect(() => {
+    if (!visible || exiting) return;
+    const style=document.createElement('style');
+    style.textContent='html, html * { cursor: none !important; }';
+    document.head.appendChild(style);
+    return () => style.remove();
+  },[visible,exiting]);
+
   // Allow instant skip via Escape, Space, or Enter while splash is visible
   useEffect(() => {
     if (!visible) return;
@@ -217,7 +226,7 @@ export const LaunchSplashOverlay: React.FC<LaunchSplashOverlayProps> = ({
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 94,
-            cursor: appReady ? 'pointer' : 'default',
+            cursor: exiting ? 'default' : 'none',
             userSelect: 'none',
             transition:
               exiting && isIvoryTheme
@@ -297,23 +306,22 @@ export const LaunchSplashOverlay: React.FC<LaunchSplashOverlayProps> = ({
                   initialReducedRef.current
                     ? { opacity: 0 }
                     : isCinematic
-                    ? { clipPath: 'inset(0 100% 0 0)', opacity: 0.25, y: 8, scale: 1.02 }
-                    : { clipPath: 'inset(0 100% 0 0)', opacity: 0.35, y: 10 }
+                    ? { opacity: 0, y: 10, scale: 0.97 }
+                    : { opacity: 0, y: 6 }
                 }
                 animate={
                   initialReducedRef.current
                     ? { opacity: 1 }
-                    : { clipPath: 'inset(0 0% 0 0)', opacity: 1, y: 0, scale: 1 }
+                    : { opacity: 1, y: 0, scale: 1 }
                 }
                 transition={
                   initialReducedRef.current
                     ? { duration: 0.18, ease: ME_EASING.editorial }
                     : isCinematic
                     ? {
-                        clipPath: { delay: 0.32, duration: 0.72, ease: ME_EASING.formation },
-                        opacity: { delay: 0.22, duration: 0.44, ease: ME_EASING.editorial },
-                        y: { delay: 0.32, duration: 0.72, ease: ME_EASING.formation },
-                        scale: { delay: 0.88, duration: 0.46, ease: ME_EASING.settle },
+                        opacity: { delay: 0.18, duration: 0.7, ease: ME_EASING.editorial },
+                        y: { delay: 0.18, duration: 0.7, ease: ME_EASING.formation },
+                        scale: { delay: 0.18, duration: 0.7, ease: ME_EASING.formation },
                       }
                     : { duration: 0.22, ease: ME_EASING.editorial }
                 }
