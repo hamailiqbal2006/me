@@ -1,4 +1,5 @@
-import { formatStudyTime12h } from '@me/learn';
+import { formatStudyTime12h, courseDashboardSlot, orderDashboardCourses } from '@me/learn';
+import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CourseStatus,
@@ -97,6 +98,9 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   const [examLabOpen, setExamLabOpen] = useState(false);
   const [repairTarget, setRepairTarget] = useState<LearningCourseAggregate | null>(null);
 
+  const [heroSelectionId, setHeroSelectionId] = useState<string | null>(null);
+  const [clockNow,setClockNow]=useState(()=>Date.now());
+  useEffect(()=>{const tick=()=>setClockNow(Date.now());const timer=window.setInterval(tick,1000);window.addEventListener('focus',tick);return()=>{window.clearInterval(timer);window.removeEventListener('focus',tick);};},[]);
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [activeViewPhase, setActiveViewPhase] = useState<'watch' | 'exam' | undefined>(undefined);
@@ -192,6 +196,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     if (resetHomeNonce > 0 && prevResetNonceRef.current !== resetHomeNonce) {
       prevResetNonceRef.current = resetHomeNonce;
       setExamLabOpen(false);
+      setHeroSelectionId(null);
       setActiveSessionId(null);
       setSelectedCourseId(null);
       setActiveViewPhase(undefined);
@@ -213,28 +218,32 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   }, [activeSessionId, selectedCourse]);
 
   const repairCourses = useMemo(() => courses.filter(needsCourseRepair), [courses]);
+  const orderedActive=useMemo(()=>orderDashboardCourses(courses.filter(c=>!needsCourseRepair(c)&&c.status==='active'),clockNow),[courses,clockNow]);
   const filteredCourses = useMemo(() => {
     if (filterTab === 'repair_required') return repairCourses;
-    return courses.filter((c) => !needsCourseRepair(c) && c.status === filterTab);
-  }, [courses, filterTab, repairCourses]);
-
-  // Dominant Hero target driven strictly by unified ActionResolver (100% consistent with Today!)
-  const heroTarget = useMemo(() => {
-    const heroCourse =
-      (overview?.nextCourseId
-        ? courses.find((c) => c.id === overview.nextCourseId && !needsCourseRepair(c))
-        : undefined) ??
-      courses.find((c) => c.status === 'active' && !needsCourseRepair(c));
-    if (!heroCourse) return null;
-    const resolution = resolveLearningAction(heroCourse, overview?.nextSessionId);
-    return { course: heroCourse, resolution };
-  }, [courses, overview]);
+    if (filterTab === 'active') return orderedActive;
+    return courses.filter(c=>!needsCourseRepair(c)&&c.status===filterTab);
+  }, [courses, filterTab, repairCourses,orderedActive]);
+  const nextCourse=orderedActive[0];
+  const nextSlot=nextCourse?courseDashboardSlot(nextCourse,clockNow):undefined;
+  // A manual selection lasts until the next scheduled reservation becomes first.
+  const automaticKey=nextCourse?.id+':'+(nextSlot?.session?.id??'');
+  useEffect(()=>setHeroSelectionId(null),[automaticKey]);
+  const heroTarget=useMemo(()=>{
+    const course=courses.find(c=>c.id===heroSelectionId&&!needsCourseRepair(c))??nextCourse;
+    if(!course)return null;
+    const slot=courseDashboardSlot(course,clockNow);
+    const todayCompleted=slot.completedToday;
+    const completedSession=todayCompleted?course.sessions.filter(s=>s.state==='completed'&&s.scheduledDateLocal===new Intl.DateTimeFormat('en-CA',{timeZone:course.timezoneId,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(clockNow))).at(-1):undefined;
+    const session=completedSession??slot.session;
+    return {course,slot,session,resolution:resolveLearningAction(course,session?.id),selected:Boolean(heroSelectionId)};
+  },[courses,heroSelectionId,nextCourse,clockNow]);
 
   const openResolution = (
     course: LearningCourseAggregate,
-    preferPhase?: 'watch' | 'exam'
+    preferPhase?: 'watch' | 'exam', sessionId?: string
   ) => {
-    const res = resolveLearningAction(course);
+    const res = resolveLearningAction(course,sessionId);
     if (res.action === 'REPAIR_COURSE') {
       setRepairTarget(course);
       return;
@@ -374,7 +383,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '26px', maxWidth: '1080px' }}>
+    <div className="me-learn-dashboard" style={{ display: 'flex', flexDirection: 'column', gap: '26px', maxWidth: '1080px' }}>
       {/* Region 1: Clean Masthead */}
       <header
         style={{
@@ -548,7 +557,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '240px', flex: '1 1 360px' }}>
                 <div className="type-kicker" style={{ color: 'rgba(255,255,255,0.84)' }}>
-                  UP NEXT · {formatStudyTime12h(heroTarget.course.preferredStartTimeLocal)}
+                  {heroTarget.selected?'SELECTED':heroTarget.slot.rank===0?'NOW':heroTarget.slot.rank===3?'OVERDUE':'UP NEXT'} · {heroTarget.session?new Intl.DateTimeFormat('en-US',{timeZone:heroTarget.course.timezoneId,hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(heroTarget.session.scheduledStartUtc)):formatStudyTime12h(heroTarget.course.preferredStartTimeLocal)}
                 </div>
                 <h2 className="type-wordmark" style={{ margin: 0, fontSize: 'clamp(1.6rem, 2.6vw, 2.2rem)', color: '#FFFFFF' }}>
                   {heroTarget.resolution.displayTitle}
@@ -562,18 +571,18 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 <button
                   type="button"
                   data-testid="hero-start-session-btn"
-                  onClick={() => openResolution(heroTarget.course)}
+                  onClick={() => openResolution(heroTarget.course,undefined,heroTarget.session?.id)}
                   style={{
                     padding: '11px 22px',
                     borderRadius: '12px',
                     border: 'none',
-                    background: '#FFFFFF',
+                    background: heroTarget.slot.completedToday?'#6F9D83':'#FFFFFF',
                     color: '#111111',
                     fontWeight: 800,
                     cursor: 'pointer',
                   }}
                 >
-                  {heroTarget.resolution.primaryLabel}
+                  {heroTarget.slot.completedToday?'Completed':heroTarget.resolution.primaryLabel}
                 </button>
                 <button
                   type="button"
@@ -644,7 +653,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setFilterTab(tab.id)}
+                      onClick={() => {setFilterTab(tab.id);setHeroSelectionId(null);}}
                       style={{
                         padding: '6px 13px',
                         borderRadius: '10px',
@@ -687,7 +696,11 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
               >
                 {filteredCourses.map((c) => {
                   const isRepair = needsCourseRepair(c);
-                  const res = resolveLearningAction(c);
+                  const slot=courseDashboardSlot(c,clockNow);
+                  const today=new Intl.DateTimeFormat('en-CA',{timeZone:c.timezoneId,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(clockNow));
+                  const completed=slot.completedToday?c.sessions.filter(s=>s.state==='completed'&&s.scheduledDateLocal===today).at(-1):undefined;
+                  const target=completed??slot.session;
+                  const res = resolveLearningAction(c,target?.id);
                   const shortName = getCourseDisplayTitle(c);
                   return (
                     <div
@@ -698,7 +711,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         background: 'var(--surface-elevated)',
                         border: isRepair
                           ? '1px solid rgba(255, 89, 52, 0.45)'
-                          : '1px solid var(--border-hairline)',
+                          : heroTarget?.course.id===c.id?'2px solid var(--accent-learn)':'1px solid var(--border-hairline)',
                         overflow: 'hidden',
                         display: 'flex',
                         flexDirection: 'column',
@@ -707,7 +720,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                     >
                       <button
                         type="button"
-                        onClick={() => (isRepair ? setRepairTarget(c) : setSelectedCourseId(c.id))}
+                        aria-pressed={heroTarget?.course.id===c.id}
+                        onClick={() => (isRepair ? setRepairTarget(c) : setHeroSelectionId(c.id))}
                         style={{
                           padding: 0,
                           border: 'none',
@@ -730,7 +744,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         )}
                         <div style={{ padding: '16px 18px 10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                           <div className="type-kicker" style={{ color: isRepair ? 'var(--me-vermilion)' : 'var(--ink-muted)' }}>
-                            {c.channelName} · {c.dailyTargetMinutes}M + {c.examDurationMinutes ?? 15}M EXAM
+                            {target?new Intl.DateTimeFormat('en-US',{timeZone:c.timezoneId,hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(target.scheduledStartUtc))+' · ':''}{c.channelName} · {c.dailyTargetMinutes}M + {c.examDurationMinutes ?? 15}M EXAM
                           </div>
                           <h3 className="type-title" style={{ margin: 0, fontSize: '1.12rem', lineHeight: 1.3 }}>
                             {shortName}
@@ -772,11 +786,11 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         }}
                       >
                         <MeButton
-                          variant={isRepair ? 'primary' : 'learn'}
+                          variant={isRepair ? 'primary' : slot.completedToday||c.status==='completed'?'complete':'learn'}
                           size="sm"
-                          onClick={() => openResolution(c)}
+                          onClick={() => openResolution(c,undefined,target?.id)}
                         >
-                          {res.primaryLabel}
+                          {slot.completedToday||c.status==='completed'?'Completed':res.primaryLabel}
                         </MeButton>
                         <button
                           type="button"
