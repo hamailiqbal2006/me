@@ -25,6 +25,7 @@ import {
   parseTranscriptContent,
   videoPositionToLinearOffset,
   verifyGroundedAssessment,
+  isAcademicMcq,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import {
@@ -41,6 +42,7 @@ import {
   probeYouTubeCaptions,
   saveCourseTranscriptBundle,
   saveExamAnswer,
+  replaceLegacyExam,
   saveExamCoverageAndAssessment,
   startOrResumeExamAttempt,
   submitOrExpireExamAttempt,
@@ -61,11 +63,11 @@ export interface ExamSessionViewProps {
 const OPTION_KEYS: readonly ExamOptionKey[] = ['A', 'B', 'C', 'D'];
 
 function usableExam(assessment: AssessmentDefinition | null | undefined): assessment is AssessmentDefinition {
-  return Boolean(assessment && assessment.groundingVerified &&
+  return Boolean(assessment && assessment.modelIdentifier?.startsWith('me-academic-mcq-v2') && assessment.groundingVerified &&
     assessment.questionCount === EXAM_QUESTION_COUNT && assessment.questions.length === EXAM_QUESTION_COUNT &&
     assessment.timeLimitSec === DAILY_EXAM_DURATION_SEC &&
     assessment.passThresholdPercent === EXAM_PASS_THRESHOLD_PERCENT &&
-    assessment.questions.every((q, i) => q.questionNumber === i + 1 && q.id &&
+    assessment.questions.every((q, i) => isAcademicMcq(q) && q.questionNumber === i + 1 && q.id &&
       OPTION_KEYS.includes(q.correctOption) && q.prompt?.trim() &&
       OPTION_KEYS.every((key) => q.options?.[key]?.trim()) &&
       new Set(OPTION_KEYS.map((key) => q.options[key].trim().toLowerCase())).size === 4) &&
@@ -84,6 +86,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const displayTitle = getCourseDisplayTitle(course);
 
   const [loading, setLoading] = useState(true);
+  const [legacyExamId, setLegacyExamId] = useState<string | null>(null);
+  const [replacingLegacy, setReplacingLegacy] = useState(false);
   const [prepStageLabel, setPrepStageLabel] = useState('Finding covered material');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [assessment, setAssessment] = useState<AssessmentDefinition | null>(null);
@@ -146,6 +150,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     const curSession = sessionRef.current;
     setLoading(true);
     setPrepStageLabel('Finding covered material');
+    setLegacyExamId(null);
     setErrorMsg(null);
     setInsufficiencyMsg(null);
 
@@ -187,6 +192,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       setNextCursorLinearSec(maxCursor);
 
       if (overview.activeAttempt) {
+        if (overview.assessment && !overview.assessment.modelIdentifier?.startsWith('me-academic-mcq-v2') && !overview.results.some((r) => r.passed)) {
+          setAttempt(null);
+          setAssessment(null);
+          setLegacyExamId(overview.assessment.id);
+          return;
+        }
         if (!usableExam(overview.assessment) || overview.activeAttempt.assessmentId !== overview.assessment.id) {
           throw new Error('This saved attempt requires recovery. Its records have been preserved; do not start a replacement exam.');
         }
@@ -223,6 +234,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
       // Preserve attempted assessments and historical results.
       if (overview.results.length > 0) {
+        if (overview.assessment && !overview.assessment.modelIdentifier?.startsWith('me-academic-mcq-v2') && !overview.results.some((r) => r.passed)) {
+          setAttempt(null);
+          setLatestResult(null);
+          setLegacyExamId(overview.assessment.id);
+          return;
+        }
         setLatestResult(overview.results[0]);
         if (usableExam(overview.assessment)) setAssessment(overview.assessment);
         return;
@@ -960,7 +977,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
             <span className="type-mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-              Source {formatSecondsClock(activeQuestion.sourceStartSec)}
+              Concept check
             </span>
             <button
               type="button"
@@ -1104,6 +1121,32 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             </div>
           </div>
         )}
+      </div>
+    );
+  }
+
+  if (legacyExamId) {
+    return (
+      <div style={{ maxWidth: '680px', margin: '48px auto', display: 'grid', gap: '16px', padding: '28px', background: 'var(--surface-elevated)', borderRadius: 'var(--radius-major)' }}>
+        <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>EXAM QUALITY UPDATE</div>
+        <h1 className="type-wordmark" style={{ margin: 0 }}>Replace the old exam.</h1>
+        <p style={{ color: 'var(--ink-secondary)' }}>This exam was built by the older question generator. Replace it with standalone concept-based MCQs. Your watched progress and historical records are retained; the retired attempt will not be graded or awarded XP.</p>
+        {errorMsg && <div role="alert">{errorMsg}</div>}
+        <MeButton variant="learn" disabled={replacingLegacy} onClick={async () => {
+          setReplacingLegacy(true);
+          setErrorMsg(null);
+          try {
+            await replaceLegacyExam(session.id, legacyExamId);
+            setLegacyExamId(null);
+            setAttempt(null);
+            setLatestResult(null);
+            setAssessment(null);
+            await computeAndPrepareExam();
+          } catch (err) {
+            setErrorMsg(toUserFriendlyError(err));
+          } finally { setReplacingLegacy(false); }
+        }}>{replacingLegacy ? 'Replacing…' : 'Replace Old Exam'}</MeButton>
+        <MeButton variant="secondary" onClick={() => onBackToPlayer()}>Back to Video</MeButton>
       </div>
     );
   }
