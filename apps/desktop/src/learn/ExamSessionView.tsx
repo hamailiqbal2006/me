@@ -1,3 +1,4 @@
+import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DAILY_EXAM_DURATION_SEC,
@@ -745,7 +746,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             gap: '16px',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
+          <div className="me-exam-result-hero">
             <div>
               <div className="type-kicker" style={{ color: latestResult.passed ? 'var(--accent-complete)' : 'var(--me-vermilion)' }}>
                 RESULT · {displayTitle.toUpperCase()}
@@ -764,15 +765,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               </p>
             </div>
 
-            <div style={{ textAlign: 'right' }}>
-              <div className="type-wordmark" data-testid="exam-score-percent" style={{ fontSize: '2.4rem' }}>
+            <div className="me-exam-score-ring" style={{background:`conic-gradient(${latestResult.passed?'var(--me-mineral)':'var(--me-vermilion)'} ${Math.max(0,Math.min(100,latestResult.scorePercent))}%, var(--surface-sunken) 0)`}}><div className="me-exam-score-inner">
+              <div className="type-wordmark" data-testid="exam-score-percent" style={{ fontSize: 'clamp(2rem,4vw,3.4rem)' }}>
                 {latestResult.scorePercent}%
               </div>
               <div className="type-mono" style={{ fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
                 {latestResult.correctCount} / {latestResult.totalQuestions} correct
                 {latestResult.xpAwarded > 0 ? ` · +${latestResult.xpAwarded} XP` : ''}
               </div>
-            </div>
+            </div></div>
           </div>
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }} data-notif-guard="true">
@@ -887,7 +888,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     return (
       <div
         data-testid="exam-active-view"
-        style={{ width:'100%', maxWidth: '960px', margin: '20px auto 0', display: 'flex', flexDirection: 'column', gap: '18px' }}
+        style={{ width:'100%', maxWidth: '1180px', margin: '20px auto 0', display: 'flex', flexDirection: 'column', gap: '22px' }}
       >
         <div
           data-notif-guard="true"
@@ -903,8 +904,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
               EXAM · {displayTitle}
             </div>
-            <h1 className="type-title" style={{ margin: '4px 0 0', fontSize: '1.35rem' }}>
-              Question {activeQuestion.questionNumber} / {assessment.questionCount}
+            <h1 className="type-title" style={{ margin: '4px 0 0', fontFamily:'var(--font-display)',fontWeight:900,fontSize:'clamp(2rem,4vw,3.5rem)',letterSpacing:'-.06em',lineHeight:1 }}>
+              RECALL.
             </h1>
           </div>
 
@@ -941,44 +942,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           </div>
         </div>
 
-        <div style={{display:'grid',gap:8}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><span className="type-caption" style={{color:'var(--ink-secondary)'}}>{answeredCount} answered</span><span className="type-caption" style={{color:'var(--ink-muted)'}}>{assessment.questionCount-answeredCount} remaining</span></div><div role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={assessment.questionCount} aria-valuenow={answeredCount} style={{height:4,background:'var(--surface-sunken)',borderRadius:999,overflow:'hidden'}}><div style={{height:'100%',width:(answeredCount/assessment.questionCount*100)+'%',background:'var(--accent-learn)'}}/></div></div>
-        <div style={{ display: 'grid', gridTemplateColumns:'repeat(auto-fit,minmax(26px,1fr))', gap: '5px' }}>
-          {assessment.questions.map((q, idx) => {
-            const ans = attempt.answers[q.id];
-            const isCur = idx === qIndex;
-            const isAns = Boolean(ans?.selectedOption);
-            return (
-              <button
-                key={q.id}
-                type="button"
-                onClick={() => setQIndex(idx)}
-                style={{
-                  width: '100%',
-                  height: '32px',
-                  borderRadius: '8px',
-                  border: isCur
-                    ? '2px solid var(--me-cobalt)'
-                    : ans?.flagged
-                      ? '1px solid var(--me-champagne)'
-                      : '1px solid var(--border-hairline)',
-                  background: isCur
-                    ? 'var(--me-cobalt)'
-                    : isAns
-                      ? 'var(--notif-tint-mineral)'
-                      : 'var(--surface-elevated)',
-                  color: isCur ? '#FFFFFF' : isAns ? 'var(--accent-complete)' : 'var(--ink-secondary)',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                {q.questionNumber}
-              </button>
-            );
-          })}
-        </div>
-
-        <div
+        <div className="me-exam-layout">
+        <div className="me-exam-question-stack" style={{display:'grid',gap:16,minWidth:0}}>
+        <div className="me-exam-question"
           style={{
             padding: '26px',
             borderRadius: 'var(--radius-major)',
@@ -991,7 +957,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
             <span className="type-mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-              QUESTION {String(qIndex + 1).padStart(2,'0')}
+              QUESTION {String(qIndex + 1).padStart(2,'0')} / {assessment.questionCount}
             </span>
             <button
               type="button"
@@ -1019,13 +985,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {OPTION_KEYS.map((key, idx) => {
+            {OPTION_KEYS.map((key) => {
               const selected = selectedOpt === key;
               return (
                 <button
                   key={key}
                   type="button"
                   data-testid={`exam-option-${key}`}
+                  aria-pressed={selected}
                   disabled={savingAnswer || submitting || remainingSec <= 0}
                   onClick={() => void handleSelectOption(key)}
                   style={{
@@ -1059,7 +1026,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                       fontSize: '0.82rem',
                     }}
                   >
-                    {idx + 1}
+                    {key}
                   </span>
                   <span style={{ fontSize: '0.96rem', lineHeight: 1.45 }}>
                     {activeQuestion.options[key]}
@@ -1107,6 +1074,46 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           )}
         </div>
 
+        </div><aside className="me-exam-sidebar"><div className="type-kicker" style={{color:'var(--accent-learn)'}}>QUESTION MAP</div>        <div style={{display:'grid',gap:8}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><span className="type-caption" style={{color:'var(--ink-secondary)'}}>{answeredCount} answered</span><span className="type-caption" style={{color:'var(--ink-muted)'}}>{assessment.questionCount-answeredCount} remaining</span></div><div role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={assessment.questionCount} aria-valuenow={answeredCount} style={{height:4,background:'var(--surface-sunken)',borderRadius:999,overflow:'hidden'}}><div style={{height:'100%',width:(answeredCount/assessment.questionCount*100)+'%',background:'var(--accent-learn)'}}/></div></div>
+        <div className="me-exam-number-grid">
+          {assessment.questions.map((q, idx) => {
+            const ans = attempt.answers[q.id];
+            const isCur = idx === qIndex;
+            const isAns = Boolean(ans?.selectedOption);
+            return (
+              <button
+                key={q.id}
+                type="button"
+                aria-label={`Question ${q.questionNumber}${isAns?' answered':''}`}
+                aria-current={isCur?'step':undefined}
+                onClick={() => setQIndex(idx)}
+                style={{
+                  width: '100%',
+                  height: '32px',
+                  borderRadius: '8px',
+                  border: isCur
+                    ? '2px solid var(--me-cobalt)'
+                    : ans?.flagged
+                      ? '1px solid var(--me-champagne)'
+                      : '1px solid var(--border-hairline)',
+                  background: isCur
+                    ? 'var(--me-cobalt)'
+                    : isAns
+                      ? 'var(--notif-tint-mineral)'
+                      : 'var(--surface-elevated)',
+                  color: isCur ? '#FFFFFF' : isAns ? 'var(--accent-complete)' : 'var(--ink-secondary)',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {q.questionNumber}
+              </button>
+            );
+          })}
+        </div>
+
+<div className="type-caption" style={{color:'var(--ink-secondary)'}}>Green · Answered<br/>Gold outline · Flagged</div></aside></div>
         {errorMsg && <div role="alert" style={{ color: 'var(--me-vermilion)' }}>{errorMsg}</div>}
         {confirmEarlySubmit && (
           <div
