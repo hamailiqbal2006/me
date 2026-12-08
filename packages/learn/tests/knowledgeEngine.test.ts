@@ -83,3 +83,20 @@ it('extracts unseen concepts from official Python documentation excerpts',()=>{
  assert.equal(graph.unparsedSentences,0);
  assert.equal(buildKnowledgeQuiz(graph).length,0); // insufficient alternatives, intentionally
 });
+
+
+import {findDirectTeachingConcept,directTeachingQuery,makeTopicQuiz} from '../src/index.ts';
+describe('question-first tutor',()=>{
+ it('answers supported direct questions without any course or lecture evidence',()=>{
+  const known=findDirectTeachingConcept('What is a Python list?');
+  assert.equal(known?.id,'list');
+  assert.equal(findDirectTeachingConcept('Explain breadth-first search in simple English')?.id,'bfs');
+  assert.equal(findDirectTeachingConcept('Explain neural networks')?.id,'neural-network');
+  assert.equal(findDirectTeachingConcept('Explain the history of neural networks'),undefined);
+  assert.equal(findDirectTeachingConcept('Explain quantum tunneling'),undefined);
+  assert.equal(directTeachingQuery('Test me on breadth-first search'),'breadth-first search');
+  const questions=makeTopicQuiz([known!],known!.id,32);
+  assert.equal(questions.length,3);
+  assert.ok(questions.every(q=>q.options.length===4&&new Set(q.options).size===4));
+ });
+});
