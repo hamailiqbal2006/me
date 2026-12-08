@@ -106,7 +106,7 @@ export function findKnowledgeTopic(graph:KnowledgeGraph,query:string):KnowledgeT
 }
 
 export interface RevisionRecord {topicId:string;attempted:number;correct:number;lastReviewedUtc:string}
-export function applyKnowledgeRevision(previous:readonly RevisionRecord[],quiz:readonly KnowledgeQuestion[],answers:Readonly<Record<string,number>>,now:string):RevisionRecord[]{
+export function applyKnowledgeRevision(previous:readonly RevisionRecord[],quiz:readonly Pick<KnowledgeQuestion,'id'|'topicId'|'correctIndex'>[],answers:Readonly<Record<string,number>>,now:string):RevisionRecord[]{
  const records=new Map(previous.map(x=>[x.topicId,{...x}]));
  for(const q of quiz){
   const entry=records.get(q.topicId)??{topicId:q.topicId,attempted:0,correct:0,lastReviewedUtc:now};
