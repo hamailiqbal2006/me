@@ -165,3 +165,8 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
 .me-chat-thoughts li:before {content:'';position:absolute;left:-17px;top:12px;width:6px;height:6px;border-radius:50%;background:var(--accent-learn);}
 .me-ask-message-body .me-chat-thoughts {margin-bottom:12px;}
 @media(max-width:600px){.me-ask-workspace{height:calc(100dvh - 76px)}.me-ask-thread{padding:16px 0}.me-ask-context-toggle{max-width:200px}.me-ask-message-body{font-size:.91rem}}
+
+.me-tutor-code {margin:14px 0;padding:16px;background:var(--surface-sunken);border:1px solid var(--border-hairline);border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font-mono,monospace);font-size:.85rem;line-height:1.55;}
+.me-ask-message {animation:me-message-enter .18s ease-out both;}
+@keyframes me-message-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.me-ask-message{animation:none}}
