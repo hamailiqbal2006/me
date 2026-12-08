@@ -1,3 +1,4 @@
+import { formatStudyTime12h } from '@me/learn';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CourseStatus,
@@ -547,7 +548,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '240px', flex: '1 1 360px' }}>
                 <div className="type-kicker" style={{ color: 'rgba(255,255,255,0.84)' }}>
-                  UP NEXT · {heroTarget.course.preferredStartTimeLocal}
+                  UP NEXT · {formatStudyTime12h(heroTarget.course.preferredStartTimeLocal)}
                 </div>
                 <h2 className="type-wordmark" style={{ margin: 0, fontSize: 'clamp(1.6rem, 2.6vw, 2.2rem)', color: '#FFFFFF' }}>
                   {heroTarget.resolution.displayTitle}
