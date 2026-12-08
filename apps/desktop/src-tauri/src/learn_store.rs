@@ -4438,6 +4438,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tutor_revision_is_persistent_validated_and_separate_from_learning_progress() {
+        let dir=test_app_dir("tutor_revision");
+        let store=LearningStore::new(&dir);
+        let course=store.create_course_with_plan_inner(sample_course_input(),false).unwrap();
+        let session=&course.sessions[0].id;
+        assert_eq!(store.get_tutor_revision(session).unwrap(),"[]");
+        let payload=r#"[{"topicId":"source:semaphore","attempted":3,"correct":1,"lastReviewedUtc":"2026-12-08T00:00:00Z"}]"#;
+        store.save_tutor_revision(session,payload).unwrap();
+        assert!(store.save_tutor_revision(session,r#"[{"topicId":"a","attempted":1,"correct":2,"lastReviewedUtc":"x"}]"#).is_err());
+        assert!(store.save_tutor_revision("missing-session",payload).is_err());
+        let conn=store.open_conn().unwrap();
+        let state:String=conn.query_row("SELECT state FROM learning_sessions WHERE id=?1",params![session],|r|r.get(0)).unwrap();
+        assert_eq!(state,course.sessions[0].state);
+        drop(conn);
+        drop(store);
+        let reopened=LearningStore::new(&dir);
+        assert_eq!(reopened.get_tutor_revision(session).unwrap(),payload);
+        drop(reopened);
+        let _=std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn full_encrypted_sqlcipher_lifecycle_rollback_and_reopen() {
         let dir = test_app_dir("lifecycle");
         let store = LearningStore::new(&dir);
