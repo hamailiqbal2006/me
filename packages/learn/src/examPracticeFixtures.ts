@@ -122,7 +122,7 @@ export function buildExamPracticeFixture(id: ExamPracticeLessonId, nowUtc = new 
     cursorStartSec: 0, cursorEndSec: 1800, uniqueWatchedSec: 1800, skippedSec: 0,
     watchedIntervalsJson: JSON.stringify(watchedLinearIntervals), skippedIntervalsJson: '[]',
     groundedExcerptCount: excerpts.length,
-    totalGroundedWords: lesson.facts.join(' ').split(/\\s+/).length,
+    totalGroundedWords: lesson.facts.join(' ').split(/\s+/).length,
     availabilityStatus: 'verified_transcript_available', createdAtUtc: nowUtc,
   };
   return { lesson, snapshot, excerpts, watchedLinearIntervals, skippedLinearIntervals: [],
