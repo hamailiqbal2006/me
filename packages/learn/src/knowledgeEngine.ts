@@ -153,6 +153,17 @@ export const KNOWLEDGE_REFERENCE_REGISTRY:Readonly<Record<string,string>>={
 };
 export function relevantKnowledgeReferences(courseTitle:string,topic:string):string[]{
  const combined=courseTitle+' '+topic;
+ // Route by the requested technical term even without a course label.
+ if(/\b(?:namespace|inheritance|python class|python object)\b/i.test(topic))return ['python-classes'];
+ if(/\b(?:python function|python loop|positional argument|keyword argument)\b/i.test(topic))return ['python-flow'];
+ if(/\b(?:python module|python package|module|import statement)\b/i.test(topic))return ['python-modules'];
+ if(/\b(?:bayes|bayesian|markov|conditional probability|random variable)\b/i.test(topic))return ['cs50-uncertainty'];
+ if(/\b(?:propositional logic|entailment|knowledge base|inference rule)\b/i.test(topic))return ['cs50-knowledge'];
+ if(/\b(?:hill climbing|simulated annealing|constraint satisfaction|linear programming)\b/i.test(topic))return ['cs50-optimization'];
+ if(/\b(?:tokenization|n-gram|context-free grammar|natural language processing)\b/i.test(topic))return ['cs50-language'];
+ if(/\b(?:breadth-first|depth-first|frontier|heuristic|path cost|transition model)\b/i.test(topic))return ['cs50-search'];
+ if(/\b(?:backpropagation|activation function|convolutional)\b/i.test(topic))return ['cs50-neural'];
+ if(/\b(?:supervised learning|unsupervised learning|reinforcement learning)\b/i.test(topic))return ['cs50-learning'];
  if(/cybersecurity|ethical hacking|account security|authentication|passkey/i.test(combined))return ['cs50-accounts'];
  if(/artificial intelligence|\bai\b|machine learning|neural network|search algorithm/i.test(combined)){
   if(/logic|proposition|inference|entailment|knowledge base/i.test(topic))return ['cs50-knowledge'];
