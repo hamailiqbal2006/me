@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import type {LearningCourseAggregate} from '@me/contracts';
-import {classifyTutorIntent,overviewScope,buildLectureOverview,findDirectTeachingConcept,directTeachingQuery,makeTopicQuiz,buildKnowledgeGraph,buildKnowledgeQuiz,extractReferenceGraph,findKnowledgeTopic,explainKnowledgeClaim,relevantKnowledgeReferences,teachingReferenceId,KNOWLEDGE_REFERENCE_REGISTRY,resolveTutorSessionCommand,buildSessionStudyMaterial,getCourseDisplayTitle,type KnowledgeGraph,type TeachingConcept,type KnowledgeTopic} from '@me/learn';
+import {classifyTutorIntent,overviewScope,buildLectureOverview,resolveExactTutorTopic,findDirectTeachingConcept,directTeachingQuery,makeTopicQuiz,buildKnowledgeGraph,buildKnowledgeQuiz,extractReferenceGraph,explainKnowledgeClaim,relevantKnowledgeReferences,teachingReferenceId,KNOWLEDGE_REFERENCE_REGISTRY,resolveTutorSessionCommand,buildSessionStudyMaterial,getCourseDisplayTitle,type KnowledgeGraph,type TeachingConcept,type KnowledgeTopic} from '@me/learn';
 import {fetchTeachingReference,getSessionIntelligenceBundle,toUserFriendlyError} from './learningApi';
 import {MeButton} from '../components/primitives/BrandAndButtons';
 import './learnStudio.css';
@@ -22,6 +22,7 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
  const [contextOpen,setContextOpen]=useState(false);
  const [context,setContext]=useState<Context|null>(initialContext??null);
  const [topic,setTopic]=useState<Topic|null>(null);
+ const [overviewGraph,setOverviewGraph]=useState<KnowledgeGraph|null>(null);
  const [quiz,setQuiz]=useState<Question[]>([]);
  const [answers,setAnswers]=useState<Record<string,number>>({});
  const [graded,setGraded]=useState(false);
@@ -79,6 +80,7 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
    if(route){
     setContext(route);setTopic(null);
     const loaded=await loadSession(route);
+    setOverviewGraph(loaded.graph);
     const overview=buildLectureOverview(loaded.course,loaded.session,loaded.material,'session');
     add(overview.text,overview.title,overview.points,overview.source);return;
    }
@@ -90,24 +92,33 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
     if(!c||!session){setContextOpen(true);add('The selected lecture is no longer available. Choose another course or session.');return;}
     step('Resolved lecture: '+getCourseDisplayTitle(c)+' · Session '+session.sessionNumber);
     const loaded=await loadSession(context).catch(()=>null);
+    setOverviewGraph(loaded?.graph??null);
     const overview=buildLectureOverview(c,session,loaded?.material??[],overviewScope(question));
     step(overview.hasEvidence?'Extracted supported lecture concepts':'Using saved metadata only; detailed lecture evidence unavailable');
     add(overview.text,overview.title,overview.points,overview.source);return;
    }
+   if(intent==='quiz'&&/\b(?:this|the|my) (?:session|lecture|video|course)\b/i.test(question)){
+    if(!context){setContextOpen(true);add('Choose the lecture you want to practice.');return;}
+    const loaded=await loadSession(context);
+    const questions=buildKnowledgeQuiz(loaded.graph,undefined,Math.floor(Math.random()*2147483647));
+    if(!questions.length){add('There is not enough supported lecture material to make a reliable session quiz. You can ask me about a specific topic instead.');return;}
+    setQuiz(questions);setAnswers({});setGraded(false);step(questions.length+' lecture practice questions generated');add('Answer these questions from your saved session material.',loaded.label+' · Practice');return;
+   }
    if(/\bsession\s+\d+\b/i.test(question)){add('I could not identify a unique course and session. Use the optional context selector, or ask a topic directly.');return;}
    if(/^(?:now\s+)?(?:test me|quiz me|take (?:an? |my )?(?:exam|test|quiz))(?: on (?:this topic|it))?[.!?]*$/i.test(question)){
-    if(topic)startQuiz(topic);else add('Tell me what topic you would like to practice.');return;
+    if(topic)startQuiz(topic);else if(overviewGraph){const questions=buildKnowledgeQuiz(overviewGraph,undefined,Math.floor(Math.random()*2147483647));if(questions.length){setQuiz(questions);setAnswers({});setGraded(false);step(questions.length+' lecture practice questions generated');add('Answer these questions from the previous overview.','Session practice');}else add('The previous overview does not contain enough reliable facts for a quiz. Choose a specific topic.');}else add('Tell me what topic you would like to practice.');return;
    }
    if(/^(?:explain|teach me) (?:it|this|this topic)(?: (?:simply|again|in simple english|like (?:a kid|a child)))?[.!?]*$/i.test(question)||/^(?:explain more simply|simpler|give me an example)[.!?]*$/i.test(question)){
     if(topic)showTopic(topic,true);else add('Ask me about a topic first.');return;
    }
    const target=directTeachingQuery(question);
+   setTopic(null);setOverviewGraph(null);
    const wantsQuiz=/^(?:test|quiz) me on\s+/i.test(question);
-   if(context && /\b(?:this|lecture|session|video|covered)\b/i.test(question)){
+   if(context && (!findDirectTeachingConcept(question)||/\b(?:this|lecture|session|video|covered)\b/i.test(question))){
     try{
      const loaded=await loadSession(context);
-     const found=findKnowledgeTopic(loaded.graph,target);
-     if(found && found.title.toLowerCase()===target.replace(/^(?:a|an|the)\s+/i,'').trim().toLowerCase()){const t={title:found.title,derived:found,graph:loaded.graph,origin:loaded.label+' · saved lecture evidence'};wantsQuiz?startQuiz(t):showTopic(t);return;}
+     const found=resolveExactTutorTopic(loaded.graph,target);
+     if(found){const t={title:found.title,derived:found,graph:loaded.graph,origin:loaded.label+' · saved lecture evidence'};wantsQuiz?startQuiz(t):showTopic(t);return;}
     }catch(err){add('The selected lecture could not be read: '+toUserFriendlyError(err));}
    }
    step('Searching ME’s local concept catalogue');
@@ -125,10 +136,8 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
    const fetched=await Promise.all(ids.slice(0,3).map(async id=>{try{return {id,graph:await loadReference(id)};}catch{return null;}}));
    for(const ref of fetched){
     if(!ref)continue;
-    const found=findKnowledgeTopic(ref.graph,target);
-    // Require the requested topic to match exactly, not an incidental short word.
-    const canonical=(v:string)=>v.toLowerCase().replace(/[^\p{L}\p{N}+#*]+/gu,' ').trim();
-    if(!found||canonical(found.title)!==canonical(target)||!found.claims.length)continue;
+    const found=resolveExactTutorTopic(ref.graph,target);
+    if(!found||!found.claims.length)continue;
     const t={title:found.title,derived:found,graph:ref.graph,origin:KNOWLEDGE_REFERENCE_REGISTRY[ref.id]+' · extracted source claims'};
     wantsQuiz?startQuiz(t):showTopic(t);return;
    }
@@ -137,7 +146,7 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
   finally{running.current=false;if(alive.current){setBusy(false);setProcessing([]);field.current?.focus();}}
  }
  const score=quiz.filter(q=>answers[q.id]===q.correctIndex).length;
- function newChat(){if(busy)return;setMessages([]);setTopic(null);setQuiz([]);setAnswers({});setGraded(false);setInput('');setContext(null);setContextOpen(false);stepsRef.current=[];setProcessing([]);field.current?.focus();}
+ function newChat(){if(busy)return;setMessages([]);setTopic(null);setOverviewGraph(null);setQuiz([]);setAnswers({});setGraded(false);setInput('');setContext(null);setContextOpen(false);stepsRef.current=[];setProcessing([]);field.current?.focus();}
  return <section className="me-ask-workspace" aria-label="Ask ME" data-testid="ask-me-workspace">
   <header className="me-ask-header"><div><MeButton variant="ghost" size="sm" onClick={onClose}>← Learn</MeButton><span className="me-ask-brand">ASK ME.</span></div><MeButton variant="secondary" size="sm" disabled={busy} onClick={newChat}>New chat</MeButton></header>
   <div className={'me-ask-thread'+(!messages.length?' me-ask-empty':'')} role="log" aria-live="polite">
@@ -152,10 +161,10 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
    <div ref={end}/>
   </div>
   <footer className="me-ask-footer">
-   {contextOpen&&<div className="me-ask-context"><strong>Lecture context · optional</strong><select aria-label="Optional course context" disabled={busy} value={context?.courseId??''} onChange={e=>{const c=courses.find(c=>c.id===e.target.value);setContext(c?{courseId:c.id,sessionId:c.sessions[0]?.id??''}:null);}}><option value="">No course — general question</option>{courses.filter(c=>c.sessions.length).map(c=><option key={c.id} value={c.id}>{getCourseDisplayTitle(c)}</option>)}</select>{activeCourse&&<select aria-label="Optional session context" disabled={busy} value={context?.sessionId??''} onChange={e=>setContext({courseId:activeCourse.id,sessionId:e.target.value})}>{activeCourse.sessions.map(s=><option key={s.id} value={s.id}>Session {s.sessionNumber}</option>)}</select>}<MeButton variant="secondary" size="sm" onClick={()=>setContextOpen(false)}>Done</MeButton></div>}
+   {contextOpen&&<div className="me-ask-context"><strong>Lecture context · optional</strong><select aria-label="Optional course context" disabled={busy} value={context?.courseId??''} onChange={e=>{const c=courses.find(c=>c.id===e.target.value);setContext(c?{courseId:c.id,sessionId:c.sessions[0]?.id??''}:null);setTopic(null);setOverviewGraph(null);}}><option value="">No course — general question</option>{courses.filter(c=>c.sessions.length).map(c=><option key={c.id} value={c.id}>{getCourseDisplayTitle(c)}</option>)}</select>{activeCourse&&<select aria-label="Optional session context" disabled={busy} value={context?.sessionId??''} onChange={e=>{setContext({courseId:activeCourse.id,sessionId:e.target.value});setTopic(null);setOverviewGraph(null);}}>{activeCourse.sessions.map(s=><option key={s.id} value={s.id}>Session {s.sessionNumber}</option>)}</select>}<MeButton variant="secondary" size="sm" onClick={()=>setContextOpen(false)}>Done</MeButton></div>}
    <form className="me-ask-composer" onSubmit={e=>{e.preventDefault();void submit(input);}}>
     <textarea ref={field} rows={2} maxLength={2000} aria-label="Ask a question" value={input} placeholder="Ask a question…" onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit(input);}}}/>
-    <div className="me-ask-composer-actions"><div className="me-chat-tools"><button className="me-ask-context-toggle" type="button" aria-expanded={contextOpen} onClick={()=>setContextOpen(v=>!v)} disabled={busy}>+ {activeCourse&&activeSession?getCourseDisplayTitle(activeCourse)+' · Session '+activeSession.sessionNumber:'Context'}</button><select className="me-chat-mode" aria-label="Thinking mode" value={mode} disabled={busy} onChange={e=>setMode(e.target.value as ThinkingMode)} title="Quick uses local knowledge. Think also retrieves relevant official references."><option value="quick">Quick</option><option value="think">Think</option></select></div><button type="submit" className="me-ask-send" aria-label="Send question" disabled={busy||!input.trim()}>↑</button></div>
+    <div className="me-ask-composer-actions"><div className="me-chat-tools"><button className="me-ask-context-toggle" type="button" aria-expanded={contextOpen} onClick={()=>setContextOpen(v=>!v)} disabled={busy} title={activeCourse?getCourseDisplayTitle(activeCourse):'Optional lecture context'}>+ {activeCourse&&activeSession?getCourseDisplayTitle(activeCourse)+' · Session '+activeSession.sessionNumber:'Context'}</button><select className="me-chat-mode" aria-label="Thinking mode" value={mode} disabled={busy} onChange={e=>setMode(e.target.value as ThinkingMode)} title="Quick uses local knowledge. Think also retrieves relevant official references."><option value="quick">Quick</option><option value="think">Think</option></select></div><button type="submit" className="me-ask-send" aria-label="Send question" disabled={busy||!input.trim()}>↑</button></div>
    </form>
 
   </footer>
