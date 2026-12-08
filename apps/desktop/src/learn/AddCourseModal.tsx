@@ -576,7 +576,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     totalSelectedDurationSec > 0 &&
     courseTitle.trim().length > 0;
 
-  const canProceedToConfirm = Boolean(authoritativePlanResult.plan && !authoritativePlanResult.error);
+  const canProceedToConfirm = Boolean(authoritativePlanResult.plan && !authoritativePlanResult.error && (!todayTimeAlreadyPassed || allowPastStartToday));
 
   const handleApplyManualFallback = () => {
     const secs = parseManualHmsDuration(manualHmsInput);
@@ -622,6 +622,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
 
   const handleCreateCourse = async () => {
     if (!authoritativePlanResult.plan || !canProceedToCommit || saving) return;
+    if (todayTimeAlreadyPassed && !allowPastStartToday) { setSubmitError('Choose Start Today or Start Tomorrow before adding the course.'); return; }
     if (authoritativePlanResult.plan.conflicts.length) { setSubmitError('Choose an available study time before adding this course.'); return; }
     setSaving(true);
     setSubmitError(null);
@@ -1583,8 +1584,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                      <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', gap: '10px', minWidth:0 }}>
+                      <div style={{ flex: 1,minWidth:0 }}>
                         <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
                           Start Date
                         </label>
@@ -1604,28 +1605,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           }}
                         />
                       </div>
-                      <div style={{ flex: 1 }}>
-                        <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
-                          Study Time
-                        </label>
-                        <input
-                          type="time"
-                          value={preferredTimeLocal}
-                          onChange={(e) => {
-                            setPreferredTimeLocal(e.target.value);
-                            
-                          }}
-                          style={{
-                            width: '100%',
-                            padding: '8px 10px',
-                            borderRadius: '10px',
-                            border: '1px solid var(--border-strong)',
-                            background: 'var(--surface-elevated)',
-                            color: 'var(--ink-primary)',
-                            boxSizing: 'border-box',
-                          }}
-                        />
-                      </div>
+
                     </div>
                   </div>
                 )}
@@ -1672,7 +1652,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 </div>
               )}
 
-              {hasAnyChapters && (
+              {planningOptionsOpen && hasAnyChapters && (
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
@@ -1698,11 +1678,10 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                   }}
                 >
                   <span className="type-caption" style={{ fontWeight: 700 }}>
-                    {authoritativePlanResult.plan.totalSessions} sessions ·{' '}
-                    {authoritativePlanResult.plan.dailyMinutes} min learning + {DEFAULT_EXAM_DURATION_MINUTES} min exam = {authoritativePlanResult.plan.dailyMinutes + DEFAULT_EXAM_DURATION_MINUTES} min total
+                    {authoritativePlanResult.plan.totalSessions} sessions · {authoritativePlanResult.plan.dailyMinutes + DEFAULT_EXAM_DURATION_MINUTES} min/day
                   </span>
                   <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                    Estimated Finish: {formatDisplayDate(authoritativePlanResult.plan.estimatedCompletionDateLocal)}
+                    Finish {formatDisplayDate(authoritativePlanResult.plan.estimatedCompletionDateLocal)}
                   </span>
                 </div>
               )}
@@ -1912,6 +1891,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               data-testid="add-course-submit-btn"
               disabled={
                 saving ||
+                !canProceedToConfirm ||
                 !authoritativePlanResult.plan ||
                 authoritativePlanResult.plan.conflicts.length > 0
               }
