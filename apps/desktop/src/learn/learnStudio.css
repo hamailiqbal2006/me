@@ -63,3 +63,16 @@
 .me-schedule-summary strong { color:var(--ink-primary); }
 .me-schedule-flow button:focus-visible,.me-time-picker select:focus-visible { outline:2px solid var(--accent-learn); outline-offset:2px; }
 @media(max-width:440px){.me-schedule-flow{gap:14px}.me-duration-choices{gap:4px}.me-duration-choices button{font-size:.75rem!important}}
+
+/* Keep scrolling and keyboard navigation, remove visible scrollbar chrome. */
+html, body, #root, #root * { scrollbar-width:none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #root *::-webkit-scrollbar { width:0; height:0; }
+.me-link-check { display:grid; gap:8px; color:var(--ink-secondary); font-size:.82rem; }
+.me-link-check-track { height:3px; border-radius:999px; overflow:hidden; background:var(--surface-sunken); }
+.me-link-check-track:after { content:''; display:block; width:35%; height:100%; background:var(--accent-learn); border-radius:inherit; animation:me-link-check 1.3s ease-in-out infinite alternate; }
+@keyframes me-link-check { from{transform:translateX(-20%)} to{transform:translateX(200%)} }
+@media(prefers-reduced-motion:reduce){.me-link-check-track:after{animation:none;width:100%;opacity:.7}}
+.me-study-material { display:grid; gap:12px; padding:18px; border-radius:var(--radius-secondary); border:1px solid var(--border-hairline); background:var(--surface-elevated); min-width:0; }
+.me-study-material article { display:grid; gap:6px; padding:12px 0; border-top:1px solid var(--border-hairline); overflow-wrap:anywhere; }
+.me-study-material p { margin:0; line-height:1.5; }
+.me-study-material textarea,.me-study-material select { width:100%; box-sizing:border-box; background:var(--surface-sunken); color:var(--ink-primary); border:1px solid var(--border-strong); border-radius:9px; padding:10px; font:inherit; }
