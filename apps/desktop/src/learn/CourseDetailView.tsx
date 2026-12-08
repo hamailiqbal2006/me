@@ -1,3 +1,4 @@
+import { StudyMaterialPanel } from './StudyMaterialPanel';
 import { StudyTimePicker } from './StudyTimePicker';
 import { formatStudyTime12h } from '@me/learn';
 import React, { useMemo, useState } from 'react';
@@ -105,6 +106,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
 
   // Clean collapsible secondary panels (Notes closed by default!)
   const [notesOpen, setNotesOpen] = useState(false);
+  const [studyMaterialSession,setStudyMaterialSession]=useState<string|null>(null);
   const [fullPlanOpen, setFullPlanOpen] = useState(false);
   const [fullPlanLimit, setFullPlanLimit] = useState(24);
   const [materialOpen, setMaterialOpen] = useState(false);
@@ -326,6 +328,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         </MeButton>
 
         <div style={{ position: 'relative', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <MeButton variant="secondary" size="sm" onClick={()=>setStudyMaterialSession(currentSessionObj?.id??course.sessions[0]?.id??null)}>Study Material</MeButton>
           <MeButton
             variant="secondary"
             size="sm"
@@ -1035,6 +1038,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         </div>
       )}
 
+      {studyMaterialSession&&<StudyMaterialPanel key={studyMaterialSession} course={course} sessionId={studyMaterialSession} onClose={()=>setStudyMaterialSession(null)} onChanged={()=>onCourseChanged(course)}/>}
       {/* 2. Dominant Current Session Card */}
       {currentSessionObj && (
         <div
@@ -1158,14 +1162,15 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                   {cp ? ` · ${formatSessionRelativeClock(sess.uniqueCoveredSec ?? sess.verifiedCoverageSec, sess.targetQuotaSec || sess.totalDurationSec)} studied` : ''}
                 </div>
               </div>
+              <MeButton variant="ghost" size="sm" onClick={()=>setStudyMaterialSession(sess.id)}>Material</MeButton>
               <MeButton
-                variant={sess.state === 'completed' ? 'ghost' : 'learn'}
+                variant={sess.state === 'completed' ? 'complete' : 'learn'}
                 size="sm"
                 disabled={needsRepair}
-                onClick={() => onOpenSession(sess, isExamTarget ? 'exam' : 'watch')}
+                onClick={() => onOpenSession(sess, isExamTarget || sess.state==='completed' ? 'exam' : 'watch')}
               >
                 {sess.state === 'completed'
-                  ? 'Review'
+                  ? 'Completed'
                   : isExamTarget
                     ? sess.state === 'exam_active'
                       ? 'Resume Exam'
@@ -1226,8 +1231,9 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                   {formatDisplayDate(sess.scheduledDateLocal)} · {sess.coveragePercent}% verified · Exam {sess.assessmentStatus}
                 </div>
               </div>
-              <MeButton variant="ghost" size="sm" onClick={() => onOpenSession(sess, 'exam')}>
-                Result
+              <MeButton variant="ghost" size="sm" onClick={()=>setStudyMaterialSession(sess.id)}>Material</MeButton>
+              <MeButton variant="complete" size="sm" onClick={() => onOpenSession(sess, 'exam')}>
+                Completed
               </MeButton>
             </div>
           ))}
