@@ -220,7 +220,7 @@ function validConceptName(name: string): boolean {
     significantTerms(name).length > 0;
 }
 
-function extractClauseConcept(sentence: string): { name: string; predicate: string; prompt: string; family: string } | null {
+function extractClauseConcept(sentence: string): { name: string; predicate: string; verb: string; prompt: string; family: string } | null {
   const clean = sentence.replace(/\s+/g, ' ').trim();
   const labeled = clean.match(/^([A-Za-z0-9][A-Za-z0-9 /+()._-]{2,64}):\s+(.+)$/);
   const relation = (labeled ? labeled[2] : clean).match(RELATION);
@@ -236,8 +236,10 @@ function extractClauseConcept(sentence: string): { name: string; predicate: stri
     /\b(?:network|attention|embedding|normalization|gradient|loss|learning|model)\b/i.test(name) ? 'learning' : 'concept';
   // Use direct conceptual questions. The option is the exact named concept,
   // not a missing word. Preserve the predicate's grammatical number.
-  const prompt = `Which concept ${verb} ${detail}?`;
-  return { name, predicate: detail, prompt, family };
+  const singularVerbs: Record<string, string> = { are: 'is', 'are used for': 'is used for', 'are used to': 'is used to', 'are defined as': 'is defined as' };
+  const singular = singularVerbs[verb] ?? (/^(?:allow|enable|prevent|convert|use|require|determine|produce|ensure|measure|store|reduce|increase|stabilize|merge|inject|normalize|reject|select|compare|prioritize|space|encrypt|bind|discard|cap|advance|smooth|subtract|isolate|notify|test|permit|trade|route|tile|compress)$/.test(verb) ? (verb === 'notify' ? 'notifies' : verb.endsWith('s') ? verb + 'es' : verb + 's') : verb);
+  const prompt = `Which concept ${singular} ${detail}?`;
+  return { name, predicate: detail, verb, prompt, family };
 }
 
 /** Reject obvious non-exam structures and answer giveaways independently of the generator. */
@@ -310,9 +312,25 @@ export function synthesizeDeterministicGroundedMcqs(params: {
     pool.sort((a, b) => Number(b.concept.family === concept.family) - Number(a.concept.family === concept.family));
     const names = [...new Set(pool.map((c) => c.concept.name))].slice(0, 3);
     if (names.length !== 3) continue;
+    let prompt = concept.prompt;
+    let options = { A: concept.name, B: names[0], C: names[1], D: names[2] };
+    // When four parallel source facts are available, ask a direct purpose or
+    // property question instead of always identifying the concept by name.
+    const relationFamily = (verb: string) => /^(?:is|are|means|refers to|is defined as|are defined as)$/.test(verb) ? 'definition' : /^(?:is|are) used (?:for|to)$/.test(verb) ? verb.endsWith('for') ? 'purpose-for' : 'purpose-to' : verb;
+    const related = pool.filter((other) => relationFamily(other.concept.verb) === relationFamily(concept.verb) && other.concept.family === concept.family && Math.abs(other.concept.predicate.split(/\s+/).length - concept.predicate.split(/\s+/).length) <= 6 && !includesPhrase(other.concept.predicate, concept.name));
+    const properties = [...new Set(related.map((other) => other.concept.predicate))].slice(0, 3);
+    if (properties.length === 3 && questions.length % 3 !== 0) {
+      const family = relationFamily(concept.verb);
+      const direct = family.startsWith('purpose-') ? `What is ${concept.name} used ${family.endsWith('for') ? 'for' : 'to do'}?` : family === 'definition' ? `What is ${concept.name}?` : `Which statement best describes the function of ${concept.name}?`;
+      // Preserve the original relationship for non-definition questions by
+      // using full verb phrases, so all options answer the same question.
+      const prefix = family === 'definition' || family.startsWith('purpose-') ? '' : concept.verb + ' ';
+      prompt = direct;
+      options = { A: prefix + concept.predicate, B: prefix + properties[0], C: prefix + properties[1], D: prefix + properties[2] };
+    }
     const q: GroundedAssessmentQuestion = {
       id: `q_${questions.length + 1}`, questionNumber: questions.length + 1,
-      prompt: concept.prompt, options: { A: concept.name, B: names[0], C: names[1], D: names[2] },
+      prompt, options,
       correctOption: 'A', explanation: src.excerpt, sourceVideoId: src.sourceVideoId,
       videoId: src.videoId, sourceStartSec: src.startSec, sourceEndSec: src.endSec,
       sourceExcerpt: src.excerpt, groundingScore: 0,
