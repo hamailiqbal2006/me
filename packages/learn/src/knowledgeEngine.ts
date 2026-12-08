@@ -138,6 +138,18 @@ export function compareReferenceClaim(claim:KnowledgeClaim,reference:KnowledgeGr
 }
 export const KNOWLEDGE_REFERENCE_REGISTRY:Readonly<Record<string,string>>={
  'cs50-search':'https://cs50.harvard.edu/ai/notes/0/',
+ 'cs50x-syllabus':'https://cs50.harvard.edu/x/syllabus/',
+ 'mdn-html':'https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Structuring_content/Basic_HTML_syntax',
+ 'cs50x-notes-0':'https://cs50.harvard.edu/x/notes/0/',
+ 'cs50x-notes-1':'https://cs50.harvard.edu/x/notes/1/',
+ 'cs50x-notes-2':'https://cs50.harvard.edu/x/notes/2/',
+ 'cs50x-notes-3':'https://cs50.harvard.edu/x/notes/3/',
+ 'cs50x-notes-4':'https://cs50.harvard.edu/x/notes/4/',
+ 'cs50x-notes-5':'https://cs50.harvard.edu/x/notes/5/',
+ 'cs50x-notes-6':'https://cs50.harvard.edu/x/notes/6/',
+ 'cs50x-notes-7':'https://cs50.harvard.edu/x/notes/7/',
+ 'cs50x-notes-8':'https://cs50.harvard.edu/x/notes/8/',
+ 'cs50x-notes-9':'https://cs50.harvard.edu/x/notes/9/',
  'cs50-knowledge':'https://cs50.harvard.edu/ai/notes/1/',
  'cs50-uncertainty':'https://cs50.harvard.edu/ai/notes/2/',
  'cs50-optimization':'https://cs50.harvard.edu/ai/notes/3/',
@@ -180,6 +192,15 @@ export function relevantKnowledgeReferences(courseTitle:string,topic:string):str
   if(/module|import|package/i.test(topic))return ['python-modules'];
   return ['python-data','python-flow','python-classes'];
  }
- if(/html|css|javascript|web development/i.test(combined))return ['mdn-core'];
+ if(/\bhtml\b/i.test(topic))return ['mdn-html','cs50x-notes-8'];
+ if(/html|css|javascript|web development/i.test(combined))return ['mdn-core','cs50x-notes-8'];
+ if(/\b(?:flask|web server|http request|session cookie)\b/i.test(topic))return ['cs50x-notes-9'];
+ if(/\b(?:sql|database|join|primary key|foreign key|relational database)\b/i.test(topic))return ['cs50x-notes-7'];
+ if(/\b(?:pointer|pointers|memory allocation|malloc|hexadecimal|heap|stack memory)\b/i.test(topic))return ['cs50x-notes-4'];
+ if(/\b(?:linked list|hash table|binary tree|data structure|data structures|trie|queue|stack)\b/i.test(topic))return ['cs50x-notes-5'];
+ if(/\b(?:algorithm|algorithms|binary search|linear search|sorting|recursion|big o|merge sort)\b/i.test(topic))return ['cs50x-notes-3'];
+ if(/\b(?:array|arrays|compiler|compilation|debugging|string|strings)\b/i.test(topic))return ['cs50x-notes-2'];
+ if(/\b(?:variable|variables|function|functions|loop|loops|conditional|integer|c programming)\b/i.test(topic))return ['cs50x-notes-1'];
+ if(/\b(?:scratch|binary|computational thinking|pseudocode|abstraction)\b/i.test(topic))return ['cs50x-notes-0'];
  return [];
 }
