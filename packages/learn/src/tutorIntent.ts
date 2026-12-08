@@ -6,7 +6,7 @@ export type TutorIntent='overview'|'quiz'|'followup'|'greeting'|'topic';
 export function classifyTutorIntent(raw:string):TutorIntent{
  const q=raw.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim();
  if(/^(?:hello|hi|hey|good morning|good evening)(?: me)?$/.test(q))return 'greeting';
- if(/\b(?:video|lecture|course|session|lesson)\b/.test(q)&&(/\b(?:what|overview|summari[sz]e|summary|cover|learn|about|teach|topics)\b/.test(q))&&!/\b(?:quiz|test|exam)\b/.test(q))return 'overview';
+ if(/\b(?:video|lecture|course|session|lesson)\b/.test(q)&&(/\b(?:what|overview|summari[sz]e|summary|cover|learn|about|teach|topics)\b/.test(q)||/^(?:explain|describe) (?:this|the|my) (?:video|lecture|course|session|lesson)$/.test(q))&&!/\b(?:quiz|test|exam)\b/.test(q))return 'overview';
  if(/^(?:now )?(?:quiz me|test me|take (?:my |an? )?(?:exam|test|quiz))\b/.test(q))return 'quiz';
  if(/^(?:explain (?:it|this|more)|simpler|give me an example|i don t understand|i did not understand)\b/.test(q))return 'followup';
  return 'topic';
@@ -31,7 +31,17 @@ export function buildLectureOverview(course:LearningCourseAggregate,session:Sche
  for(const c of covered.slice(0,6))points.push(c.title+' — '+c.simple);
  for(const t of safe.filter(t=>!covered.some(c=>c.title.toLowerCase()===t.title.toLowerCase())).slice(0,Math.max(0,8-points.length)))points.push(explainKnowledgeClaim(t.claims[0]));
  const hasEvidence=covered.length+safe.length>0;
- const prefix=scope==='session'?'Session '+session.sessionNumber+' is planned for '+Math.round(session.totalDurationSec/60)+' minutes. ':videos.length===1?'The listed video is “'+videos[0].title+'”. ':videos.length+' videos are listed in this selection. ';
+ const prefix=scope==='session'?'Session '+session.sessionNumber+' is planned for '+Math.round(session.totalDurationSec/60)+' minutes. ':videos.length===1?'The listed video is “'+videos[0].title+'”'+(videos[0].durationSec>0?' ('+Math.round(videos[0].durationSec/60)+' minutes)':'')+'. ':videos.length+' videos are listed in this selection. ';
  const limitation=hasEvidence?'These are the ideas I could establish from the available session material. '+(scope==='session'?'Coverage may be incomplete.':'This is not a summary of the entire video or course.') : chapters.length?'The chapter titles give an outline, but I do not have enough lecture text to explain what is taught in detail.':'The title tells us the general subject, but I cannot establish the actual topics covered without chapter information or authorized lecture text.';
  return {title,text:prefix+limitation,points,source:(verified?'Saved verified course metadata':'Saved course metadata · not fully verified')+(hasEvidence?' · partial session lecture evidence':chapters.length?' · listed chapters only':' · title and duration only'),hasEvidence};
+}
+
+/** Exact normalized topic matching prevents incidental short-word matches. */
+export function normalizeTutorTopic(value:string):string{
+ return value.normalize('NFKC').toLowerCase().trim().replace(/^(?:a|an|the)\s+/,'').replace(/\s+(?:from|in) (?:this|the|my) (?:video|lecture|course|session|lesson)$/,'').replace(/[^\p{L}\p{N}+#*]+/gu,' ').trim();
+}
+export function resolveExactTutorTopic(graph:ReturnType<typeof buildKnowledgeGraph>,query:string){
+ const target=normalizeTutorTopic(query);
+ const matches=graph.topics.filter(t=>normalizeTutorTopic(t.title)===target);
+ return matches.length===1?matches[0]:undefined;
 }
