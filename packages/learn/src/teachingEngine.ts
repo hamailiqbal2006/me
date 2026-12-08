@@ -65,7 +65,7 @@ export function findTeachingTopic(concepts:readonly TaughtConcept[],query:string
  return [...concepts].sort((a,b)=>Math.max(...b.aliases.map(x=>x.length))-Math.max(...a.aliases.map(x=>x.length))).find(c=>normalize(c.title)===q||c.aliases.some(a=>normalize(a)===q||phrase(q,a)));
 }
 export type TopicQuestion={id:string;prompt:string;options:string[];correctIndex:number;explanation:string;source:string};
-export function makeTopicQuiz(concepts:readonly TaughtConcept[],topicId?:string,seed=1):TopicQuestion[]{
+export function makeTopicQuiz(concepts:readonly TeachingConcept[],topicId?:string,seed=1):TopicQuestion[]{
  let state=seed|0||1;
  const shuffle=<T>(values:readonly T[]):T[]=>{const a=[...values];for(let i=a.length-1;i>0;i--){state^=state<<13;state^=state>>>17;state^=state<<5;const j=(state>>>0)%(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;};
  const selected=topicId?concepts.filter(c=>c.id===topicId):concepts;
@@ -97,4 +97,14 @@ export function resolveTutorSessionCommand<T extends {id:string;title:string;sho
  if(candidates.length!==1)return undefined;
  const session=candidates[0].sessions.find(s=>s.sessionNumber===Number(match[2]));
  return session?{courseId:candidates[0].id,sessionId:session.id}:undefined;
+}
+
+/** Direct questions need no course or fabricated lecture evidence. */
+export function directTeachingQuery(query:string):string {
+ return query.trim().replace(/^(?:please\s+)?(?:what (?:is|are)|explain(?: to me)?|teach me(?: about)?|tell me about|define|test me on|quiz me on)\s+/i,'').replace(/\s+(?:in simple english|in simple words|simply|like (?:a kid|a child)|with examples?)\s*[.!?]*$/i,'').replace(/[.!?]+$/,'').trim();
+}
+export function findDirectTeachingConcept(query:string):TeachingConcept|undefined {
+ const wanted=normalize(directTeachingQuery(query));
+ const matches=TEACHING_CONCEPTS.filter(c=>[c.title,...c.aliases].some(a=>normalize(a)===wanted));
+ return matches.length===1?matches[0]:undefined;
 }
