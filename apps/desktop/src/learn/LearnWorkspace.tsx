@@ -9,7 +9,7 @@ import type {
   TodayLearningOverview,
 } from '@me/contracts';
 import {
-  formatDisplayDate,
+
   formatHumanDuration,
   getCourseDisplayTitle,
   resolveLearningAction,
@@ -28,7 +28,7 @@ import {
   toUserFriendlyError,
 } from './learningApi';
 import { LearningPlayerView } from './LearningPlayerView';
-import { ExamPracticeLab } from './ExamPracticeLab';
+
 
 export interface LearnNavigationRequest {
   readonly requestId: string;
@@ -88,14 +88,14 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   onExamResultRecorded,
 }) => {
   const [courses, setCourses] = useState<LearningCourseAggregate[]>([]);
-  const [overview, setOverview] = useState<TodayLearningOverview | null>(null);
+  const [, setOverview] = useState<TodayLearningOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [deepLinkNotice, setDeepLinkNotice] = useState<string | null>(null);
 
   const [filterTab, setFilterTab] = useState<LearnFilterTab>('active');
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [examLabOpen, setExamLabOpen] = useState(false);
+
   const [repairTarget, setRepairTarget] = useState<LearningCourseAggregate | null>(null);
 
   const [heroSelectionId, setHeroSelectionId] = useState<string | null>(null);
@@ -166,7 +166,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       return;
     }
 
-    setExamLabOpen(false);
     setSelectedCourseId(targetCourse.id);
     if (preferView === 'course' || !res.sessionId) {
       setActiveSessionId(null);
@@ -195,7 +194,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   useEffect(() => {
     if (resetHomeNonce > 0 && prevResetNonceRef.current !== resetHomeNonce) {
       prevResetNonceRef.current = resetHomeNonce;
-      setExamLabOpen(false);
+
       setHeroSelectionId(null);
       setActiveSessionId(null);
       setSelectedCourseId(null);
@@ -264,7 +263,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     }
   };
 
-  if (import.meta.env.DEV && examLabOpen) return <ExamPracticeLab courses={courses} onClose={() => setExamLabOpen(false)} />;
 
   if (selectedCourse && activeSession) {
     return (
@@ -406,7 +404,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
         </div>
 
         <div style={{display:'flex', gap:8, flexWrap:'wrap'}}>
-        {import.meta.env.DEV && <MeButton variant="secondary" onClick={() => setExamLabOpen(true)}>Exam Lab (Dev)</MeButton>}
+
         <MeButton
           variant="learn"
           icon="add"
@@ -811,51 +809,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             )}
           </section>
 
-          {/* Compact Secondary Weekly Study Cadence */}
-          {overview && (
-            <section
-              aria-label="Weekly study cadence"
-              style={{
-                padding: '16px 20px',
-                borderRadius: 'var(--radius-secondary)',
-                background: 'var(--surface-elevated)',
-                border: '1px solid var(--border-hairline)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '16px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ display: 'flex', gap: '20px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <span className="type-kicker" style={{ color: 'var(--ink-muted)' }}>
-                  WEEKLY CADENCE
-                </span>
-                <span className="type-caption">
-                  <strong>{Math.round(overview.stats.totalVerifiedLearningSec / 60)}m</strong> verified ·{' '}
-                  <strong>{overview.stats.completedSessionsCount}</strong> sessions completed
-                </span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', height: '32px', minWidth: '140px' }}>
-                {overview.stats.weeklyActivityMinutes.map((pt) => {
-                  const maxM = Math.max(15, ...overview.stats.weeklyActivityMinutes.map((x) => x.minutes));
-                  const pct = Math.max(12, Math.round((pt.minutes / maxM) * 100));
-                  return (
-                    <div
-                      key={pt.dateLocal}
-                      title={`${formatDisplayDate(pt.dateLocal)}: ${pt.minutes} min`}
-                      style={{
-                        width: '14px',
-                        height: `${pt.minutes > 0 ? pct : 15}%`,
-                        borderRadius: '3px',
-                        background: pt.minutes > 0 ? 'var(--me-cobalt)' : 'var(--border-hairline)',
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          )}
+
         </>
       )}
 
