@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DAILY_EXAM_DURATION_SEC,
   EXAM_PASS_THRESHOLD_PERCENT,
+  EXAM_QUESTION_COUNT,
   type AssessmentDefinition,
   type ExamAttemptRecord,
   type ExamOptionKey,
@@ -15,6 +16,7 @@ import {
 import {
   alignWatchedCoverageWithTranscript,
   buildLinearVideoExtents,
+  buildCoherentLecturePassages,
   evaluateExamClock,
   formatSecondsClock,
   generateGroundedAssessment,
@@ -22,6 +24,7 @@ import {
   type IAssessmentModelAdapter,
   parseTranscriptContent,
   videoPositionToLinearOffset,
+  verifyGroundedAssessment,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import {
@@ -56,6 +59,18 @@ export interface ExamSessionViewProps {
 }
 
 const OPTION_KEYS: readonly ExamOptionKey[] = ['A', 'B', 'C', 'D'];
+
+function usableExam(assessment: AssessmentDefinition | null | undefined): assessment is AssessmentDefinition {
+  return Boolean(assessment && assessment.groundingVerified &&
+    assessment.questionCount === EXAM_QUESTION_COUNT && assessment.questions.length === EXAM_QUESTION_COUNT &&
+    assessment.timeLimitSec === DAILY_EXAM_DURATION_SEC &&
+    assessment.passThresholdPercent === EXAM_PASS_THRESHOLD_PERCENT &&
+    assessment.questions.every((q, i) => q.questionNumber === i + 1 && q.id &&
+      OPTION_KEYS.includes(q.correctOption) && q.prompt?.trim() &&
+      OPTION_KEYS.every((key) => q.options?.[key]?.trim()) &&
+      new Set(OPTION_KEYS.map((key) => q.options[key].trim().toLowerCase())).size === 4) &&
+    new Set(assessment.questions.map((q) => q.id)).size === EXAM_QUESTION_COUNT);
+}
 
 export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   course,
@@ -165,7 +180,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       );
       setNextCursorLinearSec(maxCursor);
 
-      if (overview.activeAttempt && overview.assessment && overview.assessment.questions.length > 0) {
+      if (overview.activeAttempt) {
+        if (!usableExam(overview.assessment) || overview.activeAttempt.assessmentId !== overview.assessment.id) {
+          throw new Error('This saved attempt requires recovery. Its records have been preserved; do not start a replacement exam.');
+        }
         setAssessment(overview.assessment);
         setAttempt(overview.activeAttempt);
         setQIndex(
@@ -197,18 +215,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         return;
       }
 
-      if (
-        overview.assessment &&
-        overview.assessment.questions.length > 0 &&
-        overview.assessment.groundingVerified
-      ) {
-        setAssessment(overview.assessment);
-        if (
-          overview.results.length > 0 &&
-          (curSession.state === 'completed' || curSession.assessmentStatus !== 'ready')
-        ) {
-          setLatestResult(overview.results[0]);
-        }
+      // Preserve attempted assessments and historical results.
+      if (overview.results.length > 0) {
+        setLatestResult(overview.results[0]);
+        if (usableExam(overview.assessment)) setAssessment(overview.assessment);
         return;
       }
 
@@ -233,6 +243,18 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         notes: curCourse.notes,
       });
 
+      if (usableExam(overview.assessment) && verifyGroundedAssessment({
+        questions: overview.assessment.questions,
+        watchedLinearIntervals: watchedLin,
+        skippedLinearIntervals: skippedLin,
+        videoLinearStartBySourceId: linStartMap,
+        expectedQuestionCount: EXAM_QUESTION_COUNT,
+        evidencePassages: buildCoherentLecturePassages(alignment.excerpts),
+      }).valid) {
+        setAssessment(overview.assessment);
+        return;
+      }
+      setAssessment(null);
       let localAdapter: IAssessmentModelAdapter | undefined;
       if (
         alignment.snapshot.availabilityStatus !== 'insufficient_grounded_material' &&
@@ -328,8 +350,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       });
       if (reqNonce !== prepNonceRef.current) return;
 
-      setAssessment(gen.assessment);
-      if (!gen.ok) {
+      if (gen.ok) {
+        const persisted = await getSessionExamOverview(curSession.id);
+        if (reqNonce !== prepNonceRef.current) return;
+        if (!usableExam(persisted.assessment) || persisted.assessment.id !== gen.assessment.id) {
+          throw new Error('The prepared exam could not be recovered from storage. Your learning progress is safe.');
+        }
+        setAssessment(persisted.assessment);
+      } else {
+        setAssessment(null);
         setInsufficiencyMsg(
           gen.insufficiencyMessage ?? alignment.sufficiencyReason ?? 'Lecture transcript required.'
         );
@@ -1088,7 +1117,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   }
 
   // 4. EXAM READY. or LEARNING COMPLETE. Material Recovery Screen
-  const canStartExam = Boolean(assessment && assessment.questions.length > 0 && !insufficiencyMsg);
+  const canStartExam = usableExam(assessment) && !insufficiencyMsg;
 
   return (
     <div
@@ -1236,8 +1265,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           }}
         >
           <span>{errorMsg}</span>
-          <MeButton variant="secondary" size="sm" onClick={() => void computeAndPrepareExam()}>
-            Retry
+          <MeButton variant="secondary" size="sm" onClick={() => canStartExam ? void handleStartExam() : void computeAndPrepareExam()}>
+            {canStartExam ? 'Retry Start' : 'Retry Preparation'}
           </MeButton>
         </div>
       )}
