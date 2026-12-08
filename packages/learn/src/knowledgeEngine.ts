@@ -3,7 +3,7 @@
 // not supplemented with invented definitions, examples or external assertions.
 export interface KnowledgeEvidence {text:string;startSec:number;endSec:number;sourceVideoId:string}
 export type KnowledgeRelation='definition'|'purpose'|'requirement'|'composition'|'capability'|'mechanism'|'limitation';
-export interface KnowledgeClaim {id:string;subject:string;relation:KnowledgeRelation;object:string;negative:boolean;evidence:KnowledgeEvidence}
+export interface KnowledgeClaim {id:string;subject:string;relation:KnowledgeRelation;object:string;negative:boolean;evidence:KnowledgeEvidence;verb?:string}
 export interface KnowledgeTopic {id:string;title:string;claims:KnowledgeClaim[];conflicts:KnowledgeClaim[];relatedIds:string[]}
 export interface KnowledgeGraph {version:1;topics:KnowledgeTopic[];unparsedSentences:number;totalSentences:number}
 const norm=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+#*]+/gu,' ').trim();
@@ -65,9 +65,9 @@ export function buildKnowledgeGraph(evidence:readonly KnowledgeEvidence[]):Knowl
 export function explainKnowledgeClaim(c:KnowledgeClaim):string{
  const label=c.subject;const value=c.object;
  switch(c.relation){
-  case 'definition':return label+(c.negative?' does not mean ':' means ')+value+'.';
-  case 'purpose':return 'You use '+label+' to do the following: '+value+'.';
-  case 'requirement':return label+(c.negative?' does not need ':' needs ')+value+'.';
+  case 'definition':return 'Meaning of '+label+': '+(c.negative?'not ':'')+value+'.';
+  case 'purpose':return 'Use of '+label+': '+value+'.';
+  case 'requirement':return (c.negative?'Not required by ':'Required by ')+label+': '+value+'.';
   case 'composition':return 'Parts or contents of '+label+': '+value+'.';
   case 'capability':return label+(c.negative?' cannot ':' can ')+value+'.';
   case 'mechanism':return 'How '+label+' works: '+value+'.';
@@ -103,4 +103,21 @@ export function findKnowledgeTopic(graph:KnowledgeGraph,query:string):KnowledgeT
  const exact=graph.topics.filter(t=>key(query)===t.id);if(exact.length===1)return exact[0];
  const matches=graph.topics.filter(t=>contains(query,t.title)).sort((a,b)=>b.title.length-a.title.length);
  return matches.length&&(!matches[1]||contains(matches[0].title,matches[1].title))?matches[0]:undefined;
+}
+
+export interface RevisionRecord {topicId:string;attempted:number;correct:number;lastReviewedUtc:string}
+export function applyKnowledgeRevision(previous:readonly RevisionRecord[],quiz:readonly KnowledgeQuestion[],answers:Readonly<Record<string,number>>,now:string):RevisionRecord[]{
+ const records=new Map(previous.map(x=>[x.topicId,{...x}]));
+ for(const q of quiz){
+  const entry=records.get(q.topicId)??{topicId:q.topicId,attempted:0,correct:0,lastReviewedUtc:now};
+  entry.attempted++;if(answers[q.id]===q.correctIndex)entry.correct++;
+  entry.lastReviewedUtc=now;records.set(q.topicId,entry);
+ }
+ return [...records.values()];
+}
+export function revisionTopics(records:readonly RevisionRecord[]):string[]{
+ return records.filter(r=>r.correct<r.attempted).sort((a,b)=>a.correct/a.attempted-b.correct/b.attempted||a.lastReviewedUtc.localeCompare(b.lastReviewedUtc)).map(r=>r.topicId);
+}
+export function buildRevisionQuiz(graph:KnowledgeGraph,records:readonly RevisionRecord[],seed=1):KnowledgeQuestion[]{
+ return revisionTopics(records).flatMap((id,i)=>buildKnowledgeQuiz(graph,id,seed+i)).slice(0,30);
 }
