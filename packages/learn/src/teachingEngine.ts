@@ -26,6 +26,7 @@ make('set','Python set',['python set','sets'],'python','A set stores distinct el
 make('html','HTML',['html'],'web','HTML gives a web page its structure and meaning.','It tells the browser which text is a heading and which is a paragraph.','HTML describes content structure.',web),
 make('css','CSS',['css'],'web','CSS controls how web content looks and is laid out.','Make a heading blue or place cards next to each other.','CSS handles presentation.',web),
 make('js','JavaScript',['javascript'],'web','JavaScript can make a web page respond to actions and update its content.','Click a button to open a menu.','JavaScript provides behavior.',web),
+make('accessibility','Web accessibility',['web accessibility','accessibility'],'web','Accessibility means designing websites so people with different abilities can use them.','A meaningful label helps someone using a screen reader understand a button.','Do not rely only on color or a mouse.',web),
 ];
 const normalize=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}*]+/gu,' ').trim();
 const phrase=(s:string,t:string)=>(' '+normalize(s)+' ').includes(' '+normalize(t)+' ');
@@ -35,6 +36,7 @@ export function identifySessionConcepts(evidence:readonly TeachingEvidence[],cou
  const isPython=/python|programming|computer science|cs50/i.test(courseTitle);
  return TEACHING_CONCEPTS.flatMap(c=>{
   if(c.group==='python'&&!isPython)return [];
+  if((c.group==='search'||c.group==='algorithm')&&!/artificial intelligence|\bai\b|search|algorithms|cs50/i.test(courseTitle))return [];
   const hit=evidence.find(e=>c.aliases.some(a=>phrase(e.text,a)));
   return hit?[{...c,evidence:hit}]:[];
  }).sort((a,b)=>a.evidence.startSec-b.evidence.startSec);
@@ -51,11 +53,16 @@ export function makeTopicQuiz(concepts:readonly TaughtConcept[],topicId?:string,
  return selected.flatMap(c=>{
  const peers=shuffle(TEACHING_CONCEPTS.filter(p=>p.group===c.group&&p.id!==c.id)).slice(0,3);
  if(peers.length!==3)return [];
- const options=shuffle([c.simple,...peers.map(p=>p.simple)]);
- return [{id:c.id,prompt:'Which statement best describes '+c.title+'?',options,correctIndex:options.indexOf(c.simple),explanation:c.simple+' '+c.remember,source:c.source}];
+ const variants=[{kind:'definition',prompt:'Which statement best describes '+c.title+'?',correct:c.simple,others:peers.map(p=>p.simple)}];
+ if(topicId)variants.push({kind:'application',prompt:'Which example illustrates '+c.title+'?',correct:c.example,others:peers.map(p=>p.example)},{kind:'takeaway',prompt:'Which principle is important to remember about '+c.title+'?',correct:c.remember,others:peers.map(p=>p.remember)});
+ return variants.map(v=>{const options=shuffle([v.correct,...v.others]);return {id:c.id+':'+v.kind,prompt:v.prompt,options,correctIndex:options.indexOf(v.correct),explanation:c.simple+' '+c.remember,source:c.source};});
  });
 }
 export function gradeTopicQuiz(questions:readonly TopicQuestion[],answers:Readonly<Record<string,number>>){
  const correct=questions.filter(q=>answers[q.id]===q.correctIndex).length;
  return {correct,total:questions.length,percent:questions.length?Math.round(correct/questions.length*100):0};
+}
+
+export function teachingReferenceId(source:string):string|undefined {
+ return source===search?'cs50-search':source===python?'python-data':source===web?'mdn-core':undefined;
 }
