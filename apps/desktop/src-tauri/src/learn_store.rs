@@ -3182,10 +3182,10 @@ fn ensure_learning_slot_available(conn: &Connection, start: &str, end: &str, res
          FROM learning_sessions s JOIN courses c ON c.id=s.course_id
          WHERE c.status='active' AND s.state != 'completed'
            AND (?5 IS NULL OR s.id != ?5)
-           AND julianday(s.scheduled_start_utc) <
-               MAX(COALESCE(julianday(?3),julianday(?2)),julianday(?2)+?4/86400.0)
-           AND MAX(COALESCE(julianday(s.reserved_end_utc),julianday(s.scheduled_end_utc)),
-                   julianday(s.scheduled_end_utc)+s.exam_duration_sec/86400.0) > julianday(?1)
+           AND unixepoch(s.scheduled_start_utc) <
+               MAX(COALESCE(unixepoch(?3),unixepoch(?2)),unixepoch(?2)+?4)
+           AND MAX(COALESCE(unixepoch(s.reserved_end_utc),unixepoch(s.scheduled_end_utc)),
+                   unixepoch(s.scheduled_end_utc)+s.exam_duration_sec) > unixepoch(?1)
          ORDER BY julianday(s.scheduled_start_utc) LIMIT 1",
         params![start,end,reserved,exam_seconds as i64,exclude_session],
         |r| Ok((r.get(0)?,r.get(1)?))
@@ -4385,6 +4385,27 @@ pub(crate) mod tests {
         assert!(check("2026-12-08T19:00:00Z","2026-12-08T19:15:00Z",None,900).is_ok());
         assert!(check("2026-12-09T00:30:00+05:00","2026-12-09T01:00:00+05:00",None,900).is_err());
         assert!(check("invalid","2026-12-08T20:00:00Z",None,900).is_err());
+        drop(conn);
+        let mut second = sample_course_input();
+        second.id = "course_conflict".into();
+        second.title = "Conflicting course".into();
+        second.normalized_source_key = "yt:video:5NgNicANyqM".into();
+        second.source_url = "https://www.youtube.com/watch?v=5NgNicANyqM".into();
+        second.plan_id = "plan_conflict".into();
+        second.videos[0].id = "sv_conflict".into();
+        second.videos[0].video_id = "5NgNicANyqM".into();
+        second.sessions[0].id = "sess_conflict".into();
+        second.sessions[0].course_id = second.id.clone();
+        second.sessions[0].plan_id = second.plan_id.clone();
+        second.sessions[0].segments[0].id = "seg_conflict".into();
+        second.sessions[0].segments[0].source_video_id = "sv_conflict".into();
+        second.sessions[0].segments[0].video_id = "5NgNicANyqM".into();
+        second.sessions[0].segments[0].source_position = serde_json::json!({"kind":"video_seconds","videoId":"5NgNicANyqM","positionSec":0});
+        let err=store.create_course_with_plan_inner(second, false).err().expect("overlap must be rejected");
+        assert!(err.contains("Study time already occupied"), "{err}");
+        let conn=store.open_conn().unwrap();
+        let count:i64=conn.query_row("SELECT COUNT(*) FROM courses",[],|r|r.get(0)).unwrap();
+        assert_eq!(count,1,"rejected course must not leave partial rows");
         drop(conn);
         let _ = std::fs::remove_dir_all(dir);
     }
