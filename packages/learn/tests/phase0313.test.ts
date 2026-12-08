@@ -12,6 +12,7 @@ import {
   makeTopicQuiz,
   gradeTopicQuiz,
   teachingReferenceId,
+  resolveTutorSessionCommand,
   suggestConflictFreeTimeSlots,
   resolveLocalDateTimeToUtcIso,
   resolveLearningAction,
@@ -447,3 +448,5 @@ describe('ME original symbolic tutor',()=>{
   assert.equal(teachingReferenceId(concepts.find(c=>c.id==='bfs')!.source),'cs50-search');
  });
 });
+
+ describe('tutor command routing',()=>{it('requires a unique course and existing session',()=>{const courses=[{id:'ai',title:'CS50 Artificial Intelligence',sessions:[{id:'s1',sessionNumber:1}]},{id:'cyber',title:'CS50 Cybersecurity',sessions:[{id:'s2',sessionNumber:1}]}];assert.deepEqual(resolveTutorSessionCommand(courses,'Explain CS50 Artificial Intelligence + Session 1'),{courseId:'ai',sessionId:'s1'});assert.equal(resolveTutorSessionCommand(courses,'CS50 + Session 1'),undefined);assert.equal(resolveTutorSessionCommand(courses,'CS50 Cybersecurity + Session 99'),undefined);});});
