@@ -100,6 +100,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
   const autoExpiredRef = useRef(false);
   const prepNonceRef = useRef(0);
+  const preparingRef = useRef(false);
   const onExamResultRecordedRef = useRef(onExamResultRecorded);
   onExamResultRecordedRef.current = onExamResultRecorded;
   const courseRef = useRef(course);
@@ -117,6 +118,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   }, [course.title, course.sourceUrl]);
 
   const computeAndPrepareExam = useCallback(async () => {
+    if (preparingRef.current) return;
+    preparingRef.current = true;
     const reqNonce = ++prepNonceRef.current;
     const curCourse = courseRef.current;
     const curSession = sessionRef.current;
@@ -250,7 +253,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             readonly questionCount: number;
           }) => {
             setPrepStageLabel(`Preparing 30 questions with local AI (${runtime.activeLlmModel})`);
-            const res = await generateGroundedQuestionsLocalLlm({
+            const request = generateGroundedQuestionsLocalLlm({
               courseTitle,
               passages: passages.map((p) => ({
                 sourceVideoId: p.sourceVideoId,
@@ -261,6 +264,17 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               })),
               questionCount,
             });
+            let timeoutId: number | undefined;
+            const res = await Promise.race([
+              request,
+              new Promise<never>((_, reject) => {
+                timeoutId = window.setTimeout(() => {
+                  void cancelLocalLlmGeneration().catch(() => {});
+                  reject(new Error('Local AI exceeded the 90-second preparation budget.'));
+                }, 90_000);
+              }),
+            ]).finally(() => window.clearTimeout(timeoutId));
+            if (reqNonce !== prepNonceRef.current) throw new Error('Preparation cancelled.');
             const mapped: GroundedAssessmentQuestion[] = res.questions.map((q, idx) => ({
               id: `q_${idx + 1}`,
               questionNumber: idx + 1,
@@ -336,6 +350,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       setErrorMsg(toUserFriendlyError(err));
     } finally {
       if (reqNonce === prepNonceRef.current) {
+        preparingRef.current = false;
         setLoading(false);
       }
     }
@@ -345,6 +360,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     void computeAndPrepareExam();
     return () => {
       prepNonceRef.current += 1;
+      preparingRef.current = false;
     };
   }, [computeAndPrepareExam]);
 
@@ -641,19 +657,16 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             size="sm"
             onClick={() => {
               prepNonceRef.current += 1;
-              void cancelLocalLlmGeneration();
+              preparingRef.current = false;
+              void cancelLocalLlmGeneration().catch(() => {});
               onBackToPlayer();
             }}
           >
             Finish Later
           </MeButton>
-          <MeButton
-            variant="ghost"
-            size="sm"
-            onClick={() => void computeAndPrepareExam()}
-          >
-            Retry
-          </MeButton>
+          <span role="status" style={{ alignSelf: 'center', fontSize: '12px', color: 'var(--me-text-muted)' }}>
+            Preparing your exam…
+          </span>
         </div>
       </div>
     );
