@@ -111,7 +111,6 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
 
   // Stage 3 & Save
   const [advancedScheduleOpen, setAdvancedScheduleOpen] = useState(false);
-  const [conflictAcknowledged, setConflictAcknowledged] = useState(false);
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -163,7 +162,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
       setAllowPastStartToday(false);
       setPreferChapters(false);
       setAdvancedScheduleOpen(false);
-      setConflictAcknowledged(false);
+      
       setShowAllSessions(false);
       setSubmitError(null);
     }
@@ -465,7 +464,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
           courseId: c.id,
           title: `${getCourseDisplayTitle(c)} · ${s.title}`,
           startUtc: s.scheduledStartUtc,
-          endUtc: s.reservedEndUtc ?? s.scheduledEndUtc,
+          endUtc: s.reservedEndUtc ?? new Date(Date.parse(s.scheduledEndUtc) + (s.examDurationSec ?? 900)*1000).toISOString(),
           kind: 'course_overlap',
         });
       }
@@ -622,7 +621,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   };
 
   const handleCreateCourse = async () => {
-    if (!authoritativePlanResult.plan || !canProceedToCommit) return;
+    if (!authoritativePlanResult.plan || !canProceedToCommit || saving) return;
+    if (authoritativePlanResult.plan.conflicts.length) { setSubmitError('Choose an available study time before adding this course.'); return; }
     setSaving(true);
     setSubmitError(null);
     try {
@@ -663,6 +663,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         nowLocalDate: todayLocal,
       });
 
+      if (finalPlan.conflicts.length) throw new Error('Your schedule overlaps an existing commitment. Choose another time.');
       const isSingleOverride =
         parsedUrl.detectedKind === 'video_with_playlist' && playlistImportScope === 'single_video';
       const sourceKind =
@@ -743,7 +744,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     >
       <div className="me-import-shell"
         style={{
-          width: 'min(980px, 100%)',
+          width: 'min(620px, 100%)',
           maxHeight: 'calc(100vh - 64px)',
           background: 'var(--surface-elevated)',
           border: '1px solid var(--border-strong)',
@@ -753,13 +754,6 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
           overflow: 'hidden',
         }}
       >
-        <div className="me-import-layout">
-          <aside className="me-import-aside" aria-hidden="true">
-            <span className="me-import-step">ME. / LEARNING STUDIO</span>
-            <strong>{stage === 'import' ? <>YOUR<br/>NEXT<br/>CHAPTER.</> : stage === 'commit' ? <>MAKE<br/>IT<br/>DAILY.</> : <>LOCK<br/>IT<br/>IN.</>}</strong>
-            <small>{stage === 'import' ? 'One lecture. A little progress every day.' : stage === 'commit' ? 'Choose a pace you can keep.' : 'Your next learning commitment.'}</small>
-          </aside>
-          <div style={{display:'flex',flexDirection:'column',minHeight:0,minWidth:0}}>
         {/* Fixed Header & Step Rhythm */}
         <div
           style={{
@@ -1414,14 +1408,14 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     </div>
                   )}
 
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                  {planningOptionsOpen && <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={compareDeadlineEnabled}
                       onChange={(e) => setCompareDeadlineEnabled(e.target.checked)}
                     />
-                    <span className="type-caption">Compare finish date against a target deadline (keeps {dailyMinutes}m/day fixed)</span>
-                  </label>
+                    <span className="type-caption">Compare with a deadline</span>
+                  </label>}
 
                   {compareDeadlineEnabled && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1515,7 +1509,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 </div>
               )}
 
-              <div style={{display:'flex',alignItems:'center',gap:12,justifyContent:'space-between',flexWrap:'wrap'}}><div><strong>Study time</strong><div className="type-caption" style={{color:'var(--ink-secondary)'}}>15-minute exam follows each lecture.</div></div><input aria-label="Daily study time" type="time" value={preferredTimeLocal} onChange={e=>{setPreferredTimeLocal(e.target.value);setConflictAcknowledged(false);}} style={{padding:'10px 12px',borderRadius:10,border:'1px solid var(--border-strong)',background:'var(--surface-sunken)',color:'var(--ink-primary)',fontSize:'1rem'}}/></div>
+              <div style={{display:'flex',alignItems:'center',gap:12,justifyContent:'space-between',flexWrap:'wrap'}}><div><strong>Study time</strong><div className="type-caption" style={{color:'var(--ink-secondary)'}}>15-minute exam follows each lecture.</div></div><input aria-label="Daily study time" type="time" value={preferredTimeLocal} onChange={e=>{setPreferredTimeLocal(e.target.value);}} style={{padding:'10px 12px',borderRadius:10,border:'1px solid var(--border-strong)',background:'var(--surface-sunken)',color:'var(--ink-primary)',fontSize:'1rem'}}/></div>
               {/* Clean Collapsible Advanced Scheduling (Days, Start Date, Study Time, Chapters) */}
               <div
                 style={{
@@ -1619,7 +1613,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           value={preferredTimeLocal}
                           onChange={(e) => {
                             setPreferredTimeLocal(e.target.value);
-                            setConflictAcknowledged(false);
+                            
                           }}
                           style={{
                             width: '100%',
@@ -1762,85 +1756,6 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 ))}
               </div>
 
-              {authoritativePlanResult.plan.conflicts.length > 0 && (() => {
-                const freeSuggestions = suggestConflictFreeTimeSlots({
-                  sampleDatesLocal: authoritativePlanResult.plan.sessions.map((s) => s.scheduledDateLocal),
-                  timezoneId,
-                  blockDurationSec:
-                    (authoritativePlanResult.plan.dailyMinutes + DEFAULT_EXAM_DURATION_MINUTES) * 60,
-                  existingCommitments,
-                  preferredTimeLocal,
-                });
-                return (
-                  <div
-                    data-testid="add-course-conflict-banner"
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      background: 'var(--notif-tint-champagne)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '10px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                      <span className="type-caption" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                        {authoritativePlanResult.plan.conflicts.length}{' '}
-                        {authoritativePlanResult.plan.conflicts.length === 1
-                          ? 'schedule conflict'
-                          : 'schedule conflicts'}{' '}
-                        — overlaps {authoritativePlanResult.plan.conflicts[0].conflictingTitle} (
-                        {formatDisplayDate(authoritativePlanResult.plan.conflicts[0].scheduledDateLocal)})
-                      </span>
-                      {freeSuggestions.length > 0 && (
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span className="type-caption" style={{ fontSize: '0.74rem', color: 'var(--ink-secondary)' }}>
-                            Move to free slot:
-                          </span>
-                          {freeSuggestions.map((slot) => (
-                            <button
-                              key={slot}
-                              type="button"
-                              onClick={() => {
-                                setPreferredTimeLocal(slot);
-                                setConflictAcknowledged(false);
-                              }}
-                              style={{
-                                padding: '3px 9px',
-                                borderRadius: '8px',
-                                border: '1px solid var(--me-cobalt)',
-                                background: 'var(--surface-elevated)',
-                                color: 'var(--accent-learn)',
-                                fontSize: '0.76rem',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {slot}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '4px', cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          data-testid="add-course-ack-conflict"
-                          checked={conflictAcknowledged}
-                          onChange={(e) => setConflictAcknowledged(e.target.checked)}
-                        />
-                        <span className="type-caption" style={{ fontSize: '0.78rem' }}>
-                          Keep overlapping slot anyway
-                        </span>
-                      </label>
-                    </div>
-                    <MeButton variant="secondary" size="sm" onClick={() => setStage('commit')}>
-                      Adjust Schedule
-                    </MeButton>
-                  </div>
-                );
-              })()}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1919,6 +1834,22 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             </>
           )}
 
+          {stage !== 'import' && authoritativePlanResult.plan && authoritativePlanResult.plan.conflicts.length > 0 && (() => {
+            const plan=authoritativePlanResult.plan;
+            const first=plan.conflicts[0];
+            const occupied=existingCommitments.find(c=>c.title===first.conflictingTitle && Date.parse(c.startUtc)<Date.parse(first.requestedEndUtc) && Date.parse(c.endUtc)>Date.parse(first.requestedStartUtc));
+            const fmt=(utc:string)=>new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZone:timezoneId}).format(new Date(utc));
+            const free=suggestConflictFreeTimeSlots({sampleDatesLocal:plan.sessions.map(s=>s.scheduledDateLocal),timezoneId,blockDurationSec:(plan.dailyMinutes+DEFAULT_EXAM_DURATION_MINUTES)*60,existingCommitments,preferredTimeLocal});
+            return <section className="me-schedule-conflict" role="alert" data-testid="add-course-conflict-banner">
+              <strong>{first.kind==='course_overlap' || first.kind==='task_overlap'?'This time is occupied.':'Adjust your schedule.'}</strong>
+              <div>{first.conflictingTitle}</div>
+              <div className="type-caption">{formatDisplayDate(first.scheduledDateLocal)}{occupied?` · ${fmt(occupied.startUtc)}–${fmt(occupied.endUtc)} reserved`:''}</div>
+              <div className="type-caption">{plan.conflicts.length} conflict{plan.conflicts.length===1?'':'s'} · lecture and exam included</div>
+              {free.length>0?<div style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}><span className="type-caption">Try:</span>{free.map(slot=><MeButton key={slot} variant="secondary" size="sm" onClick={()=>{setPreferredTimeLocal(slot);setSubmitError(null);setStage('commit');}}>{slot}</MeButton>)}</div>:<span className="type-caption">Choose another time or change your study days.</span>}
+              {stage==='confirm'&&<MeButton variant="secondary" size="sm" onClick={()=>setStage('commit')}>Change time</MeButton>}
+            </section>;
+          })()}
+
           {submitError && (
             <div
               role="alert"
@@ -1935,7 +1866,6 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
           )}
         </div>
 
-        </div></div>
         {/* Sticky Bottom Bar (Never Off-Screen or Overlapped) */}
         <div
           style={{
@@ -1973,7 +1903,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
           )}
           {stage === 'commit' && (<div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end'}}>
             <MeButton variant="ghost" size="sm" data-testid="add-course-next-confirm" disabled={!canProceedToConfirm || saving} onClick={()=>setStage('confirm')}>Preview plan</MeButton>
-            <MeButton variant="learn" size="md" data-testid="add-course-quick-create" disabled={!canProceedToConfirm || saving} onClick={()=>{if(authoritativePlanResult.plan?.conflicts.length){setStage('confirm');return;}void handleCreateCourse();}}>{saving?'Adding…':authoritativePlanResult.plan?.conflicts.length?'Review conflict':'Add Course'}</MeButton>
+            <MeButton variant="learn" size="md" data-testid="add-course-quick-create" disabled={!canProceedToConfirm || saving || Boolean(authoritativePlanResult.plan?.conflicts.length)} onClick={()=>void handleCreateCourse()}>{saving?'Adding…':'Add Course'}</MeButton>
           </div>)}
           {stage === 'confirm' && (
             <MeButton
@@ -1983,7 +1913,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               disabled={
                 saving ||
                 !authoritativePlanResult.plan ||
-                (authoritativePlanResult.plan.conflicts.length > 0 && !conflictAcknowledged)
+                authoritativePlanResult.plan.conflicts.length > 0
               }
               onClick={() => void handleCreateCourse()}
             >
