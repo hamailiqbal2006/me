@@ -11,3 +11,5 @@ export * from './transcriptParser.ts';
 export * from './coverageAlignment.ts';
 export * from './assessmentGenerator.ts';
 export * from './examEngine.ts';
+
+export * from './examPracticeFixtures.ts';
