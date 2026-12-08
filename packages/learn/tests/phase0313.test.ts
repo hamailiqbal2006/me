@@ -10,6 +10,7 @@ import {
   classifyTutorIntent,
   overviewScope,
   buildLectureOverview,
+  registeredCourseOutline,
   normalizeTutorTopic,
   resolveExactTutorTopic,
   buildKnowledgeGraph,
@@ -500,5 +501,23 @@ describe('Context-aware Ask ME intent and lecture overview',()=>{
   assert.equal(resolveExactTutorTopic(graph,'the history of namespace'),undefined);
   assert.deepEqual(relevantKnowledgeReferences('','namespace'),['python-classes']);
   assert.deepEqual(relevantKnowledgeReferences('','Bayes theorem'),['cs50-uncertainty']);
+ });
+});
+
+describe('Public chapter metadata for known video identity',()=>{
+ it('uses publisher chapter data only for the matching compilation and never claims transcript verification',()=>{
+  const base=makeCourseFixture();
+  const c=makeCourseFixture({videos:[{...base.videos[0],videoId:'gmuTjeQUbTM',durationSec:88154}],totalDurationSec:88154});
+  const session=c.sessions[0];
+  const outline=registeredCourseOutline(c,session,'video');
+  assert.equal(outline?.points.length,12);
+  assert.equal(outline?.hasEvidence,false);
+  assert.ok(outline?.points.some(p=>p.includes('SQL')));
+  assert.ok(outline?.points.some(p=>p.includes('HTML')));
+  assert.ok(outline?.source.includes('not transcript verified'));
+  const daily=registeredCourseOutline(c,session,'session');
+  assert.equal(daily?.points.length,1);
+  assert.ok(daily?.points[0].includes('Scratch'));
+  assert.equal(registeredCourseOutline(base,session,'video'),undefined);
  });
 });
