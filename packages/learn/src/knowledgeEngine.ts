@@ -82,9 +82,9 @@ export function buildKnowledgeQuiz(graph:KnowledgeGraph,topicId?:string,seed=1):
  const questions:KnowledgeQuestion[]=[];
  for(const t of topics)for(const c of t.claims){
   // Negative, ambiguous and overlapping objects cannot generate trustworthy keys.
-  if(c.negative||c.relation==='limitation'||t.conflicts.some(x=>x.relation===c.relation))continue;
+  if(c.negative||c.relation==='limitation'||t.conflicts.some(x=>x.relation===c.relation)||t.claims.filter(x=>!x.negative&&x.relation===c.relation).length!==1)continue;
   const prompt=({definition:'Which description best defines ',purpose:'What is a stated use of ',requirement:'What does the material say is needed by ',composition:'What is included in ',capability:'What is a stated capability of ',mechanism:'How does the material describe the operation of ',limitation:'What is a limitation of '} as const)[c.relation]+t.title+'?';
-  const other=shuffle(graph.topics.filter(p=>p.id!==t.id).flatMap(p=>p.claims.filter(x=>x.relation===c.relation&&!x.negative&&x.evidence.sourceVideoId===c.evidence.sourceVideoId)));
+  const other=shuffle(graph.topics.filter(p=>p.id!==t.id&&!p.conflicts.some(x=>x.relation===c.relation)).flatMap(p=>p.claims.filter(x=>x.relation===c.relation&&!x.negative&&x.evidence.sourceVideoId===c.evidence.sourceVideoId)));
   const distractors:string[]=[];
   for(const d of other){
    if(contains(d.object,t.title)||contains(c.object,d.object)||contains(d.object,c.object)||t.claims.some(x=>contains(x.object,d.object)||contains(d.object,x.object))||distractors.some(x=>contains(x,d.object)||contains(d.object,x)))continue;
