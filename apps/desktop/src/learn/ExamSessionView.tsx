@@ -270,7 +270,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         notes: curCourse.notes,
       });
 
-      if (usableExam(overview.assessment) && verifyGroundedAssessment({
+      if (usableExam(overview.assessment) && overview.assessment.generatorKind === 'deterministic_grounded' && verifyGroundedAssessment({
         questions: overview.assessment.questions,
         watchedLinearIntervals: watchedLin,
         skippedLinearIntervals: skippedLin,
