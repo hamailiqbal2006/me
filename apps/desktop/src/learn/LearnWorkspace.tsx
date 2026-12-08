@@ -166,7 +166,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     } else {
       setActiveSessionId(res.sessionId);
       const isExamRoute =
-        preferView === 'exam' ||
         res.action === 'START_EXAM' ||
         res.action === 'RESUME_EXAM' ||
         res.action === 'PREPARE_EXAM' ||
@@ -256,6 +255,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     return (
       <>
         <LearningPlayerView
+          key={`${selectedCourse.id}:${activeSession.id}`}
           course={selectedCourse}
           session={activeSession}
           initialViewPhase={activeViewPhase}
