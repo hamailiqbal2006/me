@@ -20,7 +20,7 @@ describe('source-driven ME knowledge engine',()=>{
   assert.equal(topic?.id,'semaphore');
   assert.equal(topic?.claims[0].evidence.startSec,0);
   assert.equal(topic?.claims[0].evidence.sourceVideoId,'video-a');
-  assert.match(explainKnowledgeClaim(topic!.claims[0]),/controls access to shared resources/);
+  assert.ok(/controls access to shared resources/.test(explainKnowledgeClaim(topic!.claims[0])));
   assert.equal(findKnowledgeTopic(graph,'explain quantum tunneling'),undefined);
  });
  it('recognizes explicit relationships, deduplicates, flags direct contradictions, and refuses uncertain speech',()=>{
@@ -73,4 +73,13 @@ describe('source-driven ME knowledge engine',()=>{
   assert.deepEqual(revisionTopics(records),[quiz[0].topicId]);
   assert.ok(buildRevisionQuiz(graph,records).every(q=>q.topicId===quiz[0].topicId));
  });
+});
+// Small actual documentation excerpts, not generated lecture fixtures.
+// https://docs.python.org/3/tutorial/classes.html
+// https://docs.python.org/3/tutorial/modules.html
+it('extracts unseen concepts from official Python documentation excerpts',()=>{
+ const graph=buildKnowledgeGraph(evidence(['A namespace is a mapping from names to objects.','A module is a file containing Python definitions and statements.']));
+ assert.deepEqual(graph.topics.map(t=>t.id),['namespace','module']);
+ assert.equal(graph.unparsedSentences,0);
+ assert.equal(buildKnowledgeQuiz(graph).length,0); // insufficient alternatives, intentionally
 });
