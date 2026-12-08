@@ -1773,6 +1773,21 @@ impl LearningStore {
             if !matches!(new_status, "active" | "paused" | "completed" | "archived") {
                 return Err("Unsupported course status.".to_string());
             }
+            if new_status == "active" {
+                let previous: String = tx.query_row("SELECT status FROM courses WHERE id=?1", params![course_id], |r| r.get(0)).map_err(|e| e.to_string())?;
+                if previous != "active" {
+                    let reservations = {
+                        let mut stmt = tx.prepare("SELECT id, scheduled_start_utc, scheduled_end_utc, reserved_end_utc, exam_duration_sec FROM learning_sessions WHERE course_id=?1 AND state!='completed'").map_err(|e| e.to_string())?;
+                        let rows = stmt.query_map(params![course_id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?,r.get::<_,i64>(4)?))).map_err(|e| e.to_string())?;
+                        rows.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?
+                    };
+                    // Set active inside the transaction so same-course collisions are checked too.
+                    tx.execute("UPDATE courses SET status='active' WHERE id=?1", params![course_id]).map_err(|e| e.to_string())?;
+                    for (id,start,end,reserved,exam) in reservations {
+                        ensure_learning_slot_available(&tx,&start,&end,reserved.as_deref(),exam.max(0) as u64,Some(&id))?;
+                    }
+                }
+            }
             tx.execute(
                 "UPDATE courses SET status = ?1, updated_at_utc = ?2 WHERE id = ?3",
                 params![new_status, updated_at_utc, course_id],
@@ -3153,12 +3168,43 @@ pub(crate) fn ensure_daily_skip_budget_conn(
     .map_err(|e| format!("Failed querying daily skip budget: {e}"))
 }
 
+// Half-open UTC reservations include the exam, even for older rows with no
+// reserved_end_utc. Adjacent study blocks are legal; overlapping ones are not.
+fn ensure_learning_slot_available(conn: &Connection, start: &str, end: &str, reserved: Option<&str>, exam_seconds: u64, exclude_session: Option<&str>) -> Result<(), String> {
+    let valid: bool = conn.query_row(
+        "SELECT COALESCE(julianday(?1) < julianday(?2)
+            AND (?3 IS NULL OR (julianday(?3) IS NOT NULL AND julianday(?3) >= julianday(?2))), 0)",
+        params![start, end, reserved], |r| r.get(0)
+    ).map_err(|e| e.to_string())?;
+    if !valid { return Err("Invalid learning reservation timestamps.".to_string()); }
+    let conflict: Option<(String, String)> = conn.query_row(
+        "SELECT COALESCE(c.short_title,c.title), s.scheduled_date_local
+         FROM learning_sessions s JOIN courses c ON c.id=s.course_id
+         WHERE c.status='active' AND s.state != 'completed'
+           AND (?5 IS NULL OR s.id != ?5)
+           AND julianday(s.scheduled_start_utc) <
+               MAX(COALESCE(julianday(?3),julianday(?2)),julianday(?2)+?4/86400.0)
+           AND MAX(COALESCE(julianday(s.reserved_end_utc),julianday(s.scheduled_end_utc)),
+                   julianday(s.scheduled_end_utc)+s.exam_duration_sec/86400.0) > julianday(?1)
+         ORDER BY julianday(s.scheduled_start_utc) LIMIT 1",
+        params![start,end,reserved,exam_seconds as i64,exclude_session],
+        |r| Ok((r.get(0)?,r.get(1)?))
+    ).optional().map_err(|e| e.to_string())?;
+    if let Some((title,date))=conflict {
+        return Err(format!("Study time already occupied by {title} on {date}. Choose another time (including the exam)."));
+    }
+    Ok(())
+}
+
 fn insert_session_with_segments_tx(
     tx: &Connection,
     course_id: &str,
     plan_id: &str,
     sess: &ScheduledLearningSessionDto,
 ) -> Result<(), String> {
+    if sess.state != "completed" {
+        ensure_learning_slot_available(tx, &sess.scheduled_start_utc, &sess.scheduled_end_utc, sess.reserved_end_utc.as_deref(), sess.exam_duration_sec, None)?;
+    }
     let target_quota = if sess.target_quota_sec > 0 {
         sess.target_quota_sec
     } else {
@@ -4327,6 +4373,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn learning_reservations_block_overlap_and_allow_adjacent_slots() {
+        let dir = test_app_dir("reservation_conflicts");
+        let store = LearningStore::new(&dir);
+        store.create_course_with_plan_inner(sample_course_input(), false).unwrap();
+        let conn = store.open_conn().unwrap();
+        let check = |start,end,reserved,exam| ensure_learning_slot_available(&conn,start,end,reserved,exam,None);
+        assert!(check("2026-12-08T19:30:00Z","2026-12-08T20:00:00Z",None,900).is_err());
+        assert!(check("2026-12-08T19:40:00Z","2026-12-08T20:00:00Z",None,900).is_err());
+        assert!(check("2026-12-08T19:47:00Z","2026-12-08T20:00:00Z",None,900).is_ok());
+        assert!(check("2026-12-08T19:00:00Z","2026-12-08T19:15:00Z",None,900).is_ok());
+        assert!(check("2026-12-09T00:30:00+05:00","2026-12-09T01:00:00+05:00",None,900).is_err());
+        assert!(check("invalid","2026-12-08T20:00:00Z",None,900).is_err());
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn full_encrypted_sqlcipher_lifecycle_rollback_and_reopen() {
         let dir = test_app_dir("lifecycle");
         let store = LearningStore::new(&dir);
@@ -4566,6 +4629,7 @@ pub(crate) mod tests {
         // Real transactional repair to 99112s (56 x 30m sessions)
         let mut sessions = Vec::new();
         for i in 0..56u32 {
+            let date: String = Connection::open_in_memory().unwrap().query_row("SELECT date('2026-12-08', ?1)", params![format!("+{i} days")], |r| r.get(0)).unwrap();
             let start = (i as u64) * 1800;
             let end = (start + 1800).min(99112);
             let dur = end - start;
@@ -4588,10 +4652,10 @@ pub(crate) mod tests {
                 }],
                 course_id: "c_bad".into(),
                 plan_id: "p_rep".into(),
-                scheduled_date_local: "2026-12-08".into(),
-                scheduled_start_utc: "2026-12-08T19:30:00Z".into(),
-                scheduled_end_utc: "2026-12-08T20:00:00Z".into(),
-                reserved_end_utc: Some("2026-12-08T20:15:00Z".into()),
+                scheduled_date_local: date.clone(),
+                scheduled_start_utc: format!("{date}T19:30:00Z"),
+                scheduled_end_utc: format!("{date}T20:00:00Z"),
+                reserved_end_utc: Some(format!("{date}T20:15:00Z")),
                 exam_duration_sec: 900,
                 timezone_id: "UTC".into(),
                 state: if i == 0 { "ready".into() } else { "upcoming".into() },
