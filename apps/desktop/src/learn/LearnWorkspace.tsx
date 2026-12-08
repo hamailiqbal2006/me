@@ -1,4 +1,4 @@
-import { formatStudyTime12h, courseDashboardSlot, orderDashboardCourses, resolveTutorSessionCommand } from '@me/learn';
+import { formatStudyTime12h, courseDashboardSlot, orderDashboardCourses } from '@me/learn';
 import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -18,7 +18,7 @@ import { MeButton } from '../components/primitives/BrandAndButtons';
 import { MeIcon } from '../icons/MeIcon';
 import { AddCourseModal } from './AddCourseModal';
 import { CourseDetailView } from './CourseDetailView';
-import { StudyMaterialPanel } from './StudyMaterialPanel';
+import { AskMeWorkspace } from './AskMeWorkspace';
 import { CourseRepairModal } from './CourseRepairModal';
 import {
   type CompleteSessionOutcome,
@@ -96,10 +96,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
 
   const [filterTab, setFilterTab] = useState<LearnFilterTab>('active');
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [tutorCourseId,setTutorCourseId]=useState<string|null>(null);
-  const [tutorSessionId,setTutorSessionId]=useState<string|undefined>();
-  const [tutorCommand,setTutorCommand]=useState('');
-  const [tutorNotice,setTutorNotice]=useState('');
+  const [tutorOpen,setTutorOpen]=useState(false);
 
   const [repairTarget, setRepairTarget] = useState<LearningCourseAggregate | null>(null);
 
@@ -171,7 +168,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       return;
     }
 
-    setTutorCourseId(null);
+    setTutorOpen(false);
     setSelectedCourseId(targetCourse.id);
     if (preferView === 'course' || !res.sessionId) {
       setActiveSessionId(null);
@@ -202,7 +199,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       prevResetNonceRef.current = resetHomeNonce;
 
       setHeroSelectionId(null);
-      setTutorCourseId(null);
+      setTutorOpen(false);
       setActiveSessionId(null);
       setSelectedCourseId(null);
       setActiveViewPhase(undefined);
@@ -271,8 +268,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   };
 
 
-  const tutorCourse=courses.find(c=>c.id===tutorCourseId);
-  if(tutorCourse){return <div style={{display:'grid',gap:18,maxWidth:960,margin:'0 auto'}}><div className="me-schedule-row"><h1 className="type-wordmark" style={{margin:0}}>ASK ME.</h1><MeButton variant="secondary" onClick={()=>{setTutorCourseId(null);void refreshData();}}>Back to Learn</MeButton></div><label className="me-study-material">Course<select value={tutorCourseId??''} onChange={e=>{setTutorCourseId(e.target.value);setTutorSessionId(undefined);setTutorNotice('');}}>{courses.filter(c=>c.sessions.length>0).map(c=><option key={c.id} value={c.id}>{getCourseDisplayTitle(c)}</option>)}</select></label><form onSubmit={e=>{e.preventDefault();const route=resolveTutorSessionCommand(courses,tutorCommand);if(route){setTutorCourseId(route.courseId);setTutorSessionId(route.sessionId);setTutorNotice('');}else setTutorNotice('Choose an unambiguous course title and an existing session number.');}} style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Course and session command" value={tutorCommand} onChange={e=>setTutorCommand(e.target.value)} placeholder="Explain CS50 Artificial Intelligence + Session 1" style={{flex:'1 1 240px',minWidth:0,padding:12,borderRadius:10,background:'var(--surface-sunken)',color:'var(--ink-primary)',border:'1px solid var(--border-hairline)'}}/><button type="submit" className="me-tutor-ask">Open session</button></form>{tutorNotice&&<p role="status">{tutorNotice}</p>}<StudyMaterialPanel key={tutorCourse.id+':'+(tutorSessionId??'default')} course={tutorCourse} sessionId={tutorSessionId??courseDashboardSlot(tutorCourse,clockNow).session?.id} onChanged={refreshData}/></div>;}
+  if(tutorOpen) return <AskMeWorkspace courses={courses} onClose={()=>setTutorOpen(false)}/>;
 
   if (selectedCourse && activeSession) {
     return (
@@ -414,7 +410,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
         </div>
 
         <div style={{display:'flex', gap:8, flexWrap:'wrap'}}>
-        {courses.some(c=>c.sessions.length>0)&&<MeButton variant="secondary" onClick={()=>setTutorCourseId((heroTarget?.course.sessions.length?heroTarget.course:courses.find(c=>c.sessions.length>0))?.id??null)}>Ask ME</MeButton>}
+        <MeButton variant="secondary" onClick={()=>setTutorOpen(true)}>Ask ME</MeButton>
         <MeButton
           variant="learn"
           icon="add"
