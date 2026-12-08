@@ -54,7 +54,7 @@ export const ExamPracticeLab: React.FC<{onClose: () => void}> = ({onClose}) => {
             try {
               const res = await Promise.race([
                 generateGroundedQuestionsLocalLlm({courseTitle, passages: passages.map(p=>({sourceVideoId:p.sourceVideoId,videoId:p.videoId,startSec:p.startSec,endSec:p.endSec,text:p.text})), questionCount}),
-                new Promise<never>((_, reject)=>{ timeout=window.setTimeout(()=>{ void cancelLocalLlmGeneration().catch(()=>{}); reject(new Error('Local model timed out.')); },120000); })
+                new Promise<never>((_, reject)=>{ timeout=window.setTimeout(()=>{ void cancelLocalLlmGeneration().catch(()=>{}); reject(new Error('Local model timed out.')); },Math.min(200000,70000+questionCount*4000)); })
               ]);
               return { usedLocalLlm: res.usedLocalLlm, modelIdentifier: res.modelIdentifier, errorReason: res.errorReason,
                 questions: res.questions.map((q,i)=>({id:'q_'+(i+1),questionNumber:i+1,prompt:q.prompt,options:{A:q.optionsA,B:q.optionsB,C:q.optionsC,D:q.optionsD},correctOption:q.correctOption,explanation:q.explanation,sourceVideoId:q.sourceVideoId,videoId:q.videoId,sourceStartSec:q.sourceStartSec,sourceEndSec:q.sourceEndSec,sourceExcerpt:q.quote,groundingScore:0})) };
