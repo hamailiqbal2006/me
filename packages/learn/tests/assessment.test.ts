@@ -178,6 +178,56 @@ describe('Phase 03.1.2 — Stage B/C Transcript Intelligence, Grounded Assessmen
     assert.equal(refused.assessment.questions.length, 0);
   });
 
+  it('rejects partially watched cues, wrong video identities, and invalid or unsupported exam evidence', () => {
+    const videoId = 'e5ExoaAJtxc';
+    const parsed = parseTranscriptContent({
+      rawText: buildRichLectureSrt(4, 60),
+      courseId: 'c1', sourceId: 'src1', sourceVideoId: 'sv1', videoId,
+      videoDurationSec: 3600,
+    });
+    const aligned = alignWatchedCoverageWithTranscript({
+      snapshotId: 'snap_integrity', courseId: 'c1', sessionId: 'sess_1',
+      civilDateLocal: '2026-12-08',
+      videos: [{ sourceVideoId: 'sv1', videoId, videoTitle: 'AI Course', durationSec: 3600, orderIndex: 0 }],
+      sessionStartLinearSec: 0,
+      watchedLinearIntervals: [{ startSec: 0, endSec: 180 }],
+      skippedLinearIntervals: [{ startSec: 30, endSec: 31 }],
+      transcriptEntries: parsed.entries.map((entry, index) =>
+        index === 2 ? { ...entry, videoId: 'wrong_video' } : entry
+      ),
+    });
+    assert.equal(aligned.excerpts.length, 1);
+    assert.equal(aligned.excerpts[0].startSec, 60);
+
+    const passage = {
+      entryId: 'e1', sourceVideoId: 'sv1', videoId, startSec: 60, endSec: 80,
+      text: 'Binary search requires a sorted sequence.',
+    };
+    const question = {
+      id: 'q_1', questionNumber: 1, prompt: 'Which algorithm requires a sorted sequence?',
+      options: { A: 'Binary search', B: 'Linear search', C: 'Depth-first search', D: 'Breadth-first search' },
+      correctOption: 'A' as const, explanation: passage.text, sourceVideoId: 'sv1', videoId,
+      sourceStartSec: 60, sourceEndSec: 80, sourceExcerpt: passage.text, groundingScore: 1,
+    };
+    const check = (questions: Parameters<typeof verifyGroundedAssessment>[0]['questions'],
+      watched = [{ startSec: 0, endSec: 100 }],
+      skipped: { startSec: number; endSec: number }[] = []) =>
+      verifyGroundedAssessment({
+        questions, watchedLinearIntervals: watched, skippedLinearIntervals: skipped,
+        videoLinearStartBySourceId: new Map([['sv1', 0]]),
+        expectedQuestionCount: 1, evidencePassages: [passage],
+      }).valid;
+    assert.equal(check([question]), true);
+    assert.equal(check([question], [{ startSec: 60, endSec: 62 }]), false);
+    assert.equal(check([question], undefined, [{ startSec: 70, endSec: 71 }]), false);
+    assert.equal(check([{ ...question, correctOption: 'B' }]), false);
+    assert.equal(check([{ ...question, sourceExcerpt: 'Invented evidence.' }]), false);
+    assert.equal(check([{ ...question, sourceVideoId: 'unknown' }]), false);
+    assert.equal(check([{ ...question, videoId: 'wrong_video' }]), false);
+    assert.equal(check([{ ...question, sourceEndSec: NaN }]), false);
+    assert.equal(check([question, question]), false);
+  });
+
   it('generates 30 unique grounded MCQs (never touching skipped ranges) and runs complete 15m timer & grading lifecycle', async () => {
     const videos: SegmentBoundaryInput[] = [
       { sourceVideoId: 'sv1', videoId: 'e5ExoaAJtxc', videoTitle: 'AI Course', durationSec: 99112, orderIndex: 0 },
