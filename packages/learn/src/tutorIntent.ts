@@ -8,7 +8,8 @@ export function classifyTutorIntent(raw:string):TutorIntent{
  const q=raw.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim();
  if(followupDepth(raw))return 'followup';
  if(/^(?:hello|hi|hey|good morning|good evening)(?: me)?$/.test(q))return 'greeting';
- if(/\b(?:video|lecture|course|session|lesson)\b/.test(q)&&(/\b(?:what|overview|summari[sz]e|summary|cover|learn|about|teach|topics)\b/.test(q)||/^(?:explain|describe) (?:this|the|my) (?:video|lecture|course|session|lesson)$/.test(q))&&!/\b(?:quiz|test|exam)\b/.test(q))return 'overview';
+ const lectureRef=/\b(?:this|that|the|my|current|selected|entire|whole|full|today s)\s+(?:video|lecture|course|session|lesson)\b/.test(q)||/\b(?:course|lecture|session|video)\s+(?:overview|summary|topics|content)\b/.test(q);
+ if(lectureRef&&(/\b(?:what|overview|summari[sz]e|summary|cover|learn|about|teach|topics|explain|describe)\b/.test(q))&&!/\b(?:quiz|test|exam)\b/.test(q))return 'overview';
  if(/^(?:now )?(?:quiz me|test me|take (?:my |an? )?(?:exam|test|quiz))\b/.test(q))return 'quiz';
  if(/^(?:explain (?:it|this|more)|simpler|give me an example|i don t understand|i did not understand)\b/.test(q))return 'followup';
  return 'topic';
