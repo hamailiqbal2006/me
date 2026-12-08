@@ -1,10 +1,12 @@
 import type {LearningCourseAggregate,ScheduledLearningSession} from '@me/contracts';
 import {buildKnowledgeGraph,explainKnowledgeClaim} from './knowledgeEngine.ts';
 import {identifySessionConcepts} from './teachingEngine.ts';
+import {followupDepth} from './tutorDialogue.ts';
 import type {VideoStudyMaterial} from './studyMaterial.ts';
 export type TutorIntent='overview'|'quiz'|'followup'|'greeting'|'topic';
 export function classifyTutorIntent(raw:string):TutorIntent{
  const q=raw.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim();
+ if(followupDepth(raw))return 'followup';
  if(/^(?:hello|hi|hey|good morning|good evening)(?: me)?$/.test(q))return 'greeting';
  if(/\b(?:video|lecture|course|session|lesson)\b/.test(q)&&(/\b(?:what|overview|summari[sz]e|summary|cover|learn|about|teach|topics)\b/.test(q)||/^(?:explain|describe) (?:this|the|my) (?:video|lecture|course|session|lesson)$/.test(q))&&!/\b(?:quiz|test|exam)\b/.test(q))return 'overview';
  if(/^(?:now )?(?:quiz me|test me|take (?:my |an? )?(?:exam|test|quiz))\b/.test(q))return 'quiz';
@@ -44,4 +46,32 @@ export function resolveExactTutorTopic(graph:ReturnType<typeof buildKnowledgeGra
  const target=normalizeTutorTopic(query);
  const matches=graph.topics.filter(t=>normalizeTutorTopic(t.title)===target);
  return matches.length===1?matches[0]:undefined;
+}
+
+/** Public publisher chapter listing, keyed by exact YouTube identity. This is
+ * course metadata, not a transcript or evidence of individual watched content.
+ * Source: https://www.youtube.com/watch?v=gmuTjeQUbTM (checked 2026-12-09).
+ * Curriculum: https://cs50.harvard.edu/x/syllabus/
+ */
+const cs50xChapters = [
+ [0,'Scratch — learn the basics of programming with visual blocks'],
+ [7060,'C — write programs using variables, functions and loops'],
+ [16078,'Arrays — store and process collections of values'],
+ [24812,'Algorithms — search, sort and compare efficiency'],
+ [31987,'Memory — understand pointers and memory management'],
+ [40382,'Data structures — organize information for efficient access'],
+ [47955,'Python — solve problems in a higher-level language'],
+ [56926,'SQL — store and query information in databases'],
+ [65059,'Artificial intelligence — an introduction to AI'],
+ [67927,'HTML, CSS and JavaScript — build interactive web pages'],
+ [76459,'Flask — build server-backed web applications'],
+ [85254,'Course conclusion']
+] as const;
+export function registeredCourseOutline(course:LearningCourseAggregate,session:ScheduledLearningSession,scope:TutorScope):LectureOverview|undefined{
+ const videos=scope==='course'?course.videos:course.videos.filter(v=>session.segments.some(s=>s.sourceVideoId===v.id));
+ if(videos.length!==1||videos[0].videoId!=='gmuTjeQUbTM'||videos[0].durationSec<85254)return undefined;
+ const video=videos[0];
+ const chapters=cs50xChapters.filter(([start],i)=>scope!=='session'||session.segments.some(s=>s.sourceVideoId===video.id&&start<s.endSec&&(cs50xChapters[i+1]?.[0]??video.durationSec)>s.startSec));
+ if(!chapters.length)return undefined;
+ return {title:scope==='session'?'CS50 · Session '+session.sessionNumber:'CS50 — Introduction to Computer Science',text:scope==='session'?'The publisher’s chapter schedule places this session in the following lecture(s). These are chapter-level learning objectives, not a transcript of this exact session.':'This course teaches you how to solve problems with code, from basic programming to databases and web applications. Here is the publisher’s chapter outline, with learning goals based on Harvard’s curriculum.',points:chapters.map(([start,label])=>{const h=Math.floor(start/3600);const m=Math.floor(start%3600/60);return h+':'+String(m).padStart(2,'0')+' — '+label;}),source:'Publisher chapter listing: https://www.youtube.com/watch?v=gmuTjeQUbTM · Curriculum: https://cs50.harvard.edu/x/syllabus/ · not transcript verified',hasEvidence:false};
 }
