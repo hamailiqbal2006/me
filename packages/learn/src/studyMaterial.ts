@@ -2,7 +2,7 @@ import type { TranscriptEntry, ScheduledLearningSession, WatchedTranscriptExcerp
 import type { CompilationMappingWindow } from './coverageAlignment.ts';
 import { buildCoherentLecturePassages } from './assessmentGenerator.ts';
 export interface StudyHighlight { text:string; startSec:number; endSec:number; sourceVideoId:string; }
-export interface VideoStudyMaterial { sourceVideoId:string; videoId:string; title:string; sourceAvailable:boolean; summary:StudyHighlight[]; topics:StudyHighlight[]; formulas:StudyHighlight[]; shortcuts:StudyHighlight[]; }
+export interface VideoStudyMaterial { sourceVideoId:string; videoId:string; title:string; sourceAvailable:boolean; evidence:StudyHighlight[]; summary:StudyHighlight[]; topics:StudyHighlight[]; formulas:StudyHighlight[]; shortcuts:StudyHighlight[]; }
 
 export function buildSessionStudyMaterial(session: ScheduledLearningSession, entries: readonly TranscriptEntry[], mappings: readonly CompilationMappingWindow[]=[]): VideoStudyMaterial[] {
  const ids=[...new Set(session.segments.map(s=>s.sourceVideoId))];
@@ -23,6 +23,6 @@ export function buildSessionStudyMaterial(session: ScheduledLearningSession, ent
   const useful=highlights.filter(p=>!filler.test(p.text));
   const topics=distinct(useful.filter(p=>topic.test(p.text)),8);
   const summary=distinct([...topics,...useful.filter(p=>p.text.split(/\s+/).length>=12)],4).sort((a,b)=>a.startSec-b.startSec);
-  return {sourceVideoId,videoId:first.videoId,title:first.videoTitle,sourceAvailable:excerpts.length>0,summary,topics,formulas:distinct(useful.filter(p=>formula.test(p.text)),6),shortcuts:distinct(useful.filter(p=>shortcut.test(p.text)),6)};
+  return {sourceVideoId,videoId:first.videoId,title:first.videoTitle,sourceAvailable:excerpts.length>0,evidence:highlights,summary,topics,formulas:distinct(useful.filter(p=>formula.test(p.text)),6),shortcuts:distinct(useful.filter(p=>shortcut.test(p.text)),6)};
  });
 }
