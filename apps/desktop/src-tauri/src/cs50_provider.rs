@@ -116,6 +116,16 @@ mod win_https_cs50 {
         let tutor = matches!((host, path_and_query),
             ("cs50.harvard.edu", "/ai/notes/0/") |
             ("cs50.harvard.edu", "/x/syllabus/") |
+            ("cs50.harvard.edu", "/x/notes/0/") |
+            ("cs50.harvard.edu", "/x/notes/1/") |
+            ("cs50.harvard.edu", "/x/notes/2/") |
+            ("cs50.harvard.edu", "/x/notes/3/") |
+            ("cs50.harvard.edu", "/x/notes/4/") |
+            ("cs50.harvard.edu", "/x/notes/5/") |
+            ("cs50.harvard.edu", "/x/notes/6/") |
+            ("cs50.harvard.edu", "/x/notes/7/") |
+            ("cs50.harvard.edu", "/x/notes/8/") |
+            ("cs50.harvard.edu", "/x/notes/9/") |
             ("developer.mozilla.org", "/en-US/docs/Learn_web_development/Core/Structuring_content/Basic_HTML_syntax") |
             ("cs50.harvard.edu", "/ai/notes/1/") |
             ("cs50.harvard.edu", "/ai/notes/2/") |
@@ -566,6 +576,16 @@ pub fn fetch_teaching_reference(source_id: &str) -> Result<String,String> {
     let (host,path)=match source_id {
         "cs50-search" => ("cs50.harvard.edu","/ai/notes/0/"),
         "cs50x-syllabus" => ("cs50.harvard.edu","/x/syllabus/"),
+        "cs50x-notes-0" => ("cs50.harvard.edu","/x/notes/0/"),
+        "cs50x-notes-1" => ("cs50.harvard.edu","/x/notes/1/"),
+        "cs50x-notes-2" => ("cs50.harvard.edu","/x/notes/2/"),
+        "cs50x-notes-3" => ("cs50.harvard.edu","/x/notes/3/"),
+        "cs50x-notes-4" => ("cs50.harvard.edu","/x/notes/4/"),
+        "cs50x-notes-5" => ("cs50.harvard.edu","/x/notes/5/"),
+        "cs50x-notes-6" => ("cs50.harvard.edu","/x/notes/6/"),
+        "cs50x-notes-7" => ("cs50.harvard.edu","/x/notes/7/"),
+        "cs50x-notes-8" => ("cs50.harvard.edu","/x/notes/8/"),
+        "cs50x-notes-9" => ("cs50.harvard.edu","/x/notes/9/"),
         "mdn-html" => ("developer.mozilla.org","/en-US/docs/Learn_web_development/Core/Structuring_content/Basic_HTML_syntax"),
         "cs50-knowledge" => ("cs50.harvard.edu","/ai/notes/1/"),
         "cs50-uncertainty" => ("cs50.harvard.edu","/ai/notes/2/"),
