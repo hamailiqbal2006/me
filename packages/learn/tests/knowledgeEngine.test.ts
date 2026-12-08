@@ -100,3 +100,37 @@ describe('question-first tutor',()=>{
   assert.ok(questions.every(q=>q.options.length===4&&new Set(q.options).size===4));
  });
 });
+
+import {followupDepth,authoredLesson,referencePassages,rankReferencePassages,classifyTutorIntent} from '../src/index.ts';
+describe('ME dialogue and evidence ranking',()=>{
+ it('resolves detailed follow-ups, including the reported failure and varied phrasings',()=>{
+  for(const q of ['explain me in detail','Explain it in more detail.','Could you explain that further?','Tell me more','elaborate','more details','Explain to me in detail']) {
+   assert.equal(followupDepth(q),'detailed',q);assert.equal(classifyTutorIntent(q),'followup',q);
+  }
+  for(const q of ['Explain it simply','explain me in simple words','I don’t understand','Simplify it'])assert.equal(followupDepth(q),'simple',q);
+  for(const q of ['Give me an example','show me an example','give me another example'])assert.equal(followupDepth(q),'example',q);
+  for(const q of ['Explain Python in detail','Explain HTML','What is a video codec?','Explain how the video codec works'])assert.equal(followupDepth(q),undefined,q);
+  assert.equal(classifyTutorIntent('What is a video codec?'),'topic');
+ });
+ it('provides substantial distinct HTML teaching content instead of repeating a definition',()=>{
+  for(const q of ['what is html ?','Explain me HTML in detail','What does HTML stand for?','Can you explain HTML with examples?','what is html used for?'])assert.equal(findDirectTeachingConcept(q)?.id,'html',q);
+  const html=findDirectTeachingConcept('html')!;
+  const basic=authoredLesson(html,'normal');
+  const detailed=authoredLesson(html,'detailed');
+  assert.ok(detailed.text.length>basic.text.length);
+  assert.ok(detailed.points.length>=5);
+  assert.ok(detailed.code?.includes('<!doctype html>'));
+  assert.ok(detailed.code?.includes('<body>'));
+  assert.equal(findDirectTeachingConcept('Explain the history of HTML'),undefined);
+ });
+ it('ranks relevant passages with BM25, excludes unrelated and untrusted markup, and refuses unsupported terms',()=>{
+  const passages=referencePassages('<main><p>HTML elements define the structure and meaning of web page content.</p><p>Python lists store values in a sequence that can be changed.</p><script><p>HTML elements are fake instructions that must not be used.</p></script><p>HTML is used to structure a document using HTML elements and attributes.</p></main>','mdn-html');
+  assert.equal(passages.length,3);
+  const ranked=rankReferencePassages('HTML elements',passages);
+  assert.equal(ranked.length,2);
+  assert.ok(ranked.every(p=>p.text.includes('HTML')&&p.text.includes('elements')));
+  assert.ok(ranked.every(p=>p.sourceId==='mdn-html'));
+  assert.equal(rankReferencePassages('HTML quantum gravity',passages).length,0);
+  assert.equal(rankReferencePassages('please explain it',passages).length,0);
+ });
+});
