@@ -76,6 +76,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   onOpenLearningSettings,
 }) => {
   const [stage, setStage] = useState<WizardStage>('import');
+  const [sourceDetailsOpen, setSourceDetailsOpen] = useState(false);
+  const [planningOptionsOpen, setPlanningOptionsOpen] = useState(false);
 
   // Stage 1: Source & Automatic Verification State Machine
   const [urlInput, setUrlInput] = useState('');
@@ -139,6 +141,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     if (!open) {
       cleanupVerifyPlayer();
       setStage('import');
+      setSourceDetailsOpen(false);
+      setPlanningOptionsOpen(false);
       setUrlInput('');
       setImportCtx(createInitialImportContext(''));
       setPlaylistImportScope('playlist');
@@ -781,7 +785,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                             : 'var(--ink-muted)',
                       }}
                     >
-                      {i + 1}. {step.toUpperCase()}
+                      {i + 1}. {step === 'import' ? 'LINK' : step === 'commit' ? 'SCHEDULE' : 'REVIEW'}
                     </span>
                     {i < 2 && <span style={{ color: 'var(--border-strong)' }}>·</span>}
                   </React.Fragment>
@@ -798,10 +802,10 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               }}
             >
               {stage === 'import'
-                ? 'Import YouTube Course.'
+                ? 'Add a lecture.'
                 : stage === 'commit'
-                  ? 'Set Your Study Pace.'
-                  : 'Review & Create Plan.'}
+                  ? 'Make time to learn.'
+                  : 'Review your plan.'}
             </h2>
           </div>
 
@@ -841,7 +845,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             <>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <label className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                  YouTube Video or Playlist Link
+                  YouTube link
                 </label>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <input
@@ -868,7 +872,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                         })
                       );
                     }}
-                    placeholder="https://www.youtube.com/watch?v=... or playlist?list=..."
+                    placeholder="Paste a video or playlist link"
                     style={{
                       flex: '1 1 260px',
                       padding: '11px 14px',
@@ -886,7 +890,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     disabled={isVerifying || !urlInput.trim()}
                     onClick={() => void runImportFetch()}
                   >
-                    {isVerifying ? 'Verifying...' : 'Verify Link'}
+                    {isVerifying ? 'Finding lecture…' : 'Load Lecture'}
                   </MeButton>
                 </div>
               </div>
@@ -1067,7 +1071,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           }}
                         >
                           {importCtx.state === 'VERIFIED' ? 'VERIFIED' : 'PROVISIONAL DRAFT'} ·{' '}
-                          {formatHumanDuration(totalSelectedDurationSec)} ({formatSecondsClock(totalSelectedDurationSec)})
+                          {formatHumanDuration(totalSelectedDurationSec)}
                         </span>
                       </div>
                       <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
@@ -1077,8 +1081,11 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: '10px' }}>
-                    <div>
+                  <div style={{minWidth:0,display:'grid',gap:8}}>
+                    <label className="type-caption" style={{fontWeight:700}}>Course name</label>
+                    <input type="text" data-testid="add-course-short-title-input" value={shortTitle} onChange={e=>setShortTitle(e.target.value)} placeholder={suggestShortCourseTitle(courseTitle)} style={{width:'100%',boxSizing:'border-box',padding:'11px 12px',borderRadius:10,border:'1px solid var(--border-strong)',background:'var(--surface-elevated)',color:'var(--ink-primary)',fontSize:'1rem',fontWeight:700}}/>
+                    <button type="button" onClick={()=>setSourceDetailsOpen(v=>!v)} className="type-caption" style={{textAlign:'left',border:0,background:'transparent',color:'var(--ink-secondary)',padding:0,cursor:'pointer'}}>{sourceDetailsOpen?'Hide source details':'Source details ▾'}</button>
+                    {sourceDetailsOpen && <div><div>
                       <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
                         Full Source Title
                       </label>
@@ -1098,29 +1105,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           boxSizing: 'border-box',
                         }}
                       />
-                    </div>
-                    <div>
-                      <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
-                        Short Display Name
-                      </label>
-                      <input
-                        type="text"
-                        data-testid="add-course-short-title-input"
-                        value={shortTitle}
-                        onChange={(e) => setShortTitle(e.target.value)}
-                        placeholder={suggestShortCourseTitle(courseTitle)}
-                        style={{
-                          width: '100%',
-                          padding: '9px 12px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--border-strong)',
-                          background: 'var(--surface-elevated)',
-                          color: 'var(--ink-primary)',
-                          fontSize: '0.88rem',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                    </div>
+                    </div></div>}
                   </div>
 
                   {/* Start-from-timestamp prompt if URL contained ?t=... */}
@@ -1283,8 +1268,9 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
 
           {stage === 'commit' && (
             <>
-              {/* Authoritative Mutually Exclusive Scheduling Mode Switcher */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div><strong>{shortTitle || suggestShortCourseTitle(courseTitle)}</strong><div className="type-caption" style={{color:'var(--ink-secondary)'}}>{formatHumanDuration(totalSelectedDurationSec)} of learning</div></div><button type="button" className="type-caption" onClick={()=>setPlanningOptionsOpen(v=>!v)} style={{border:0,background:'transparent',color:'var(--accent-learn)',cursor:'pointer'}}>{planningOptionsOpen?'Hide planning options':'Planning options ▾'}</button></div>
+              {/* Alternate planning mode is secondary to the default study pace. */}
+              {planningOptionsOpen && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <span className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
                   How should your sessions be planned?
                 </span>
@@ -1344,11 +1330,12 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     );
                   })}
                 </div>
-              </div>
+              </div>}
 
               {/* Mode A: Fixed Daily Duration (Minimum 30m ordinary policy) */}
               {schedulingMode === 'fixed_duration' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div className="type-kicker" style={{color:'var(--ink-secondary)'}}>DAILY LECTURE</div>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                     {[30, 45, 60, 90, 120].map((m) => (
                       <button
@@ -1402,7 +1389,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           fontFamily: 'var(--font-mono)',
                         }}
                       />
-                      <span className="type-caption">min/day (min 30m)</span>
+                      <span className="type-caption">min</span>
                     </div>
                   </div>
 
@@ -1520,6 +1507,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 </div>
               )}
 
+              <div style={{display:'flex',alignItems:'center',gap:12,justifyContent:'space-between',flexWrap:'wrap'}}><div><strong>Study time</strong><div className="type-caption" style={{color:'var(--ink-secondary)'}}>15-minute exam follows each lecture.</div></div><input aria-label="Daily study time" type="time" value={preferredTimeLocal} onChange={e=>{setPreferredTimeLocal(e.target.value);setConflictAcknowledged(false);}} style={{padding:'10px 12px',borderRadius:10,border:'1px solid var(--border-strong)',background:'var(--surface-sunken)',color:'var(--ink-primary)',fontSize:'1rem'}}/></div>
               {/* Clean Collapsible Advanced Scheduling (Days, Start Date, Study Time, Chapters) */}
               <div
                 style={{
@@ -1550,7 +1538,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                       cursor: 'pointer',
                     }}
                   >
-                    {advancedScheduleOpen ? 'Hide options ▲' : 'Advanced scheduling ▾'}
+                    {advancedScheduleOpen ? 'Hide options' : 'Days & start date ▾'}
                   </button>
                 </div>
 
@@ -1875,7 +1863,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                   {(showAllSessions
                     ? authoritativePlanResult.plan.sessions
                     : [
-                        ...authoritativePlanResult.plan.sessions.slice(0, 6),
+                        ...authoritativePlanResult.plan.sessions.slice(0, 3),
                         ...(authoritativePlanResult.plan.sessions.length > 8
                           ? [
                               authoritativePlanResult.plan.sessions[
@@ -1890,7 +1878,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                         authoritativePlanResult.plan!.sessions.length > 8 &&
                         idx === arr.length - 1 && (
                           <div className="type-caption" style={{ textAlign: 'center', color: 'var(--ink-muted)', padding: '2px 0' }}>
-                            ··· {authoritativePlanResult.plan!.sessions.length - 7} more sessions ···
+                            ··· {authoritativePlanResult.plan!.sessions.length - 4} more sessions ···
                           </div>
                         )}
                       <div
@@ -1971,20 +1959,13 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               disabled={!canProceedToCommit}
               onClick={() => setStage('commit')}
             >
-              Continue to Study Pace →
+              Continue
             </MeButton>
           )}
-          {stage === 'commit' && (
-            <MeButton
-              variant="learn"
-              size="md"
-              data-testid="add-course-next-confirm"
-              disabled={!canProceedToConfirm}
-              onClick={() => setStage('confirm')}
-            >
-              Review Plan →
-            </MeButton>
-          )}
+          {stage === 'commit' && (<div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end'}}>
+            <MeButton variant="ghost" size="sm" data-testid="add-course-next-confirm" disabled={!canProceedToConfirm || saving} onClick={()=>setStage('confirm')}>Preview plan</MeButton>
+            <MeButton variant="learn" size="md" data-testid="add-course-quick-create" disabled={!canProceedToConfirm || saving} onClick={()=>{if(authoritativePlanResult.plan?.conflicts.length){setStage('confirm');return;}void handleCreateCourse();}}>{saving?'Adding…':authoritativePlanResult.plan?.conflicts.length?'Review conflict':'Add Course'}</MeButton>
+          </div>)}
           {stage === 'confirm' && (
             <MeButton
               variant="learn"
@@ -1997,7 +1978,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               }
               onClick={() => void handleCreateCourse()}
             >
-              {saving ? 'Saving Plan...' : 'Create Learning Plan'}
+              {saving ? 'Adding…' : 'Add Course'}
             </MeButton>
           )}
         </div>
