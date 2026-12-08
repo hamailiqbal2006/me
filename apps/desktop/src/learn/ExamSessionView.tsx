@@ -1,3 +1,4 @@
+import { StudyMaterialPanel } from './StudyMaterialPanel';
 import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -113,6 +114,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
   // Missing transcript recovery controls
   const [attachOpen, setAttachOpen] = useState(false);
+  const [studyMaterialOpen,setStudyMaterialOpen]=useState(false);
   const [pastedTranscript, setPastedTranscript] = useState('');
   const [importingTranscript, setImportingTranscript] = useState(false);
   const [dragOverFile, setDragOverFile] = useState(false);
@@ -1279,8 +1281,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               </div>
             )}
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <MeButton variant="learn" onClick={() => setAttachOpen(true)} data-testid="open-transcript-import-btn">
-                Attach .SRT / .VTT Transcript
+              <MeButton variant="learn" onClick={() => setStudyMaterialOpen(v=>!v)} data-testid="open-transcript-import-btn">
+                Study Material & Notes
               </MeButton>
               {isCs50Course && !cs50Catalog && (
                 <MeButton
@@ -1302,6 +1304,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         )}
       </div>
 
+      {studyMaterialOpen&&<StudyMaterialPanel course={course} sessionId={session.id} onClose={()=>setStudyMaterialOpen(false)}/>}
       {errorMsg && (
         <div
           role="alert"
