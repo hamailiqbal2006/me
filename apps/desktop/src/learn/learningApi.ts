@@ -439,12 +439,13 @@ export async function recordWatchedInterval(input: {
   readonly startSec: number;
   readonly endSec: number;
   readonly addElapsedSec: number;
+  readonly recordedAtUtc?: string;
 }): Promise<WatchTickPersistedSummary> {
   assertTauri();
   return invoke<WatchTickPersistedSummary>('record_watched_interval', {
     input: {
       ...input,
-      recordedAtUtc: new Date().toISOString(),
+      recordedAtUtc: input.recordedAtUtc ?? new Date().toISOString(),
     },
   });
 }
