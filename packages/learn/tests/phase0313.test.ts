@@ -7,6 +7,11 @@ import {
   courseDashboardSlot,
   orderDashboardCourses,
   buildSessionStudyMaterial,
+  identifySessionConcepts,
+  findTeachingTopic,
+  makeTopicQuiz,
+  gradeTopicQuiz,
+  teachingReferenceId,
   suggestConflictFreeTimeSlots,
   resolveLocalDateTimeToUtcIso,
   resolveLearningAction,
@@ -420,5 +425,25 @@ describe('Learn dashboard chronological selection and study material',()=>{
   assert.ok(!JSON.stringify(material).includes('wrong video'));
   assert.equal(buildSessionStudyMaterial(session,[])[0].sourceAvailable,false);
   assert.equal(buildSessionStudyMaterial(session,cues,[{sourceVideoId:'sv_1',compilationStartSec:0,compilationEndSec:1800,verifiedStatus:'unverified_manual'}])[0].sourceAvailable,false);
+ });
+});
+
+describe('ME original symbolic tutor',()=>{
+ const evidence=[{text:'Breadth-first search explores a frontier in layers. The transition model returns the next state after actions.',startSec:0,endSec:20,sourceVideoId:'s1'}];
+ it('recognizes supported concepts only, explains independently of the lecture wording and grades topic practice',()=>{
+  const concepts=identifySessionConcepts(evidence,'CS50 Artificial Intelligence');
+  assert.ok(concepts.some(c=>c.id==='bfs'));
+  assert.ok(concepts.some(c=>c.id==='transition'));
+  assert.equal(findTeachingTopic(concepts,'explain breadth-first search')?.id,'bfs');
+  assert.equal(findTeachingTopic(concepts,'quantum tunneling'),undefined);
+  assert.equal(identifySessionConcepts([],'CS50').length,0);
+  const questions=makeTopicQuiz(concepts,'bfs',123);
+  assert.equal(questions.length,3);
+  assert.ok(questions.every(q=>q.options.length===4&&new Set(q.options).size===4&&q.correctIndex>=0));
+  assert.equal(gradeTopicQuiz(questions,Object.fromEntries(questions.map(q=>[q.id,q.correctIndex]))).percent,100);
+  assert.equal(gradeTopicQuiz(questions,{}).correct,0);
+  assert.equal(makeTopicQuiz(concepts,'not-supported').length,0);
+  assert.equal(teachingReferenceId('https://127.0.0.1/'),undefined);
+  assert.equal(teachingReferenceId(concepts.find(c=>c.id==='bfs')!.source),'cs50-search');
  });
 });
