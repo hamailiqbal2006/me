@@ -2,6 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildAuthoritativeLearningPlan,
+  detectScheduleConflicts,
+  suggestConflictFreeTimeSlots,
+  resolveLocalDateTimeToUtcIso,
   resolveLearningAction,
   resolveOverviewLearningAction,
   formatSessionRelativeClock,
@@ -350,5 +353,29 @@ describe('Phase 03.1.3 — 30m policy, ActionResolver, boundary gaps, compilatio
       assert.equal(gaps[0].endSec, segEnd);
       assert.equal(gaps[0].durationSec, segEnd - cut);
     }
+  });
+});
+
+describe('strict learning reservations', () => {
+  it('reserves lecture plus exam, allows touching boundaries, and checks all suggested dates', () => {
+    const tz = 'Asia/Karachi';
+    const date = '2026-12-08';
+    const utc = (d: string, t: string) => resolveLocalDateTimeToUtcIso(d,t,tz);
+    const slot = (d: string, t: string) => {
+      const start = utc(d,t);
+      const end = new Date(Date.parse(start)+1800000).toISOString();
+      return {scheduledDateLocal:d,timezoneId:tz,scheduledStartUtc:start,scheduledEndUtc:end,reservedEndUtc:new Date(Date.parse(end)+900000).toISOString()};
+    };
+    const commitments = [{title:'Existing AI course',startUtc:utc(date,'19:30'),endUtc:utc(date,'20:15')}];
+    assert.equal(detectScheduleConflicts([slot(date,'19:30')],commitments).length,1);
+    assert.equal(detectScheduleConflicts([slot(date,'20:00')],commitments).length,1);
+    assert.equal(detectScheduleConflicts([slot(date,'20:15')],commitments).length,0);
+    assert.equal(detectScheduleConflicts([slot(date,'18:45')],commitments).length,0);
+    const dates=Array.from({length:10},(_,i)=>new Date(Date.UTC(2026,11,8+i)).toISOString().slice(0,10));
+    const later=[{title:'Later conflict',startUtc:utc(dates[9],'19:30'),endUtc:utc(dates[9],'20:15')}];
+    const suggestions=suggestConflictFreeTimeSlots({sampleDatesLocal:dates,timezoneId:tz,blockDurationSec:2700,existingCommitments:later,preferredTimeLocal:'19:30'});
+    assert.ok(suggestions.length>0);
+    assert.ok(!suggestions.includes('19:30'));
+    for(const time of suggestions) assert.equal(detectScheduleConflicts(dates.map(d=>slot(d,time)),later).length,0);
   });
 });
