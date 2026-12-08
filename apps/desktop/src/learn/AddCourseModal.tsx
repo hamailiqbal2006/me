@@ -723,6 +723,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     importCtx.state === 'VALIDATING_URL' ||
     importCtx.state === 'FETCHING_METADATA' ||
     importCtx.state === 'WAITING_FOR_PLAYER' ||
+    importCtx.state === 'WAITING_FOR_USER_GESTURE' ||
     importCtx.state === 'VERIFYING_DURATION';
 
   return (
@@ -894,10 +895,12 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     disabled={isVerifying || !urlInput.trim()}
                     onClick={() => void runImportFetch()}
                   >
-                    {isVerifying ? 'Finding lecture…' : 'Load Lecture'}
+                    {isVerifying ? 'Loading…' : 'Load Lecture'}
                   </MeButton>
                 </div>
               </div>
+
+              {isVerifying && <div className="me-link-check" role="status"><span>{importCtx.state==='WAITING_FOR_USER_GESTURE'?'Press Play in the preview to confirm the duration.':'Checking your lecture…'}</span><div className="me-link-check-track" aria-hidden="true"/></div>}
 
               {/* Explicit Video vs Playlist Choice for watch?v=...&list=... URLs */}
               {parsedUrl.valid && parsedUrl.detectedKind === 'video_with_playlist' && (
@@ -971,12 +974,10 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                     <span className="type-caption" style={{ fontWeight: 700, color: 'var(--accent-learn)' }}>
                       {importCtx.state === 'WAITING_FOR_USER_GESTURE'
-                        ? 'Click Play once below to read the exact video duration.'
-                        : `Reading exact YouTube duration (${nextVideoNeedingPlayer?.title ?? 'video'})...`}
+                        ? 'Press Play to verify the duration.'
+                        : 'Lecture preview'}
                     </span>
-                    <span className="type-timer" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
-                      AUTO CHECK
-                    </span>
+
                   </div>
                   <div
                     ref={playerHostRef}
