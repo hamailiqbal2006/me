@@ -10,6 +10,7 @@ import {
   type WatchedTimeInterval,
 } from '@me/contracts';
 import { formatSecondsClock } from './segmentation.ts';
+import { subtractIntervals } from './skipAllowance.ts';
 
 const OPTION_KEYS: readonly ExamOptionKey[] = ['A', 'B', 'C', 'D'];
 const STOPWORDS = new Set([
@@ -75,7 +76,8 @@ export function buildCoherentLecturePassages(
     const clean = ex.text.trim();
     if (!clean) continue;
     const sameVid = buf.length === 0 || buf[0].sourceVideoId === ex.sourceVideoId;
-    if (!sameVid) flush();
+    const previous = buf[buf.length - 1];
+    if (!sameVid || (previous && ex.startSec > previous.endSec + 2)) flush();
 
     buf.push(ex);
     words += clean.split(/\s+/).filter(Boolean).length;
@@ -376,19 +378,32 @@ export function verifyGroundedAssessment(params: {
   readonly skippedLinearIntervals: readonly WatchedTimeInterval[];
   readonly videoLinearStartBySourceId: ReadonlyMap<string, number>;
   readonly expectedQuestionCount?: number;
+  readonly evidencePassages?: readonly WatchedTranscriptExcerpt[];
 }): GroundingVerificationReport {
   const expected = params.expectedQuestionCount ?? EXAM_QUESTION_COUNT;
-  if (params.questions.length < expected) {
+  if (params.questions.length !== expected) {
     return {
       valid: false,
       reason: `Expected ${expected} distinct grounded questions, but only ${params.questions.length} could be grounded in the watched material.`,
       verifiedCount: params.questions.length,
-      rejectedCount: expected - params.questions.length,
+      rejectedCount: Math.abs(expected - params.questions.length),
     };
   }
 
   const seenPrompts: string[] = [];
+  const seenIds = new Set<string>();
+  const netWatched = subtractIntervals(params.watchedLinearIntervals, params.skippedLinearIntervals);
+  const normalizeEvidence = (value: string) => value.toLowerCase().replace(/\s+/g, ' ').trim();
   for (const q of params.questions) {
+    const reject = (reason: string): GroundingVerificationReport => ({
+      valid: false, reason, verifiedCount: seenPrompts.length, rejectedCount: 1,
+    });
+    if (!q.id?.trim() || seenIds.has(q.id) || q.questionNumber !== seenPrompts.length + 1) {
+      return reject('Question identity or numbering is invalid.');
+    }
+    if (!OPTION_KEYS.includes(q.correctOption) || !q.explanation?.trim()) {
+      return reject('Question answer key or explanation is invalid.');
+    }
     if (!q.prompt.trim() || !q.sourceExcerpt.trim()) {
       return {
         valid: false,
@@ -398,7 +413,7 @@ export function verifyGroundedAssessment(params: {
       };
     }
 
-    const opts = [q.options.A, q.options.B, q.options.C, q.options.D].map((s) => s.trim().toLowerCase());
+    const opts = OPTION_KEYS.map((key) => typeof q.options?.[key] === 'string' ? q.options[key].trim().toLowerCase() : '');
     if (opts.some((o) => !o) || new Set(opts).size !== 4) {
       return {
         valid: false,
@@ -417,18 +432,16 @@ export function verifyGroundedAssessment(params: {
       };
     }
 
-    const linBase = params.videoLinearStartBySourceId.get(q.sourceVideoId) ?? 0;
+    const linBase = params.videoLinearStartBySourceId.get(q.sourceVideoId);
+    if (linBase === undefined || !Number.isFinite(linBase) ||
+        !Number.isFinite(q.sourceStartSec) || !Number.isFinite(q.sourceEndSec) ||
+        q.sourceStartSec < 0 || q.sourceEndSec <= q.sourceStartSec) {
+      return reject('Question references an unknown source or invalid timestamp.');
+    }
     const linStart = linBase + q.sourceStartSec;
     const linEnd = linBase + q.sourceEndSec;
-
-    const inWatched = params.watchedLinearIntervals.some(
-      (w) => Math.min(linEnd, w.endSec) - Math.max(linStart, w.startSec) > 0
-    );
-    const purelySkipped =
-      params.skippedLinearIntervals.some(
-        (sk) => linStart >= sk.startSec && linEnd <= sk.endSec
-      );
-    if (!inWatched || purelySkipped) {
+    const inWatched = netWatched.some((w) => linStart >= w.startSec && linEnd <= w.endSec);
+    if (!inWatched) {
       return {
         valid: false,
         reason: `Question ${q.questionNumber} references unwatched or intentionally skipped content (${linStart}s-${linEnd}s).`,
@@ -436,6 +449,19 @@ export function verifyGroundedAssessment(params: {
         rejectedCount: 1,
       };
     }
+    // This is a conservative extractive evidence gate, not semantic entailment.
+    // A quoted passage and its keyed answer must both occur in the supplied source.
+    if (params.evidencePassages) {
+      const quote = normalizeEvidence(q.sourceExcerpt);
+      const answer = normalizeEvidence(q.options[q.correctOption]);
+      const evidence = params.evidencePassages.some((p) =>
+        p.sourceVideoId === q.sourceVideoId && p.videoId === q.videoId &&
+        p.startSec <= q.sourceStartSec && p.endSec >= q.sourceEndSec &&
+        normalizeEvidence(p.text).includes(quote) && quote.includes(answer)
+      );
+      if (!evidence) return reject('The cited passage does not contain the quoted evidence and keyed answer.');
+    }
+    seenIds.add(q.id);
     seenPrompts.push(q.prompt);
   }
 
@@ -562,6 +588,7 @@ export async function generateGroundedAssessment(params: {
           skippedLinearIntervals: params.skippedLinearIntervals,
           videoLinearStartBySourceId: params.videoLinearStartBySourceId,
           expectedQuestionCount: targetCount,
+          evidencePassages: passages,
         });
         if (report.valid) {
           questions = filtered;
@@ -588,6 +615,7 @@ export async function generateGroundedAssessment(params: {
     skippedLinearIntervals: params.skippedLinearIntervals,
     videoLinearStartBySourceId: params.videoLinearStartBySourceId,
     expectedQuestionCount: targetCount,
+    evidencePassages: buildCoherentLecturePassages(params.excerpts),
   });
 
   if (!verification.valid) {
