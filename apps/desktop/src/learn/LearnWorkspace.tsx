@@ -255,7 +255,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     }
   };
 
-  if (import.meta.env.DEV && examLabOpen) return <ExamPracticeLab onClose={() => setExamLabOpen(false)} />;
+  if (import.meta.env.DEV && examLabOpen) return <ExamPracticeLab courses={courses} onClose={() => setExamLabOpen(false)} />;
 
   if (selectedCourse && activeSession) {
     return (
