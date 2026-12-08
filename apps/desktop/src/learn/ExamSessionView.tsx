@@ -755,11 +755,11 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               </h1>
               <p className="type-caption" style={{ margin: '6px 0 0', color: 'var(--ink-secondary)' }}>
                 {latestResult.expiredAutoSubmitted
-                  ? 'Time expired — saved answers were graded automatically.'
+                  ? 'Time ended. Saved answers graded.'
                   : latestResult.mode === 'practice'
                     ? 'Practice retake completed (0 duplicate XP).'
                     : latestResult.passed
-                      ? 'Understanding verified for today’s watched lecture.'
+                      ? 'Exam passed. Your learning session is ready to finish.'
                       : `Threshold is ${EXAM_PASS_THRESHOLD_PERCENT}%. Review weak explanations or watch timestamps below before retaking.`}
               </p>
             </div>
@@ -887,7 +887,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     return (
       <div
         data-testid="exam-active-view"
-        style={{ maxWidth: '880px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '18px' }}
+        style={{ width:'100%', maxWidth: '960px', margin: '20px auto 0', display: 'flex', flexDirection: 'column', gap: '18px' }}
       >
         <div
           data-notif-guard="true"
@@ -901,10 +901,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         >
           <div>
             <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
-              RECALL · {displayTitle.toUpperCase()}
+              EXAM · {displayTitle}
             </div>
             <h1 className="type-title" style={{ margin: '4px 0 0', fontSize: '1.35rem' }}>
-              Question {activeQuestion.questionNumber} of {assessment.questionCount}
+              Question {activeQuestion.questionNumber} / {assessment.questionCount}
             </h1>
           </div>
 
@@ -941,7 +941,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+        <div style={{display:'grid',gap:8}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><span className="type-caption" style={{color:'var(--ink-secondary)'}}>{answeredCount} answered</span><span className="type-caption" style={{color:'var(--ink-muted)'}}>{assessment.questionCount-answeredCount} remaining</span></div><div role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={assessment.questionCount} aria-valuenow={answeredCount} style={{height:4,background:'var(--surface-sunken)',borderRadius:999,overflow:'hidden'}}><div style={{height:'100%',width:(answeredCount/assessment.questionCount*100)+'%',background:'var(--accent-learn)'}}/></div></div>
+        <div style={{ display: 'grid', gridTemplateColumns:'repeat(auto-fit,minmax(26px,1fr))', gap: '5px' }}>
           {assessment.questions.map((q, idx) => {
             const ans = attempt.answers[q.id];
             const isCur = idx === qIndex;
@@ -952,8 +953,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 type="button"
                 onClick={() => setQIndex(idx)}
                 style={{
-                  width: '28px',
-                  height: '28px',
+                  width: '100%',
+                  height: '32px',
                   borderRadius: '8px',
                   border: isCur
                     ? '2px solid var(--me-cobalt)'
@@ -990,7 +991,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
             <span className="type-mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-              Concept check
+              QUESTION {String(qIndex + 1).padStart(2,'0')}
             </span>
             <button
               type="button"
@@ -1078,7 +1079,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             Previous
           </MeButton>
           <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-            {savingAnswer ? 'Saving answer…' : 'Keys 1–4 select · Arrows move · Saved answers'}
+            {savingAnswer ? 'Saving…' : 'Answers saved'}
           </div>
           {qIndex + 1 < assessment.questionCount ? (
             <MeButton
