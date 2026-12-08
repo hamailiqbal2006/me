@@ -1,3 +1,4 @@
+import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   DailySkipBudgetRecord,
@@ -972,78 +973,42 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   const availSkipSec = skipBudget.remainingSec % 60;
 
   return (
-    <div
+    <div className="me-watch-studio"
       style={{
         width: '100%',
-        maxWidth: '1040px',
+        maxWidth: '1200px',
         margin: '0 auto',
         display: 'flex',
         flexDirection: 'column',
         gap: '14px',
       }}
     >
-      {/* Unified Top Studio Header (Exact same width as stage & controls) */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 260px' }}>
-          <MeButton variant="secondary" size="sm" icon="previous" onClick={onBackToCourse}>
-            Course
-          </MeButton>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div
-              className="type-kicker"
-              style={{
-                color: 'var(--accent-learn)',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {displayTitle} · SESSION {String(session.sessionNumber).padStart(2, '0')} OF{' '}
-              {String(course.totalSessionsCount).padStart(2, '0')}
-            </div>
-            <h2
-              className="type-title"
-              style={{
-                margin: '2px 0 0',
-                fontSize: '1.12rem',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {session.title}
-            </h2>
+      <header className="me-watch-masthead">
+        <div style={{minWidth:0,flex:'1 1 280px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+            <MeButton variant="secondary" size="sm" icon="previous" onClick={onBackToCourse}>Course</MeButton>
+            <span className="type-kicker" style={{color:'var(--accent-learn)'}}>SESSION {String(session.sessionNumber).padStart(2,'0')} / {String(course.totalSessionsCount).padStart(2,'0')}</span>
           </div>
+          <h2>{displayTitle}</h2>
+          <span className="type-caption" style={{color:'var(--ink-secondary)'}}>{session.title}</span>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {checkpointStatus === 'saving' && (
-            <span className="type-timer" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
-              Saving…
-            </span>
-          )}
-
-          <MeButton
-            variant={notesOpen ? 'learn' : 'secondary'}
-            size="sm"
-            data-testid="player-notes-toggle"
-            onClick={() => setNotesOpen((v) => !v)}
-          >
-            Notes{sessionNotes.length > 0 ? ` (${sessionNotes.length})` : ''}
-          </MeButton>
-
-
+        <div style={{display:'flex',alignItems:'center',gap:10}}>
+          {checkpointStatus === 'saving' && <span className="type-caption">Saving…</span>}
+          <MeButton variant={notesOpen?'learn':'secondary'} size="sm" data-testid="player-notes-toggle" onClick={()=>setNotesOpen(v=>!v)}>Notes{sessionNotes.length>0?` (${sessionNotes.length})`:''}</MeButton>
         </div>
-      </div>
-
+      </header>
+      <section className="me-study-meter" aria-label="Current study session">
+        <div>
+          <div className="type-kicker" style={{color:'var(--ink-secondary)'}}>TODAY'S LECTURE</div>
+          <div className="me-study-clock" data-testid="player-session-clock">{relativeClock}</div>
+        </div>
+        <div style={{textAlign:'right'}}>
+          <div className="type-kicker" style={{color:'var(--ink-secondary)'}}>STUDIED</div>
+          <div className="type-title" data-testid="player-coverage-pct" style={{fontSize:'1.3rem'}}>{Math.min(100,coveragePercent)}%</div>
+        </div>
+        <div className="me-study-track" role="progressbar" aria-label="Verified learning coverage" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,coveragePercent)}><div style={{width:`${Math.min(100,coveragePercent)}%`,background:examUnlocked?'var(--me-mineral)':'var(--me-cobalt)'}}/></div>
+      </section>
+      {examUnlocked && <section className="me-study-done" data-testid="lecture-complete-exam-cta"><div><strong>Lecture complete.</strong><div style={{fontSize:'.85rem',marginTop:4}}>30 questions · 15 minutes</div></div><MeButton variant="learn" data-testid="player-complete-btn" onClick={()=>void conductExam()} disabled={completing || Boolean(runtimeMismatch)}>{completing?'Opening…':session.state==='completed'?'View Result':session.state==='exam_active'?'Resume Exam':'Conduct Exam'}</MeButton></section>}
       {/* Repair Banner */}
       {(runtimeMismatch || course.integrityStatus !== 'ok') && (
         <div
@@ -1514,36 +1479,9 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             )}
           </div>
 
-          <div style={{display:'flex',alignItems:'baseline',gap:8,flexWrap:'wrap'}}>
-            <span className="type-caption" style={{color:'var(--ink-secondary)'}}>SESSION PROGRESS</span>
-            <span className="type-mono" data-testid="player-session-clock" style={{fontSize:'clamp(1rem,2.2vw,1.5rem)',fontWeight:800,color:'var(--ink-primary)'}}>{relativeClock}</span>
-          </div>
+          <span className="type-caption" style={{color:'var(--ink-secondary)'}}>{examUnlocked?'Ready for exam':`${formatHumanDuration(missingSec)} remaining`}</span>
         </div>
-
-        <div
-          style={{
-            height: '6px',
-            width: '100%',
-            borderRadius: '999px',
-            background: 'var(--surface-sunken)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              height: '100%',
-              width: `${Math.min(100, coveragePercent)}%`,
-              background: eligibleForCompletion ? 'var(--me-mineral)' : 'var(--me-cobalt)',
-              transition: 'width 240ms ease',
-            }}
-          />
-        </div>
-
-        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
-          <span className="type-caption" data-testid="player-coverage-pct" style={{color:'var(--ink-secondary)'}}>{Math.min(100,coveragePercent)}% studied · {examUnlocked ? 'Learning complete' : `${formatHumanDuration(missingSec)} remaining`}</span>
-          {!hasExamStage && eligibleForCompletion && <MeButton variant="complete" data-testid="player-complete-btn" disabled={completing || Boolean(runtimeMismatch)} onClick={()=>void handleCompleteSession()}>{completing?'Finishing…':'Complete Session'}</MeButton>}
-        </div>
-        {examUnlocked && <div data-testid="lecture-complete-exam-cta" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,padding:'12px 14px',borderRadius:12,background:'var(--notif-tint-mineral)',color:'var(--ink-primary)'}}><div><strong>Learning complete.</strong><div className="type-caption" style={{color:'var(--ink-secondary)'}}>30 questions · 15 minutes</div></div><MeButton variant="learn" data-testid="player-complete-btn" onClick={()=>void conductExam()} disabled={completing || Boolean(runtimeMismatch)}>{completing?'Opening…':session.state==='completed'?'View Result':session.state==='exam_active'?'Resume Exam':'Conduct Exam'}</MeButton></div>}
+        {!hasExamStage && eligibleForCompletion && <MeButton variant="complete" data-testid="player-complete-btn" disabled={completing || Boolean(runtimeMismatch)} onClick={()=>void handleCompleteSession()}>{completing?'Finishing…':'Complete Session'}</MeButton>}
         {skipNotice && (
           <div style={{ fontSize: '0.82rem', color: 'var(--me-champagne)' }}>{skipNotice}</div>
         )}
