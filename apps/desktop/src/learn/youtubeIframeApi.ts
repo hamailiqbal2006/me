@@ -46,35 +46,42 @@ export function loadYouTubeIframeApi(): Promise<YtGlobal> {
   }
 
   win.__meYtPromise = new Promise<YtGlobal>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      win.__meYtPromise = undefined;
-      reject(new Error('YouTube player timed out. Check your network connection and try again.'));
-    }, 15000);
-
-    const prevCallback = win.onYouTubeIframeAPIReady;
-    win.onYouTubeIframeAPIReady = () => {
+    const previousCallback = win.onYouTubeIframeAPIReady;
+    const script = document.createElement('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.async = true;
+    let settled = false;
+    const cleanup = () => {
       window.clearTimeout(timeout);
-      prevCallback?.();
-      if (win.YT && typeof win.YT.Player === 'function') {
-        resolve(win.YT);
-      } else {
-        win.__meYtPromise = undefined;
-        reject(new Error('YouTube player failed to initialize.'));
-      }
+      script.onerror = null;
+      if (win.onYouTubeIframeAPIReady === ready) win.onYouTubeIframeAPIReady = previousCallback;
     };
-
-    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
-    if (!existing) {
-      const script = document.createElement('script');
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      script.onerror = () => {
-        window.clearTimeout(timeout);
-        win.__meYtPromise = undefined;
-        reject(new Error('Unable to load YouTube player script. Check your internet connection.'));
-      };
-      document.head.appendChild(script);
-    }
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      script.remove();
+      win.__meYtPromise = undefined;
+      reject(new Error(message));
+    };
+    const ready = () => {
+      if (settled) return;
+      if (!win.YT || typeof win.YT.Player !== 'function') {
+        fail('YouTube player failed to initialize.');
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve(win.YT);
+      try { previousCallback?.(); } catch {}
+    };
+    const timeout = window.setTimeout(() =>
+      fail('YouTube player timed out. Check your network connection and try again.'), 15000);
+    win.onYouTubeIframeAPIReady = ready;
+    script.onerror = () => fail('Unable to load YouTube player script. Check your internet connection.');
+    // A failed or timed-out script must not prevent a genuine retry.
+    document.querySelectorAll('script[src="https://www.youtube.com/iframe_api"]').forEach((node) => node.remove());
+    document.head.appendChild(script);
   });
 
   return win.__meYtPromise;
