@@ -123,7 +123,7 @@ function extractSentencesFromPassages(
         startSec: p.startSec,
         endSec: p.endSec,
         sentence: p.text,
-        excerpt: p.text.slice(0, 260),
+        excerpt: p.text,
       });
     } else {
       for (const s of parts) {
@@ -134,7 +134,7 @@ function extractSentencesFromPassages(
           startSec: p.startSec,
           endSec: p.endSec,
           sentence: s,
-          excerpt: s.slice(0, 260),
+          excerpt: s,
         });
       }
     }
@@ -251,6 +251,7 @@ export function synthesizeDeterministicGroundedMcqs(params: {
   readonly excerpts: readonly WatchedTranscriptExcerpt[];
   readonly questionCount?: number;
   readonly seedKey?: string;
+  readonly acceptQuestion?: (question: GroundedAssessmentQuestion) => boolean;
 }): GroundedAssessmentQuestion[] {
   const targetCount = params.questionCount ?? EXAM_QUESTION_COUNT;
   const passages = buildCoherentLecturePassages(params.excerpts);
@@ -337,7 +338,7 @@ export function synthesizeDeterministicGroundedMcqs(params: {
     slots.splice(correctSlotIdx, 0, correctText);
 
     const correctOption = OPTION_KEYS[correctSlotIdx];
-    questions.push({
+    const candidate: GroundedAssessmentQuestion = {
       id: `q_${questions.length + 1}`,
       questionNumber: questions.length + 1,
       prompt,
@@ -354,8 +355,10 @@ export function synthesizeDeterministicGroundedMcqs(params: {
       sourceStartSec: item.src.startSec,
       sourceEndSec: item.src.endSec,
       sourceExcerpt: item.src.excerpt,
-      groundingScore: 1,
-    });
+      groundingScore: 0,
+    };
+    if (params.acceptQuestion && !params.acceptQuestion(candidate)) continue;
+    questions.push(candidate);
   }
 
   return questions;
@@ -518,8 +521,26 @@ export async function generateGroundedAssessment(params: {
   let generatorKind: AssessmentDefinition['generatorKind'] = 'deterministic_grounded';
   let modelIdentifier = 'me-grounded-synthesizer-v1';
 
-  // Try optional local LLM adapter first if configured/available
-  if (params.adapter && params.adapter.kind === 'local_llm') {
+  // Prefer the fast, local extractive path. Only try an optional model when
+  // the deterministic generator cannot assemble the required count.
+  const evidencePassages = buildCoherentLecturePassages(params.excerpts);
+  const acceptQuestion = (question: GroundedAssessmentQuestion) =>
+    verifyGroundedAssessment({
+      questions: [{ ...question, id: 'q_1', questionNumber: 1 }],
+      watchedLinearIntervals: params.watchedLinearIntervals,
+      skippedLinearIntervals: params.skippedLinearIntervals,
+      videoLinearStartBySourceId: params.videoLinearStartBySourceId,
+      expectedQuestionCount: 1,
+      evidencePassages,
+    }).valid;
+  const generateExtractive = () => synthesizeDeterministicGroundedMcqs({
+    excerpts: params.excerpts,
+    questionCount: targetCount,
+    seedKey: params.snapshot.snapshotHash,
+    acceptQuestion,
+  });
+  questions = generateExtractive();
+  if (questions.length < targetCount && params.adapter && params.adapter.kind === 'local_llm') {
     try {
       const passages = buildCoherentLecturePassages(params.excerpts);
       let candidateQuestions: GroundedAssessmentQuestion[] = [];
@@ -537,7 +558,7 @@ export async function generateGroundedAssessment(params: {
             ...q,
             id: `q_${idx + 1}`,
             questionNumber: idx + 1,
-            groundingScore: 1,
+            groundingScore: 0,
           }));
         }
       } else {
@@ -553,7 +574,7 @@ export async function generateGroundedAssessment(params: {
             ...q,
             id: `q_${idx + 1}`,
             questionNumber: idx + 1,
-            groundingScore: 1,
+            groundingScore: 0,
           }));
         }
       }
@@ -565,7 +586,7 @@ export async function generateGroundedAssessment(params: {
         const opts = [q.options?.A, q.options?.B, q.options?.C, q.options?.D].map((s) =>
           (s ?? '').trim().toLowerCase()
         );
-        if (opts.some((o) => !o) || new Set(opts).size !== 4) continue;
+        if (opts.some((o) => !o) || new Set(opts).size !== 4 || !acceptQuestion(q)) continue;
         if (
           filtered.some(
             (existing) =>
@@ -602,11 +623,7 @@ export async function generateGroundedAssessment(params: {
   }
 
   if (questions.length < targetCount) {
-    questions = synthesizeDeterministicGroundedMcqs({
-      excerpts: params.excerpts,
-      questionCount: targetCount,
-      seedKey: params.snapshot.snapshotHash,
-    });
+    questions = generateExtractive();
   }
 
   const verification = verifyGroundedAssessment({
@@ -652,7 +669,8 @@ export async function generateGroundedAssessment(params: {
       questionCount: questions.length,
       timeLimitSec: DAILY_EXAM_DURATION_SEC,
       passThresholdPercent: EXAM_PASS_THRESHOLD_PERCENT,
-      questions,
+      // Binary extractive gate, not a semantic confidence estimate.
+      questions: questions.map((q) => ({ ...q, groundingScore: 1 })),
       groundingVerified: true,
       createdAtUtc: nowUtc,
     },
