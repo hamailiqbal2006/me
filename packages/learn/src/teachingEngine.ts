@@ -26,7 +26,7 @@ make('list','Python list',['python list','lists','list'],'python','A list is an 
 make('tuple','Python tuple',['python tuple','tuples','tuple'],'python','A tuple is an ordered collection whose positions cannot be reassigned.','A coordinate pair can be kept together as a tuple.','A tuple may contain mutable objects, even though its positions are fixed.',python,'point = (2, 3)'),
 make('dict','Python dictionary',['python dictionary','dictionary','dictionaries','dict'],'python','A dictionary connects unique keys to values.','Look up a phone number using a contact name.','Keys must be hashable.',python,'ages = {"Ali": 20}'),
 make('set','Python set',['python set','sets'],'python','A set stores distinct elements, without a positional order.','Put repeated names into a set to keep only distinct names.','Use it for membership and removing duplicates.',python,'unique = {1, 2, 3}'),
-make('html','HTML',['html'],'web','HTML gives a web page its structure and meaning.','It tells the browser which text is a heading and which is a paragraph.','HTML describes content structure.',web),
+make('html','HTML',['html','hypertext markup language'],'web','HTML gives a web page its structure and meaning.','It tells the browser which text is a heading and which is a paragraph.','HTML describes content structure.',web),
 make('css','CSS',['css'],'web','CSS controls how web content looks and is laid out.','Make a heading blue or place cards next to each other.','CSS handles presentation.',web),
 make('js','JavaScript',['javascript'],'web','JavaScript can make a web page respond to actions and update its content.','Click a button to open a menu.','JavaScript provides behavior.',web),
 make('accessibility','Web accessibility',['web accessibility','accessibility'],'web','Accessibility means designing websites so people with different abilities can use them.','A meaningful label helps someone using a screen reader understand a button.','Do not rely only on color or a mouse.',web),
@@ -101,7 +101,12 @@ export function resolveTutorSessionCommand<T extends {id:string;title:string;sho
 
 /** Direct questions need no course or fabricated lecture evidence. */
 export function directTeachingQuery(query:string):string {
- return query.trim().replace(/^(?:please\s+)?(?:what (?:is|are)|explain(?: to me)?|teach me(?: about)?|tell me about|define|test me on|quiz me on)\s+/i,'').replace(/\s+(?:in simple english|in simple words|simply|like (?:a kid|a child)|with examples?)\s*[.!?]*$/i,'').replace(/[.!?]+$/,'').trim();
+ let q=query.trim().replace(/[.!?]+$/,'').trim();
+ q=q.replace(/^(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:what (?:is|are)|explain(?: (?:to me|me))?|teach me(?: about)?|tell me about|define|test me on|quiz me on)\s+/i,'');
+ q=q.replace(/^what does (.+?) stand for$/i,'$1');
+ q=q.replace(/^what (?:is|are) (.+?) used for$/i,'$1');
+ q=q.replace(/\s+(?:in (?:more )?detail|in simple english|in simple words|simply|like (?:a kid|a child)|with examples?|used for)\s*$/i,'');
+ return q.trim();
 }
 export function findDirectTeachingConcept(query:string):TeachingConcept|undefined {
  const wanted=normalize(directTeachingQuery(query).replace(/^(?:a|an|the)\s+/i,''));
