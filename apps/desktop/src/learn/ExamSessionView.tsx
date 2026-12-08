@@ -153,6 +153,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     setLegacyExamId(null);
     setErrorMsg(null);
     setInsufficiencyMsg(null);
+    setCaptionProbe(null);
 
     try {
       const [overview, runtime] = await Promise.all([
@@ -297,7 +298,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             readonly passages: readonly WatchedTranscriptExcerpt[];
             readonly questionCount: number;
           }) => {
-            setPrepStageLabel(`Preparing 30 questions with local AI (${runtime.activeLlmModel})`);
+            setPrepStageLabel(`Local AI is generating additional questions (${questionCount} requested)…`);
             const request = generateGroundedQuestionsLocalLlm({
               courseTitle,
               passages: passages.map((p) => ({
@@ -383,12 +384,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       } else {
         setAssessment(null);
         setInsufficiencyMsg(
-          gen.insufficiencyMessage ?? alignment.sufficiencyReason ?? 'Lecture transcript required.'
+          (gen.insufficiencyMessage ?? alignment.sufficiencyReason ?? 'Lecture transcript required.') +
+          (gen.diagnostics ? ` ME accepted ${gen.diagnostics.deterministicCount}; local model returned ${gen.diagnostics.modelCount}, accepted ${gen.diagnostics.modelAcceptedCount}.${gen.diagnostics.modelError ? ' Local AI: ' + gen.diagnostics.modelError.slice(0,250) : ''}` : '')
         );
         const firstVid = curSession.segments[0]?.videoId ?? curCourse.videos[0]?.videoId;
-        if (firstVid) {
+        if (firstVid && alignment.snapshot.availabilityStatus === 'insufficient_grounded_material') {
           void probeYouTubeCaptions(firstVid)
-            .then((probe) => setCaptionProbe(probe))
+            .then((probe) => { if (reqNonce === prepNonceRef.current) setCaptionProbe(probe); })
             .catch(() => {});
         }
         if (isCs50Course) {
@@ -1195,7 +1197,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           {canStartExam ? 'EXAM READY.' : 'LEARNING COMPLETE.'}
         </div>
         <h1 className="type-wordmark" style={{ margin: 0, fontSize: 'clamp(1.7rem, 2.8vw, 2.3rem)', color: 'inherit' }}>
-          {canStartExam ? displayTitle : 'Add lecture transcripts to start your exam.'}
+          {canStartExam ? displayTitle : 'Exam needs more valid questions.'}
         </h1>
 
         {canStartExam && assessment ? (
