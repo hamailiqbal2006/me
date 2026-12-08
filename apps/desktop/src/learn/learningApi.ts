@@ -575,6 +575,11 @@ export async function saveExamCoverageAndAssessment(input: {
   });
 }
 
+export async function replaceLegacyExam(sessionId: string, assessmentId: string): Promise<void> {
+  assertTauri();
+  return invoke('replace_legacy_exam', { sessionId, assessmentId });
+}
+
 export async function startOrResumeExamAttempt(input: {
   readonly assessmentId: string;
   readonly courseId: string;
