@@ -288,6 +288,15 @@ fn delete_course_content_ref(
 }
 
 #[tauri::command]
+fn get_tutor_revision(state: State<'_, AppLearningState>, session_id: String) -> Result<String,String> {
+    state.store.get_tutor_revision(&session_id)
+}
+#[tauri::command]
+fn save_tutor_revision(state: State<'_, AppLearningState>, session_id: String, state_json: String) -> Result<(),String> {
+    state.store.save_tutor_revision(&session_id,&state_json)
+}
+
+#[tauri::command]
 fn get_today_learning_overview(
     state: State<'_, AppLearningState>,
     today_local_date: String,
@@ -605,6 +614,8 @@ pub fn run() {
             delete_course_atomic,
             upsert_course_content_ref,
             delete_course_content_ref,
+            get_tutor_revision,
+            save_tutor_revision,
             get_today_learning_overview,
             save_course_transcript_bundle,
             get_session_intelligence_bundle,
