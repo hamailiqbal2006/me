@@ -190,6 +190,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     Array<{ segmentId: string; startSec: number; endSec: number; elapsedSec: number; recordedAtUtc: string }>
   >([]);
   const flushChainRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const fractionalElapsedRef = useRef(0);
   const mismatchReportedRef = useRef(false);
   const skipNoticeTimerRef = useRef<number | null>(null);
   const effectiveSegEndRef = useRef(effectiveSegEndSec);
@@ -238,15 +239,18 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     for (let index = 0; index < batch.length; index += 1) {
       const item = batch[index];
       if (item.endSec <= item.startSec || item.elapsedSec <= 0) continue;
+      const exactElapsed = item.elapsedSec + fractionalElapsedRef.current;
+      const wholeElapsed = Math.floor(exactElapsed + 1e-9);
       try {
         latestSummary = await recordWatchedInterval({
           sessionId: session.id,
           segmentId: item.segmentId,
           startSec: item.startSec,
           endSec: item.endSec,
-          addElapsedSec: item.elapsedSec,
+          addElapsedSec: wholeElapsed,
           recordedAtUtc: item.recordedAtUtc,
         });
+        fractionalElapsedRef.current = Math.max(0, exactElapsed - wholeElapsed);
       } catch (err) {
         // Preserve unacknowledged intervals and stop the transition until saved.
         pendingIntervalsRef.current.unshift(...batch.slice(index));
@@ -460,13 +464,21 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       }
 
       if (tick.intervalToRecord && tick.creditElapsedSec > 0) {
-        pendingIntervalsRef.current.push({
-          segmentId: segId,
-          startSec: tick.intervalToRecord.startSec,
-          endSec: tick.intervalToRecord.endSec,
-          elapsedSec: tick.creditElapsedSec,
-          recordedAtUtc: new Date().toISOString(),
-        });
+        // Combine only genuinely contiguous samples. This reduces encrypted
+        // SQLite transactions and avoids rounding 400ms ticks to zero XP time.
+        const next = tick.intervalToRecord;
+        const pending = pendingIntervalsRef.current;
+        const previous = pending[pending.length - 1];
+        if (previous && previous.segmentId === segId &&
+            Math.abs(previous.endSec - next.startSec) <= 1e-6 &&
+            previous.elapsedSec + tick.creditElapsedSec <= 15 &&
+            next.endSec - previous.startSec <= 20) {
+          previous.endSec = next.endSec;
+          previous.elapsedSec += tick.creditElapsedSec;
+        } else {
+          pending.push({ segmentId: segId, startSec: next.startSec, endSec: next.endSec,
+            elapsedSec: tick.creditElapsedSec, recordedAtUtc: new Date().toISOString() });
+        }
       }
       lastSampleRef.current = { playhead: nextPlayhead, perfMs: nowPerf, rate };
     },
@@ -663,6 +675,10 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       } catch {}
 
       if (st !== YT_PLAYER_STATE.PLAYING || !Number.isFinite(nowPos)) return;
+      if (skipBusyRef.current || switchingSegmentRef.current || recoveringGapRef.current) {
+        lastSampleRef.current = { playhead: nowPos, perfMs: performance.now(), rate };
+        return;
+      }
       latestPosRef.current = nowPos;
       setCurrentTimeSec(nowPos);
 
