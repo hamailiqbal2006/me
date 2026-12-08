@@ -92,7 +92,9 @@ export function alignWatchedCoverageWithTranscript(params: {
 
   for (const entry of params.transcriptEntries) {
     const ext = extentBySourceId.get(entry.sourceVideoId);
-    if (!ext) continue;
+    if (!ext || ext.videoId !== entry.videoId || !Number.isFinite(entry.startSec) ||
+        !Number.isFinite(entry.endSec) || entry.startSec < 0 ||
+        entry.endSec <= entry.startSec || entry.endSec > ext.durationSec) continue;
 
     // For compilation courses with explicit mapping records, strictly admit ONLY 'verified' offset windows
     const svMappings = mappingsBySource.get(entry.sourceVideoId);
@@ -100,8 +102,8 @@ export function alignWatchedCoverageWithTranscript(params: {
       const inVerifiedWindow = svMappings.some(
         (m) =>
           m.verifiedStatus === 'verified' &&
-          entry.endSec > m.compilationStartSec &&
-          entry.startSec < m.compilationEndSec
+          entry.startSec >= m.compilationStartSec &&
+          entry.endSec <= m.compilationEndSec
       );
       if (!inVerifiedWindow) {
         rejectedByCompilationMapping += 1;
@@ -112,15 +114,9 @@ export function alignWatchedCoverageWithTranscript(params: {
     const linStart = ext.linearStartSec + entry.startSec;
     const linEnd = ext.linearStartSec + entry.endSec;
 
-    // Overlap against netWatched
-    let overlapSec = 0;
-    for (const w of netWatched) {
-      const ov = Math.min(linEnd, w.endSec) - Math.max(linStart, w.startSec);
-      if (ov > 0) overlapSec += ov;
-    }
-
-    const dur = Math.max(1, linEnd - linStart);
-    if (overlapSec >= Math.min(2, dur * 0.45)) {
+    // A cue's text cannot be safely divided by its time overlap. Reject the
+    // entire cue unless its full time span was watched and not skipped.
+    if (netWatched.some((w) => linStart >= w.startSec && linEnd <= w.endSec)) {
       excerpts.push({
         entryId: entry.id,
         sourceVideoId: entry.sourceVideoId,
