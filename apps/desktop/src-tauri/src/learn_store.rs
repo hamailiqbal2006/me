@@ -945,9 +945,14 @@ impl LearningStore {
             return recompute_session_coverage_tx(&tx, &input.session_id);
         }
 
-        tx.execute(
+        let inserted = tx.execute(
             "INSERT INTO watched_intervals (session_id, segment_id, start_sec, end_sec, recorded_at_utc)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+             SELECT ?1, ?2, ?3, ?4, ?5
+             WHERE NOT EXISTS (
+                SELECT 1 FROM watched_intervals
+                WHERE session_id = ?1 AND segment_id = ?2 AND start_sec = ?3
+                  AND end_sec = ?4 AND recorded_at_utc = ?5
+             )",
             params![
                 input.session_id,
                 input.segment_id,
@@ -958,7 +963,7 @@ impl LearningStore {
         )
         .map_err(|e| format!("Failed inserting watched interval: {e}"))?;
 
-        let add_sec = input.add_elapsed_sec.max(0.0).min(15.0).round() as i64;
+        let add_sec = if inserted == 0 { 0 } else { input.add_elapsed_sec.max(0.0).min(15.0).round() as i64 };
         tx.execute(
             "UPDATE learning_sessions SET actual_elapsed_sec = actual_elapsed_sec + ?1 WHERE id = ?2",
             params![add_sec, input.session_id],
