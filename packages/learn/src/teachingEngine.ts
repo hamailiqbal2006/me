@@ -66,3 +66,16 @@ export function gradeTopicQuiz(questions:readonly TopicQuestion[],answers:Readon
 export function teachingReferenceId(source:string):string|undefined {
  return source===search?'cs50-search':source===python?'python-data':source===web?'mdn-core':undefined;
 }
+
+/** A typed route command must resolve to exactly one course and a real session. */
+export function resolveTutorSessionCommand<T extends {id:string;title:string;shortTitle?:string|null;sessions:readonly {id:string;sessionNumber:number}[]}>(courses:readonly T[],command:string):{courseId:string;sessionId:string}|undefined{
+ const match=command.trim().match(/^(?:explain\s+)?(.+?)\s*\+?\s+session\s+(\d+)\s*[.!]?$/i);
+ if(!match)return undefined;
+ const wanted=normalize(match[1].replace(/\+\s*$/,''));
+ if(!wanted)return undefined;
+ const matches=courses.filter(c=>[c.title,c.shortTitle??''].some(t=>normalize(t)===wanted));
+ const candidates=matches.length?matches:courses.filter(c=>[c.title,c.shortTitle??''].some(t=>phrase(t,wanted)));
+ if(candidates.length!==1)return undefined;
+ const session=candidates[0].sessions.find(s=>s.sessionNumber===Number(match[2]));
+ return session?{courseId:candidates[0].id,sessionId:session.id}:undefined;
+}
