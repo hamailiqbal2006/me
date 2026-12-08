@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import type { SegmentBoundaryInput } from '@me/contracts';
 import {
   alignWatchedCoverageWithTranscript,
+  EXAM_PRACTICE_LESSONS,
+  buildExamPracticeFixture,
   balanceExamOptions,
   isAcademicMcq,
   synthesizeDeterministicGroundedMcqs,
@@ -229,6 +231,22 @@ describe('Phase 03.1.2 — Stage B/C Transcript Intelligence, Grounded Assessmen
     assert.equal(check([{ ...question, videoId: 'wrong_video' }]), false);
     assert.equal(check([{ ...question, sourceEndSec: NaN }]), false);
     assert.equal(check([question, question]), false);
+  });
+
+  it('generates two complete offline practice exams from authored lesson material without an adapter', async () => {
+    for (const lesson of EXAM_PRACTICE_LESSONS) {
+      const fixture = buildExamPracticeFixture(lesson.id);
+      const gen = await generateGroundedAssessment({...fixture, assessmentId:'practice-'+lesson.id,
+        courseId:fixture.snapshot.courseId, sessionId:fixture.snapshot.sessionId, courseTitle:lesson.title});
+      assert.equal(gen.ok, true, lesson.id + ': ' + gen.insufficiencyMessage);
+      assert.equal(gen.assessment.questions.length,30);
+      assert.ok(gen.assessment.questions.every(isAcademicMcq));
+      assert.equal(gen.diagnostics?.modelCount,0);
+      assert.deepEqual(['A','B','C','D'].map(k=>gen.assessment.questions.filter(q=>q.correctOption===k).length).sort((a,b)=>a-b),[7,7,8,8]);
+      const attempt=createExamAttempt({attemptId:'qa-'+lesson.id,assessment:gen.assessment,attemptNumber:1,mode:'practice'});
+      const result=gradeExamAttempt({resultId:'r',assessment:gen.assessment,attempt,expiredAutoSubmitted:false});
+      assert.equal(result.xpAwarded,0);
+    }
   });
 
   it('rejects transcript cloze, obvious keys and filler; shuffles all answer positions without changing correct content', () => {
