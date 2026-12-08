@@ -201,7 +201,7 @@ export function buildGroundedAssessmentPrompt(params: {
 
 // Recognize explicit educational relations, not arbitrary words in speech.
 // A candidate must have a named subject and a complete, useful predicate.
-const RELATION = /^(.*?)\s+(is used (?:for|to)|are used (?:for|to)|refers to|consists of|is defined as|are defined as|allows|allow|enables|enable|prevents|prevent|converts|convert|uses|use|requires|require|determines|determine|produces|produce|ensures|ensure|measures|measure|stores|store|reduces|reduce|increases|increase|stabilizes|stabilize|merges|merge|injects|inject|normalizes|normalize|rejects|reject|selects|select|compares|compare|prioritizes|prioritize|spaces|space|encrypts|encrypt|binds|bind|discards|discard|caps|cap|advances|advance|smooths|smooth|subtracts|subtract|isolate|isolates|notify|notifies|test|tests|permits|permit|trade|trades|route|routes|tiles|tile|compresses|compress|is|are|means)\s+(.+)$/i;
+const RELATION = /^(.*?)\s+(is used (?:for|to)|are used (?:for|to)|refers to|consists of|is defined as|are defined as|explores|explore|removes|remove|maintains|maintain|defines|define|raises|raise|allows|allow|enables|enable|prevents|prevent|converts|convert|uses|use|requires|require|determines|determine|produces|produce|ensures|ensure|measures|measure|stores|store|reduces|reduce|increases|increase|stabilizes|stabilize|merges|merge|injects|inject|normalizes|normalize|rejects|reject|selects|select|compares|compare|prioritizes|prioritize|spaces|space|encrypts|encrypt|binds|bind|discards|discard|caps|cap|advances|advance|smooths|smooth|subtracts|subtract|isolate|isolates|notify|notifies|test|tests|permits|permit|trade|trades|route|routes|tiles|tile|compresses|compress|is|are|means)\s+(.+)$/i;
 const GENERIC_SUBJECT = /^(?:it|they|this|that|these|those|we|you|he|she|there|here|one|some|many|all|a lot|something|anything|everything|what|which|who|the thing|the idea|the point|the problem|the way|a computer|computer|people|someone)(?:$|\s)/i;
 const BAD_STEM = /_{2,}|\[blank\]|fill.{0,12}blank|complete(?:s| the)? (?:this |the )?(?:sentence|statement|phrase)|at this point|according to (?:the |this )?(?:lecture|transcript|excerpt|video)|based on (?:the |this )?(?:watched|lecture|video|excerpt|transcript)|\b(?:timestamp|transcript|lecture excerpt|watched segment)\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/i;
 
@@ -237,7 +237,7 @@ function extractClauseConcept(sentence: string): { name: string; predicate: stri
   // Use direct conceptual questions. The option is the exact named concept,
   // not a missing word. Preserve the predicate's grammatical number.
   const singularVerbs: Record<string, string> = { are: 'is', 'are used for': 'is used for', 'are used to': 'is used to', 'are defined as': 'is defined as' };
-  const singular = singularVerbs[verb] ?? (/^(?:allow|enable|prevent|convert|use|require|determine|produce|ensure|measure|store|reduce|increase|stabilize|merge|inject|normalize|reject|select|compare|prioritize|space|encrypt|bind|discard|cap|advance|smooth|subtract|isolate|notify|test|permit|trade|route|tile|compress)$/.test(verb) ? (verb === 'notify' ? 'notifies' : verb.endsWith('s') ? verb + 'es' : verb + 's') : verb);
+  const singular = singularVerbs[verb] ?? (/^(?:explore|remove|maintain|define|raise|allow|enable|prevent|convert|use|require|determine|produce|ensure|measure|store|reduce|increase|stabilize|merge|inject|normalize|reject|select|compare|prioritize|space|encrypt|bind|discard|cap|advance|smooth|subtract|isolate|notify|test|permit|trade|route|tile|compress)$/.test(verb) ? (verb === 'notify' ? 'notifies' : verb.endsWith('s') ? verb + 'es' : verb + 's') : verb);
   const prompt = `Which concept ${singular} ${detail}?`;
   return { name, predicate: detail, verb, prompt, family };
 }
@@ -465,11 +465,13 @@ export async function generateGroundedAssessment(params: {
   readonly skippedLinearIntervals: readonly WatchedTimeInterval[];
   readonly adapter?: IAssessmentModelAdapter;
   readonly questionCount?: number;
+  readonly preferLocalModel?: boolean;
   readonly nowUtcIso?: string;
 }): Promise<{
   readonly ok: boolean;
   readonly assessment: AssessmentDefinition;
   readonly insufficiencyMessage?: string;
+  readonly diagnostics?: { deterministicCount: number; modelCount: number; modelAcceptedCount: number; modelError?: string };
 }> {
   const nowUtc = params.nowUtcIso ?? new Date().toISOString();
   const targetCount = params.questionCount ?? EXAM_QUESTION_COUNT;
@@ -518,7 +520,8 @@ export async function generateGroundedAssessment(params: {
     acceptQuestion,
   });
   questions = generateExtractive();
-  if (questions.length < targetCount && params.adapter && params.adapter.kind === 'local_llm') {
+  const diagnostics = { deterministicCount: questions.length, modelCount: 0, modelAcceptedCount: 0, modelError: undefined as string | undefined };
+  if ((questions.length < targetCount || params.preferLocalModel) && params.adapter && params.adapter.kind === 'local_llm') {
     try {
       const passages = buildCoherentLecturePassages(params.excerpts);
       let candidateQuestions: GroundedAssessmentQuestion[] = [];
@@ -528,8 +531,9 @@ export async function generateGroundedAssessment(params: {
         const res = await params.adapter.generateFromPassages({
           courseTitle: params.courseTitle,
           passages,
-          questionCount: targetCount,
+          questionCount: params.preferLocalModel ? targetCount : Math.min(targetCount, Math.max(3, targetCount - questions.length + 5)),
         });
+        diagnostics.modelError = res.errorReason;
         if (res.usedLocalLlm && Array.isArray(res.questions)) {
           reportedModel = res.modelIdentifier ?? reportedModel;
           candidateQuestions = res.questions.map((q, idx) => ({
@@ -557,6 +561,7 @@ export async function generateGroundedAssessment(params: {
         }
       }
 
+      diagnostics.modelCount = candidateQuestions.length;
       // Deduplicate & reject malformed / repeated-option LLM candidates cleanly before verification
       const filtered: GroundedAssessmentQuestion[] = [];
       for (const q of candidateQuestions) {
@@ -580,6 +585,7 @@ export async function generateGroundedAssessment(params: {
         });
       }
 
+      diagnostics.modelAcceptedCount = filtered.length;
       // Retain valid local questions and supplement them with distinct valid concept questions.
       if (filtered.length > 0) {
         for (const q of questions) {
@@ -603,8 +609,8 @@ export async function generateGroundedAssessment(params: {
           modelIdentifier = `me-academic-mcq-v2:${reportedModel}`;
         }
       }
-    } catch {
-      // Fall through cleanly to deterministic grounded synthesis ONLY with honest generatorKind attribution
+    } catch (err) {
+      diagnostics.modelError = err instanceof Error ? err.message : String(err);
     }
   }
 
@@ -625,6 +631,7 @@ export async function generateGroundedAssessment(params: {
   if (!verification.valid) {
     return {
       ok: false,
+      diagnostics,
       insufficiencyMessage:
         verification.reason ??
         'Could not verify 30 distinct, non-repetitive questions from the watched transcript/notes.',
@@ -646,6 +653,7 @@ export async function generateGroundedAssessment(params: {
 
   return {
     ok: true,
+    diagnostics,
     assessment: {
       id: params.assessmentId,
       courseId: params.courseId,
