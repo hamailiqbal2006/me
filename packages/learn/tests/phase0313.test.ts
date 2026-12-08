@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildAuthoritativeLearningPlan,
   detectScheduleConflicts,
+  formatStudyTime12h,
   suggestConflictFreeTimeSlots,
   resolveLocalDateTimeToUtcIso,
   resolveLearningAction,
@@ -377,5 +378,16 @@ describe('strict learning reservations', () => {
     assert.ok(suggestions.length>0);
     assert.ok(!suggestions.includes('19:30'));
     for(const time of suggestions) assert.equal(detectScheduleConflicts(dates.map(d=>slot(d,time)),later).length,0);
+  });
+});
+
+describe('12-hour study clock display', () => {
+  it('formats midnight, noon, morning and evening without changing stored 24-hour time', () => {
+    assert.equal(formatStudyTime12h('00:00'),'12:00 AM');
+    assert.equal(formatStudyTime12h('12:00'),'12:00 PM');
+    assert.equal(formatStudyTime12h('07:30'),'7:30 AM');
+    assert.equal(formatStudyTime12h('19:30'),'7:30 PM');
+    assert.equal(formatStudyTime12h('23:59'),'11:59 PM');
+    assert.equal(formatStudyTime12h('invalid'),'invalid');
   });
 });
