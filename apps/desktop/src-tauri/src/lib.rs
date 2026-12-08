@@ -326,6 +326,11 @@ fn save_exam_coverage_and_assessment(
 }
 
 #[tauri::command]
+fn replace_legacy_exam(state: State<'_, AppLearningState>, session_id: String, assessment_id: String) -> Result<(), String> {
+    state.store.replace_legacy_exam(&session_id, &assessment_id)
+}
+
+#[tauri::command]
 fn start_or_resume_exam_attempt(
     state: State<'_, AppLearningState>,
     input: StartExamAttemptInput,
@@ -599,7 +604,7 @@ pub fn run() {
             save_course_transcript_bundle,
             get_session_intelligence_bundle,
             save_exam_coverage_and_assessment,
-            start_or_resume_exam_attempt,
+            replace_legacy_exam,            start_or_resume_exam_attempt,
             save_exam_answer,
             submit_or_expire_exam_attempt,
             get_session_exam_overview,
