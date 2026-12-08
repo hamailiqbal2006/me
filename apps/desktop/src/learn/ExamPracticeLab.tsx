@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AssessmentDefinition, ExamAttemptRecord, ExamOptionKey, ExamResultRecord, LearningCourseAggregate } from '@me/contracts';
-import { EXAM_PRACTICE_LESSONS, buildExamPracticeFixture, alignWatchedCoverageWithTranscript, buildLinearVideoExtents, videoPositionToLinearOffset, getCourseDisplayTitle, createExamAttempt, evaluateExamClock, generateGroundedAssessment, gradeExamAttempt, saveAnswerInAttempt, type ExamPracticeLessonId, type IAssessmentModelAdapter } from '@me/learn';
+import { EXAM_PRACTICE_LESSONS, buildExamPracticeFixture, alignWatchedCoverageWithTranscript, buildLinearVideoExtents, videoPositionToLinearOffset, getCourseDisplayTitle, createExamAttempt, evaluateExamClock, generateGroundedAssessment, gradeExamAttempt, saveAnswerInAttempt, type ExamPracticeLessonId } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
-import { cancelLocalLlmGeneration, generateGroundedQuestionsLocalLlm, getLocalAiRuntimeReport, getSessionIntelligenceBundle, toUserFriendlyError } from './learningApi';
+import { getSessionIntelligenceBundle, toUserFriendlyError } from './learningApi';
 
 const OPTIONS: readonly ExamOptionKey[] = ['A','B','C','D'];
 
@@ -12,7 +12,7 @@ export const ExamPracticeLab: React.FC<{onClose: () => void; courses: readonly L
   const [selectedSessionId,setSelectedSessionId]=useState('');
   const selectedCourse=courses.find(c=>c.id===selectedCourseId);
   const selectedSession=selectedCourse?.sessions.find(s=>s.id===selectedSessionId) ?? selectedCourse?.sessions[0];
-  const [useModel, setUseModel] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [assessment, setAssessment] = useState<AssessmentDefinition | null>(null);
@@ -22,8 +22,8 @@ export const ExamPracticeLab: React.FC<{onClose: () => void; courses: readonly L
   const [remaining, setRemaining] = useState(900);
   const busy = useRef(false);
   const generation = useRef(0);
-  const localRunning = useRef(false);
-  useEffect(() => () => { generation.current++; if (localRunning.current) void cancelLocalLlmGeneration().catch(() => {}); }, []);
+
+  useEffect(() => () => { generation.current++; }, []);
   useEffect(() => {
     if (!attempt || !assessment || result) return;
     const tick = () => {
@@ -42,7 +42,7 @@ export const ExamPracticeLab: React.FC<{onClose: () => void; courses: readonly L
     const requestId = ++generation.current;
     setLessonId(id); setLoading(true); setMessage('Generating from the original practice lesson material…');
     setAssessment(null); setAttempt(null); setResult(null); setIndex(0); setRemaining(900);
-    let adapter: IAssessmentModelAdapter | undefined;
+
     try {
       const fixture = id === 'existing' ? await (async () => {
         if (!selectedCourse || !selectedSession) throw new Error('Select a course and a session.');
@@ -55,30 +55,10 @@ export const ExamPracticeLab: React.FC<{onClose: () => void; courses: readonly L
         return {lesson:{title:getCourseDisplayTitle(selectedCourse)+' — Session '+selectedSession.sessionNumber},snapshot:alignment.snapshot,excerpts:alignment.excerpts,watchedLinearIntervals,skippedLinearIntervals:[],videoLinearStartBySourceId:new Map(extents.map(e=>[e.sourceVideoId,e.linearStartSec]))};
       })() : buildExamPracticeFixture(id);
       if (requestId !== generation.current) return;
-      if (useModel) {
-        const runtime = await getLocalAiRuntimeReport();
-        if (requestId !== generation.current) return;
-        if (!runtime.llamaCliDetected || !runtime.activeLlmModel) throw new Error('Local Qwen / llama-server was not detected. Turn off Qwen to test ME’s built-in generator.');
-        const model = runtime.activeLlmModel;
-        adapter = { kind: 'local_llm', modelIdentifier: model, generateQuestionsJson: async () => '{"questions":[]}',
-          generateFromPassages: async ({courseTitle, passages, questionCount}) => {
-            localRunning.current = true;
-            setMessage('Running local Qwen; checking the returned questions against lesson evidence…');
-            let timeout: number | undefined;
-            try {
-              const res = await Promise.race([
-                generateGroundedQuestionsLocalLlm({courseTitle, passages: passages.map(p=>({sourceVideoId:p.sourceVideoId,videoId:p.videoId,startSec:p.startSec,endSec:p.endSec,text:p.text})), questionCount}),
-                new Promise<never>((_, reject)=>{ timeout=window.setTimeout(()=>{ void cancelLocalLlmGeneration().catch(()=>{}); reject(new Error('Local model timed out.')); },Math.min(200000,70000+questionCount*4000)); })
-              ]);
-              return { usedLocalLlm: res.usedLocalLlm, modelIdentifier: res.modelIdentifier, errorReason: res.errorReason,
-                questions: res.questions.map((q,i)=>({id:'q_'+(i+1),questionNumber:i+1,prompt:q.prompt,options:{A:q.optionsA,B:q.optionsB,C:q.optionsC,D:q.optionsD},correctOption:q.correctOption,explanation:q.explanation,sourceVideoId:q.sourceVideoId,videoId:q.videoId,sourceStartSec:q.sourceStartSec,sourceEndSec:q.sourceEndSec,sourceExcerpt:q.quote,groundingScore:0})) };
-            } finally {window.clearTimeout(timeout); localRunning.current=false;}
-          }};
-      }
-      const gen = await generateGroundedAssessment({...fixture, assessmentId:'qa-exam-'+crypto.randomUUID(),courseId:fixture.snapshot.courseId,sessionId:fixture.snapshot.sessionId,courseTitle:fixture.lesson.title,adapter,preferLocalModel:useModel});
+      const gen = await generateGroundedAssessment({...fixture, assessmentId:'qa-exam-'+crypto.randomUUID(),courseId:fixture.snapshot.courseId,sessionId:fixture.snapshot.sessionId,courseTitle:fixture.lesson.title});
       if (requestId !== generation.current) return;
       const d=gen.diagnostics;
-      const report=d ? 'ME candidates: '+d.deterministicCount+' · Qwen returned: '+d.modelCount+' · Qwen accepted: '+d.modelAcceptedCount+(d.modelError?' · '+d.modelError.slice(0,350):'') : '';
+      const report=d ? 'ME candidates: '+d.deterministicCount : '';
       setMessage((gen.ok?'Exam generated. ':gen.insufficiencyMessage+' ')+report);
       if (gen.ok) {
         setAssessment(gen.assessment);
@@ -98,7 +78,7 @@ export const ExamPracticeLab: React.FC<{onClose: () => void; courses: readonly L
       <MeButton variant="secondary" onClick={onClose}>Back to Learn</MeButton>
     </div>
     <p style={{margin:0,color:'var(--ink-secondary)'}}>Two simulated completed 30-minute lessons with original teaching material, or a practice exam from an existing course transcript. No YouTube request, no playback requirement, no database changes. The production question generator creates each exam from scratch.</p>
-    {(!attempt||result)&&<><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" checked={useModel} disabled={loading} onChange={e=>setUseModel(e.target.checked)}/> Test local Qwen as well (optional)</label>
+    {(!attempt||result)&&<>
     {EXAM_PRACTICE_LESSONS.map(lesson=><div key={lesson.id} style={{padding:18,borderRadius:16,background:'var(--surface-elevated)',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div><div className="type-kicker" style={{color:'var(--accent-complete)'}}>SIMULATED WATCH COMPLETE · 30:00</div><strong>{lesson.title}</strong></div><MeButton variant="learn" disabled={loading} onClick={()=>void conduct(lesson.id)}>{loading&&lessonId===lesson.id?'Generating…':'Conduct Exam'}</MeButton></div>)}
     <div style={{padding:18,borderRadius:16,background:'var(--surface-elevated)',display:'grid',gap:12}}><div className="type-kicker" style={{color:'var(--accent-learn)'}}>EXISTING COURSE · SIMULATED COVERAGE</div><p style={{margin:0}}>Use a real course's already imported material; practice only, no actual watch credit.</p>
       <label>Course <select value={selectedCourseId} disabled={loading} onChange={e=>{setSelectedCourseId(e.target.value);setSelectedSessionId('');}}><option value="">Choose a course</option>{courses.filter(c=>c.sessions.length>0).map(c=><option key={c.id} value={c.id}>{getCourseDisplayTitle(c)}</option>)}</select></label>
