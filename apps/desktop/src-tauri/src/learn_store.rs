@@ -2025,6 +2025,33 @@ impl LearningStore {
         Ok(())
     }
 
+    pub fn get_tutor_revision(&self, session_id: &str) -> Result<String,String> {
+        let _guard=self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let conn=self.open_conn()?;
+        let value:Option<String>=conn.query_row("SELECT state_json FROM tutor_revision WHERE session_id=?1",params![session_id],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+        Ok(value.unwrap_or_else(||"[]".to_string()))
+    }
+    pub fn save_tutor_revision(&self, session_id: &str, state_json: &str) -> Result<(),String> {
+        if state_json.len()>131072 {return Err("Tutor revision state exceeds the storage limit.".into());}
+        let value:serde_json::Value=serde_json::from_str(state_json).map_err(|_|"Invalid tutor revision JSON")?;
+        let items=value.as_array().ok_or("Tutor revision must be an array")?;
+        if items.len()>1000 {return Err("Too many revision topics.".into());}
+        let mut ids=std::collections::HashSet::new();
+        for item in items {
+            let topic=item.get("topicId").and_then(|v|v.as_str()).ok_or("Invalid topic ID")?;
+            let attempted=item.get("attempted").and_then(|v|v.as_u64()).ok_or("Invalid attempt count")?;
+            let correct=item.get("correct").and_then(|v|v.as_u64()).ok_or("Invalid correct count")?;
+            let reviewed=item.get("lastReviewedUtc").and_then(|v|v.as_str()).ok_or("Invalid review timestamp")?;
+            if topic.is_empty()||topic.len()>320||!ids.insert(topic)||correct>attempted||attempted>1000000||reviewed.len()>40 {
+                return Err("Invalid tutor revision record.".into());
+            }
+        }
+        let _guard=self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let conn=self.open_conn()?;
+        conn.execute("INSERT INTO tutor_revision(session_id,state_json,updated_at_utc) VALUES (?1,?2,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(session_id) DO UPDATE SET state_json=excluded.state_json,updated_at_utc=excluded.updated_at_utc",params![session_id,state_json]).map_err(|e|e.to_string())?;
+        Ok(())
+    }
+
     pub fn get_today_learning_overview(
         &self,
         today_local_date: &str,
@@ -4892,7 +4919,7 @@ pub(crate) mod tests {
         let max_ver: i64 = verify_conn
             .query_row("SELECT MAX(version) FROM schema_migrations;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(max_ver, 4);
+        assert_eq!(max_ver, 5);
         drop(verify_conn);
 
         let _ = fs::remove_dir_all(&dir);
