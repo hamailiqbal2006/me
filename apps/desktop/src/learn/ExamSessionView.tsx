@@ -99,6 +99,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [remainingSec, setRemainingSec] = useState<number>(DAILY_EXAM_DURATION_SEC);
   const [clockWarning, setClockWarning] = useState<'normal' | 'five_min' | 'one_min' | 'expired'>('normal');
   const [submitting, setSubmitting] = useState(false);
+  const [startingExam, setStartingExam] = useState(false);
+  const [savingAnswer, setSavingAnswer] = useState(false);
   const [confirmEarlySubmit, setConfirmEarlySubmit] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
 
@@ -116,6 +118,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const autoExpiredRef = useRef(false);
   const prepNonceRef = useRef(0);
   const preparingRef = useRef(false);
+  const startingRef = useRef(false);
+  const submittingRef = useRef(false);
+  const answerBusyRef = useRef(false);
+  const answerWriteRef = useRef<Promise<void>>(Promise.resolve());
   const onExamResultRecordedRef = useRef(onExamResultRecorded);
   onExamResultRecordedRef.current = onExamResultRecorded;
   const courseRef = useRef(course);
@@ -401,10 +407,13 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
 
   const handleSubmitExam = useCallback(
     async (expiredAutoSubmitted: boolean) => {
-      if (!attempt || submitting) return;
+      if (!attempt || submittingRef.current) return;
+      submittingRef.current = true;
       setSubmitting(true);
+      setErrorMsg(null);
       setConfirmEarlySubmit(false);
       try {
+        await answerWriteRef.current;
         const res = await submitOrExpireExamAttempt({
           attemptId: attempt.id,
           expiredAutoSubmitted,
@@ -415,15 +424,15 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       } catch (err) {
         setErrorMsg(toUserFriendlyError(err));
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
     },
-    [attempt, submitting]
+    [attempt]
   );
 
   useEffect(() => {
     if (!attempt || !assessment || latestResult) return;
-    autoExpiredRef.current = false;
     const tick = () => {
       const clk = evaluateExamClock({
         attempt,
@@ -441,11 +450,12 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     return () => window.clearInterval(id);
   }, [attempt, assessment, latestResult, handleSubmitExam]);
 
-  const handleStartExam = async (forceNew = false) => {
-    if (!assessment || assessment.questions.length === 0) return;
+  const handleStartExam = async (_forceNew = false) => {
+    if (!usableExam(assessment) || startingRef.current) return;
+    startingRef.current = true;
+    setStartingExam(true);
     setErrorMsg(null);
     setReviewOpen(false);
-    if (forceNew) setLatestResult(null);
     try {
       const overview = await startOrResumeExamAttempt({
         assessmentId: assessment.id,
@@ -453,18 +463,26 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         sessionId: session.id,
         timeLimitSec: assessment.timeLimitSec,
       });
-      if (overview.activeAttempt) {
+      if (overview.activeAttempt && usableExam(overview.assessment) && overview.activeAttempt.assessmentId === overview.assessment.id) {
+        setAssessment(overview.assessment);
+        autoExpiredRef.current = false;
+        setLatestResult(null);
         setAttempt(overview.activeAttempt);
         setQIndex(overview.activeAttempt.currentQuestionIndex || 0);
         const clk = evaluateExamClock({
           attempt: overview.activeAttempt,
-          timeLimitSec: assessment.timeLimitSec,
+          timeLimitSec: overview.assessment.timeLimitSec,
         });
         setRemainingSec(clk.remainingSec);
         setClockWarning(clk.warningLevel);
+      } else {
+        throw new Error('The examination could not be started or recovered.');
       }
     } catch (err) {
       setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      startingRef.current = false;
+      setStartingExam(false);
     }
   };
 
@@ -473,73 +491,43 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
       ? assessment.questions[Math.max(0, Math.min(assessment.questions.length - 1, qIndex))]
       : undefined;
 
-  const handleSelectOption = useCallback(
-    async (option: ExamOptionKey) => {
-      if (!attempt || !activeQuestion || !assessment) return;
-      const existing = attempt.answers[activeQuestion.id];
-      const nextElapsed = Math.max(
-        attempt.monotonicElapsedSec,
-        Math.round(assessment.timeLimitSec - remainingSec)
-      );
-      const updatedAttempt: ExamAttemptRecord = {
-        ...attempt,
-        monotonicElapsedSec: nextElapsed,
-        currentQuestionIndex: qIndex,
-        answers: {
-          ...attempt.answers,
-          [activeQuestion.id]: {
-            questionId: activeQuestion.id,
-            selectedOption: option,
-            flagged: existing?.flagged ?? false,
-            updatedAtUtc: new Date().toISOString(),
-          },
-        },
-      };
-      setAttempt(updatedAttempt);
+  const persistAnswer = useCallback(async (option: ExamOptionKey | undefined, toggleFlag: boolean) => {
+    if (!attempt || !activeQuestion || !assessment || answerBusyRef.current ||
+        submittingRef.current || remainingSec <= 0) return;
+    answerBusyRef.current = true;
+    setSavingAnswer(true);
+    setErrorMsg(null);
+    const existing = attempt.answers[activeQuestion.id];
+    const selectedOption = option ?? existing?.selectedOption;
+    const flagged = toggleFlag ? !existing?.flagged : existing?.flagged ?? false;
+    const nextElapsed = Math.max(attempt.monotonicElapsedSec, Math.round(assessment.timeLimitSec - remainingSec));
+    const operation = (async () => {
       try {
         await saveExamAnswer({
-          attemptId: attempt.id,
-          questionId: activeQuestion.id,
-          selectedOption: option,
-          flagged: existing?.flagged ?? false,
-          currentQuestionIndex: qIndex,
-          monotonicElapsedSec: nextElapsed,
+          attemptId: attempt.id, questionId: activeQuestion.id, selectedOption,
+          flagged, currentQuestionIndex: qIndex, monotonicElapsedSec: nextElapsed,
         });
-      } catch {
-        // Preserved in local state cleanly
+        // Display only answers that the native store acknowledged.
+        setAttempt((current) => current?.id === attempt.id ? {
+          ...current, monotonicElapsedSec: Math.max(current.monotonicElapsedSec, nextElapsed),
+          currentQuestionIndex: qIndex,
+          answers: { ...current.answers, [activeQuestion.id]: {
+            questionId: activeQuestion.id, selectedOption, flagged, updatedAtUtc: new Date().toISOString(),
+          }},
+        } : current);
+      } catch (err) {
+        setErrorMsg('Answer not saved. ' + toUserFriendlyError(err));
+      } finally {
+        answerBusyRef.current = false;
+        setSavingAnswer(false);
       }
-    },
-    [attempt, activeQuestion, assessment, qIndex, remainingSec]
-  );
+    })();
+    answerWriteRef.current = operation;
+    await operation;
+  }, [attempt, activeQuestion, assessment, qIndex, remainingSec]);
 
-  const handleToggleFlag = useCallback(async () => {
-    if (!attempt || !activeQuestion || !assessment) return;
-    const existing = attempt.answers[activeQuestion.id];
-    const nextFlag = !(existing?.flagged ?? false);
-    const updatedAttempt: ExamAttemptRecord = {
-      ...attempt,
-      answers: {
-        ...attempt.answers,
-        [activeQuestion.id]: {
-          questionId: activeQuestion.id,
-          selectedOption: existing?.selectedOption,
-          flagged: nextFlag,
-          updatedAtUtc: new Date().toISOString(),
-        },
-      },
-    };
-    setAttempt(updatedAttempt);
-    try {
-      await saveExamAnswer({
-        attemptId: attempt.id,
-        questionId: activeQuestion.id,
-        selectedOption: existing?.selectedOption,
-        flagged: nextFlag,
-        currentQuestionIndex: qIndex,
-        monotonicElapsedSec: attempt.monotonicElapsedSec,
-      });
-    } catch {}
-  }, [attempt, activeQuestion, assessment, qIndex]);
+  const handleSelectOption = useCallback((option: ExamOptionKey) => persistAnswer(option, false), [persistAnswer]);
+  const handleToggleFlag = useCallback(() => persistAnswer(undefined, true), [persistAnswer]);
 
   useEffect(() => {
     if (!attempt || latestResult || !assessment) return;
@@ -780,9 +768,10 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                 <MeButton
                   variant="learn"
                   data-testid="exam-retry-btn"
+                  disabled={startingExam || !usableExam(assessment)}
                   onClick={() => void handleStartExam(true)}
                 >
-                  Retry 15-Minute Exam
+                  {startingExam ? 'Opening Exam…' : 'Retry 15-Minute Exam'}
                 </MeButton>
                 <MeButton variant="secondary" onClick={() => onBackToPlayer()}>
                   Return to Video
@@ -800,6 +789,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           </div>
         </div>
 
+        {errorMsg && <div role="alert" style={{ color: 'var(--me-vermilion)' }}>{errorMsg}</div>}
         {reviewOpen && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }} data-testid="exam-review-list">
             {latestResult.breakdown.map((item) => (
@@ -1005,6 +995,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   key={key}
                   type="button"
                   data-testid={`exam-option-${key}`}
+                  disabled={savingAnswer || submitting || remainingSec <= 0}
                   onClick={() => void handleSelectOption(key)}
                   style={{
                     display: 'grid',
@@ -1057,7 +1048,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             Previous
           </MeButton>
           <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-            Keys 1–4 select · Arrows move · Auto-saved
+            {savingAnswer ? 'Saving answer…' : 'Keys 1–4 select · Arrows move · Saved answers'}
           </div>
           {qIndex + 1 < assessment.questionCount ? (
             <MeButton
@@ -1085,6 +1076,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           )}
         </div>
 
+        {errorMsg && <div role="alert" style={{ color: 'var(--me-vermilion)' }}>{errorMsg}</div>}
         {confirmEarlySubmit && (
           <div
             style={{
@@ -1176,6 +1168,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               <button
                 type="button"
                 data-testid="start-15m-exam-btn"
+                disabled={startingExam}
                 onClick={() => void handleStartExam(false)}
                 style={{
                   padding: '11px 20px',
@@ -1187,7 +1180,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   cursor: 'pointer',
                 }}
               >
-                Start Exam
+                {startingExam ? 'Opening Exam…' : 'Start Exam'}
               </button>
               <button
                 type="button"
