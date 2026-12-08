@@ -76,3 +76,8 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
 .me-study-material article { display:grid; gap:6px; padding:12px 0; border-top:1px solid var(--border-hairline); overflow-wrap:anywhere; }
 .me-study-material p { margin:0; line-height:1.5; }
 .me-study-material textarea,.me-study-material select { width:100%; box-sizing:border-box; background:var(--surface-sunken); color:var(--ink-primary); border:1px solid var(--border-strong); border-radius:9px; padding:10px; font:inherit; }
+
+.me-tutor-ask {border:0;background:#4263eb;color:white;font:inherit;font-weight:700;padding:10px 16px;border-radius:10px;cursor:pointer;}
+.me-tutor-option {text-align:left;padding:12px;border:1px solid var(--border-hairline);border-radius:10px;background:var(--surface-sunken);color:var(--ink-primary);font:inherit;cursor:pointer;}
+.me-tutor-option[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent-learn);}
+.me-tutor-option:focus-visible,.me-tutor-ask:focus-visible{outline:2px solid var(--accent-learn);outline-offset:3px;}
