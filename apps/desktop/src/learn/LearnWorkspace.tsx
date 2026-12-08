@@ -26,6 +26,7 @@ import {
   toUserFriendlyError,
 } from './learningApi';
 import { LearningPlayerView } from './LearningPlayerView';
+import { ExamPracticeLab } from './ExamPracticeLab';
 
 export interface LearnNavigationRequest {
   readonly requestId: string;
@@ -92,6 +93,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
 
   const [filterTab, setFilterTab] = useState<LearnFilterTab>('active');
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [examLabOpen, setExamLabOpen] = useState(false);
   const [repairTarget, setRepairTarget] = useState<LearningCourseAggregate | null>(null);
 
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
@@ -159,6 +161,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       return;
     }
 
+    setExamLabOpen(false);
     setSelectedCourseId(targetCourse.id);
     if (preferView === 'course' || !res.sessionId) {
       setActiveSessionId(null);
@@ -187,6 +190,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   useEffect(() => {
     if (resetHomeNonce > 0 && prevResetNonceRef.current !== resetHomeNonce) {
       prevResetNonceRef.current = resetHomeNonce;
+      setExamLabOpen(false);
       setActiveSessionId(null);
       setSelectedCourseId(null);
       setActiveViewPhase(undefined);
@@ -250,6 +254,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       setActiveViewPhase(undefined);
     }
   };
+
+  if (import.meta.env.DEV && examLabOpen) return <ExamPracticeLab onClose={() => setExamLabOpen(false)} />;
 
   if (selectedCourse && activeSession) {
     return (
@@ -390,6 +396,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
           </p>
         </div>
 
+        <div style={{display:'flex', gap:8, flexWrap:'wrap'}}>
+        {import.meta.env.DEV && <MeButton variant="secondary" onClick={() => setExamLabOpen(true)}>Exam Lab (Dev)</MeButton>}
         <MeButton
           variant="learn"
           icon="add"
@@ -398,6 +406,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
         >
           Add Course
         </MeButton>
+        </div>
       </header>
 
       {deepLinkNotice && (
