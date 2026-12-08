@@ -365,9 +365,13 @@ export function suggestConflictFreeTimeSlots(params: {
     '21:30',
   ].filter((t): t is string => Boolean(t && isValidTime24h(t)));
 
-  const uniqueTimes = [...new Set(candidates)];
+  // Prefer nearby quarter-hour alternatives, but validate every scheduled date.
+  const preferred = params.preferredTimeLocal?.split(':').map(Number);
+  const anchor = preferred && preferred.length===2 ? preferred[0]*60+preferred[1] : 19*60+30;
+  const allTimes = Array.from({length:96},(_,i)=>i*15).sort((a,b)=>Math.abs(a-anchor)-Math.abs(b-anchor)).map(m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`);
+  const uniqueTimes = [...new Set([...allTimes,...candidates])];
   const free: string[] = [];
-  const sampleDates = params.sampleDatesLocal.slice(0, 7);
+  const sampleDates = [...new Set(params.sampleDatesLocal)];
 
   for (const time of uniqueTimes) {
     let blocked = false;
@@ -395,7 +399,7 @@ export function suggestConflictFreeTimeSlots(params: {
         break;
       }
     }
-    if (!blocked) {
+    if (!blocked && sampleDates.length > 0) {
       free.push(time);
     }
     if (free.length >= 3) break;
