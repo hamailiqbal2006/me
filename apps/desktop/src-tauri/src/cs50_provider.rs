@@ -115,6 +115,8 @@ mod win_https_cs50 {
     pub fn https_get_text(host: &str, path_and_query: &str) -> Result<(u32, String), String> {
         let tutor = matches!((host, path_and_query),
             ("cs50.harvard.edu", "/ai/notes/0/") |
+            ("cs50.harvard.edu", "/x/syllabus/") |
+            ("developer.mozilla.org", "/en-US/docs/Learn_web_development/Core/Structuring_content/Basic_HTML_syntax") |
             ("cs50.harvard.edu", "/ai/notes/1/") |
             ("cs50.harvard.edu", "/ai/notes/2/") |
             ("cs50.harvard.edu", "/ai/notes/3/") |
@@ -563,6 +565,8 @@ fn strip_tags_and_controls(s: &str) -> String {
 pub fn fetch_teaching_reference(source_id: &str) -> Result<String,String> {
     let (host,path)=match source_id {
         "cs50-search" => ("cs50.harvard.edu","/ai/notes/0/"),
+        "cs50x-syllabus" => ("cs50.harvard.edu","/x/syllabus/"),
+        "mdn-html" => ("developer.mozilla.org","/en-US/docs/Learn_web_development/Core/Structuring_content/Basic_HTML_syntax"),
         "cs50-knowledge" => ("cs50.harvard.edu","/ai/notes/1/"),
         "cs50-uncertainty" => ("cs50.harvard.edu","/ai/notes/2/"),
         "cs50-optimization" => ("cs50.harvard.edu","/ai/notes/3/"),
