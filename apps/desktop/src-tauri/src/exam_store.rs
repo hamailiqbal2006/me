@@ -582,7 +582,7 @@ impl LearningStore {
             return Err("Complete the watched learning commitment before preparing the exam.".to_string());
         }
         let attempts_exist: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM exam_attempts WHERE session_id = ?1)",
+            "SELECT EXISTS(SELECT 1 FROM exam_attempts WHERE session_id = ?1 AND state != 'VOID_QUALITY')",
             params![input.assessment.session_id], |r| r.get(0)
         ).map_err(|e| e.to_string())?;
         if attempts_exist { return Err("An attempted examination cannot be replaced.".to_string()); }
@@ -690,6 +690,43 @@ impl LearningStore {
 
         tx.commit().map_err(|e| e.to_string())?;
         Ok(input.assessment)
+    }
+
+    // Explicit quality recovery: preserve the original assessment, answer rows,
+    // and any historical results. Never invalidate a passed or completed session.
+    pub fn replace_legacy_exam(&self, session_id: &str, assessment_id: &str) -> Result<(), String> {
+        let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let mut conn = self.open_conn()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let (state, status, model): (String, String, Option<String>) = tx.query_row(
+            "SELECT s.state, s.assessment_status, a.model_identifier
+             FROM assessments a JOIN learning_sessions s ON s.id = a.session_id
+             WHERE s.id = ?1 AND a.id = ?2",
+            params![session_id, assessment_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        ).map_err(|_| "Saved assessment not found.".to_string())?;
+        if state == "completed" || status == "passed" || model.as_deref().unwrap_or("").starts_with("me-academic-mcq-v2") {
+            return Err("Only unpassed legacy examinations are eligible for quality replacement.".to_string());
+        }
+        let protected: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM exam_results WHERE session_id = ?1 AND (passed = 1 OR xp_awarded > 0))
+                 OR EXISTS(SELECT 1 FROM exam_attempts WHERE session_id = ?1 AND assessment_id != ?2 AND state != 'VOID_QUALITY')",
+            params![session_id, assessment_id], |r| r.get(0)
+        ).map_err(|e| e.to_string())?;
+        if protected { return Err("This session has protected exam history.".to_string()); }
+        let coverage = recompute_session_coverage_tx(&tx, session_id)?;
+        if !coverage.eligible_for_completion || coverage.unique_covered_sec == 0 {
+            return Err("Complete the learning coverage before replacing the examination.".to_string());
+        }
+        tx.execute(
+            "UPDATE exam_attempts SET state = 'VOID_QUALITY', submitted_at_utc = COALESCE(submitted_at_utc, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+             WHERE session_id = ?1 AND assessment_id = ?2 AND state != 'VOID_QUALITY'",
+            params![session_id, assessment_id]
+        ).map_err(|e| e.to_string())?;
+        tx.execute(
+            "UPDATE learning_sessions SET state = 'content_complete', assessment_status = 'pending'
+             WHERE id = ?1", params![session_id]
+        ).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn start_or_resume_exam_attempt(
@@ -848,6 +885,9 @@ impl LearningStore {
         let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
         let mut conn = self.open_conn()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        let state: String = tx.query_row("SELECT state FROM exam_attempts WHERE id = ?1", params![input.attempt_id], |r| r.get(0)).map_err(|_| "Exam attempt not found.".to_string())?;
+        if state == "VOID_QUALITY" { return Err("This examination was retired for quality recovery and cannot be graded.".to_string()); }
 
         // Idempotent lookup: return persisted result if attempt was already graded
         if let Some(existing) = load_exam_result_by_attempt_conn(&tx, &input.attempt_id)? {
@@ -1218,7 +1258,7 @@ fn load_session_exam_overview_conn(
             "SELECT id, attempt_id, assessment_id, course_id, session_id, attempt_number, mode,
                     total_questions, answered_count, correct_count, score_percent, passed, distinction,
                     expired_auto_submitted, xp_awarded, xp_outbox_event_id, completed_at_utc, breakdown_json
-             FROM exam_results WHERE session_id = ?1 ORDER BY completed_at_utc DESC",
+             FROM exam_results WHERE session_id = ?1 AND attempt_id NOT IN (SELECT id FROM exam_attempts WHERE session_id = ?1 AND state = 'VOID_QUALITY') ORDER BY completed_at_utc DESC",
         )
         .map_err(|e| e.to_string())?;
     let results: Vec<ExamResultDto> = res_stmt
