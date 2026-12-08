@@ -51,6 +51,7 @@ import {
 } from './learningApi';
 
 export interface ExamSessionViewProps {
+  readonly autoStart?: boolean;
   readonly course: LearningCourseAggregate;
   readonly session: ScheduledLearningSession;
   readonly onBackToPlayer: (jumpSec?: number) => void;
@@ -75,6 +76,7 @@ function usableExam(assessment: AssessmentDefinition | null | undefined): assess
 }
 
 export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
+  autoStart = false,
   course,
   session,
   onBackToPlayer,
@@ -123,6 +125,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const prepNonceRef = useRef(0);
   const preparingRef = useRef(false);
   const startingRef = useRef(false);
+  const autoStartConsumed = useRef(false);
   const submittingRef = useRef(false);
   const answerBusyRef = useRef(false);
   const answerWriteRef = useRef<Promise<void>>(Promise.resolve());
@@ -505,6 +508,14 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     }
   };
 
+  // Only auto-start after the learner explicitly presses Conduct Exam and the
+  // persisted assessment is ready. Never restart a resumed attempt or result.
+  useEffect(() => {
+    if (!autoStart || autoStartConsumed.current || loading || startingExam || attempt || latestResult || errorMsg || legacyExamId || !usableExam(assessment)) return;
+    autoStartConsumed.current = true;
+    void handleStartExam();
+  }, [autoStart, loading, startingExam, attempt, latestResult, errorMsg, legacyExamId, assessment]);
+
   const activeQuestion =
     assessment && assessment.questions.length > 0
       ? assessment.questions[Math.max(0, Math.min(assessment.questions.length - 1, qIndex))]
@@ -645,7 +656,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   }, [attempt, assessment]);
 
   // 1. Deliberate PREPARING YOUR EXAM. Screen (Zero empty loading flash!)
-  if (loading) {
+  if (loading || (autoStart && !autoStartConsumed.current && !attempt && !latestResult && !errorMsg && !legacyExamId && usableExam(assessment)) || startingExam) {
     return (
       <div
         data-testid="exam-preparing-view"
@@ -668,7 +679,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
           PREPARING YOUR EXAM.
         </h1>
         <p style={{ margin: 0, fontSize: '0.95rem', color: 'var(--ink-secondary)' }}>
-          {prepStageLabel}…
+          {startingExam ? 'Opening your exam…' : prepStageLabel}
         </p>
         <div
           style={{
@@ -701,7 +712,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             Finish Later
           </MeButton>
           <span role="status" style={{ alignSelf: 'center', fontSize: '12px', color: 'var(--me-text-muted)' }}>
-            Preparing your exam…
+            30 questions · 15 minutes
           </span>
         </div>
       </div>
@@ -1203,11 +1214,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         {canStartExam && assessment ? (
           <>
             <p style={{ margin: 0, fontSize: '0.96rem', color: 'rgba(255,255,255,0.9)', lineHeight: 1.55 }}>
-              {assessment.questionCount} questions · {Math.round(assessment.timeLimitSec / 60)} minutes ·{' '}
-              {assessment.generatorKind === 'local_llm' && assessment.modelIdentifier
-                ? `Generated locally via ${assessment.modelIdentifier}`
-                : 'Grounded strictly in your covered video transcript'}
-              .
+              {assessment.questionCount} questions · {Math.round(assessment.timeLimitSec / 60)} minutes · 70% to pass
             </p>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }} data-notif-guard="true">
               <button
@@ -1225,7 +1232,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
                   cursor: 'pointer',
                 }}
               >
-                {startingExam ? 'Opening Exam…' : 'Start Exam'}
+                {startingExam ? 'Opening Exam…' : 'Conduct Exam'}
               </button>
               <button
                 type="button"
