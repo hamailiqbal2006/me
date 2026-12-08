@@ -834,3 +834,5 @@ export async function cancelLocalLlmGeneration(): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke('cancel_local_llm_generation');
 }
+
+export async function fetchTeachingReference(sourceId:string):Promise<string>{assertTauri();return invoke<string>('fetch_teaching_reference',{sourceId});}
