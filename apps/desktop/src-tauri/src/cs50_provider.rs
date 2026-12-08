@@ -115,6 +115,9 @@ mod win_https_cs50 {
     pub fn https_get_text(host: &str, path_and_query: &str) -> Result<(u32, String), String> {
         let tutor = matches!((host, path_and_query),
             ("cs50.harvard.edu", "/ai/notes/0/") |
+            ("cs50.harvard.edu", "/ai/notes/4/") |
+            ("cs50.harvard.edu", "/ai/notes/5/") |
+            ("cs50.harvard.edu", "/cybersecurity/notes/0/") |
             ("docs.python.org", "/3/tutorial/datastructures.html") |
             ("developer.mozilla.org", "/en-US/docs/Learn_web_development/Core"));
         if !tutor && host != "cs50.harvard.edu" && host != "cdn.cs50.net" {
@@ -553,6 +556,9 @@ fn strip_tags_and_controls(s: &str) -> String {
 pub fn fetch_teaching_reference(source_id: &str) -> Result<String,String> {
     let (host,path)=match source_id {
         "cs50-search" => ("cs50.harvard.edu","/ai/notes/0/"),
+        "cs50-learning" => ("cs50.harvard.edu","/ai/notes/4/"),
+        "cs50-neural" => ("cs50.harvard.edu","/ai/notes/5/"),
+        "cs50-accounts" => ("cs50.harvard.edu","/cybersecurity/notes/0/"),
         "python-data" => ("docs.python.org","/3/tutorial/datastructures.html"),
         "mdn-core" => ("developer.mozilla.org","/en-US/docs/Learn_web_development/Core"),
         _ => return Err("Unknown teaching reference.".into()),
