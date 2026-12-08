@@ -1,3 +1,4 @@
+import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   GeneratedLearningPlan,
@@ -740,9 +741,9 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         zIndex: 92,
       }}
     >
-      <div
+      <div className="me-import-shell"
         style={{
-          width: 'min(740px, 100%)',
+          width: 'min(980px, 100%)',
           maxHeight: 'calc(100vh - 64px)',
           background: 'var(--surface-elevated)',
           border: '1px solid var(--border-strong)',
@@ -752,6 +753,13 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
           overflow: 'hidden',
         }}
       >
+        <div className="me-import-layout">
+          <aside className="me-import-aside" aria-hidden="true">
+            <span className="me-import-step">ME. / LEARNING STUDIO</span>
+            <strong>{stage === 'import' ? <>YOUR<br/>NEXT<br/>CHAPTER.</> : stage === 'commit' ? <>MAKE<br/>IT<br/>DAILY.</> : <>LOCK<br/>IT<br/>IN.</>}</strong>
+            <small>{stage === 'import' ? 'One lecture. A little progress every day.' : stage === 'commit' ? 'Choose a pace you can keep.' : 'Your next learning commitment.'}</small>
+          </aside>
+          <div style={{display:'flex',flexDirection:'column',minHeight:0,minWidth:0}}>
         {/* Fixed Header & Step Rhythm */}
         <div
           style={{
@@ -797,8 +805,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 margin: 0,
                 fontFamily: 'var(--font-display)',
                 fontWeight: 800,
-                fontSize: '1.35rem',
-                letterSpacing: '-0.02em',
+                fontSize: 'clamp(1.4rem,2.8vw,2rem)',
+                letterSpacing: '-0.045em',
               }}
             >
               {stage === 'import'
@@ -831,7 +839,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         </div>
 
         {/* Scrollable Content Region */}
-        <div
+        <div className="me-import-form"
           style={{
             flex: 1,
             overflowY: 'auto',
@@ -1927,6 +1935,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
           )}
         </div>
 
+        </div></div>
         {/* Sticky Bottom Bar (Never Off-Screen or Overlapped) */}
         <div
           style={{
