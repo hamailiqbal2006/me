@@ -369,6 +369,13 @@ pub fn import_cs50_lecture_srt_with_mapping(
     verified_status: &str,
     now_utc: &str,
 ) -> Result<TranscriptSourceDto, String> {
+    let valid_status = match verified_status {
+        "verified" | "unverified_manual" | "mismatch_excluded" => verified_status,
+        _ => return Err("Unknown compilation mapping verification status.".to_string()),
+    };
+    if compilation_end_sec <= compilation_start_sec {
+        return Err("Invalid compilation mapping time window.".to_string());
+    }
     let trimmed_url = srt_url.trim();
     if !trimmed_url.starts_with("https://cdn.cs50.net/") {
         return Err("Only pinned official https://cdn.cs50.net/ SRT URLs are permitted.".to_string());
@@ -386,7 +393,7 @@ pub fn import_cs50_lecture_srt_with_mapping(
 
     let source_id = format!("ts_cs50_{course_id}_{lecture_key}");
     let offset = compilation_start_sec;
-    let bound_end = compilation_end_sec.max(offset + 60);
+    let bound_end = compilation_end_sec;
 
     let entries: Vec<TranscriptEntryDto> = raw_cues
         .into_iter()
@@ -394,7 +401,7 @@ pub fn import_cs50_lecture_srt_with_mapping(
         .filter_map(|(idx, (raw_s, raw_e, text))| {
             let mapped_s = offset.saturating_add(raw_s);
             let mapped_e = offset.saturating_add(raw_e).max(mapped_s + 1);
-            if mapped_s > bound_end {
+            if mapped_s >= bound_end || mapped_e > bound_end {
                 return None;
             }
             Some(TranscriptEntryDto {
@@ -435,11 +442,6 @@ pub fn import_cs50_lecture_srt_with_mapping(
         },
         entries,
     })?;
-
-    let valid_status = match verified_status {
-        "verified" | "unverified_manual" | "mismatch_excluded" => verified_status,
-        _ => "verified",
-    };
 
     let conn = store.open_conn()?;
     conn.execute(
