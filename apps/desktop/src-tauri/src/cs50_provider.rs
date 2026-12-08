@@ -52,6 +52,8 @@ mod win_https_cs50 {
             pszProxyBypassW: *const u16,
             dwFlags: u32,
         ) -> HINTERNET;
+        fn WinHttpSetTimeouts(hSession: HINTERNET, resolve: i32, connect: i32, send: i32, receive: i32) -> i32;
+        fn WinHttpSetOption(hInternet: HINTERNET, option: u32, buffer: *mut c_void, length: u32) -> i32;
         fn WinHttpConnect(
             hSession: HINTERNET,
             pswzServerName: *const u16,
@@ -111,7 +113,11 @@ mod win_https_cs50 {
     }
 
     pub fn https_get_text(host: &str, path_and_query: &str) -> Result<(u32, String), String> {
-        if host != "cs50.harvard.edu" && host != "cdn.cs50.net" {
+        let tutor = matches!((host, path_and_query),
+            ("cs50.harvard.edu", "/ai/notes/0/") |
+            ("docs.python.org", "/3/tutorial/datastructures.html") |
+            ("developer.mozilla.org", "/en-US/docs/Learn_web_development/Core"));
+        if !tutor && host != "cs50.harvard.edu" && host != "cdn.cs50.net" {
             return Err("Blocked HTTPS host outside official CS50 allowlist.".to_string());
         }
 
@@ -131,6 +137,9 @@ mod win_https_cs50 {
         });
         if session.0.is_null() {
             return Err("WinHttpOpen failed initializing CS50 request.".to_string());
+        }
+        if tutor && unsafe { WinHttpSetTimeouts(session.0, 5000, 5000, 5000, 5000) } == 0 {
+            return Err("Could not establish bounded reference request.".into());
         }
         let connect = HandleGuard(unsafe {
             WinHttpConnect(session.0, host_w.as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0)
@@ -152,6 +161,14 @@ mod win_https_cs50 {
         if request.0.is_null() {
             return Err("WinHttpOpenRequest failed for CS50 resource.".to_string());
         }
+        if tutor {
+            // WINHTTP_OPTION_REDIRECT_POLICY = 88; NEVER = 0. Do not follow
+            // a reference to any other host or URL.
+            let mut policy: u32 = 0;
+            if unsafe { WinHttpSetOption(request.0, 88, (&mut policy as *mut u32).cast::<c_void>(), 4) } == 0 {
+                return Err("Could not enforce reference redirect policy.".into());
+            }
+        }
         if unsafe { WinHttpSendRequest(request.0, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) } == 0 {
             return Err("Network request failed fetching official CS50 resource.".to_string());
         }
@@ -172,14 +189,17 @@ mod win_https_cs50 {
             );
         }
 
+        if tutor && status_code != 200 { return Err(format!("Reference returned HTTP {status_code}.")); }
         let mut body = Vec::<u8>::new();
+        let started = std::time::Instant::now();
         loop {
+            if tutor && started.elapsed() > std::time::Duration::from_secs(12) { return Err("Reference response exceeded time budget.".into()); }
             let mut avail: u32 = 0;
             let q_ok = unsafe { WinHttpQueryDataAvailable(request.0, &mut avail) };
             if q_ok == 0 || avail == 0 {
                 break;
             }
-            if body.len() + avail as usize > 8 * 1024 * 1024 {
+            if body.len() + avail as usize > if tutor { 2 * 1024 * 1024 } else { 8 * 1024 * 1024 } {
                 return Err("CS50 resource exceeded 8MB safety limit.".to_string());
             }
             let chunk_len = avail.min(65536);
@@ -527,4 +547,22 @@ fn strip_tags_and_controls(s: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// Public tutor sources are fixed, never supplied as arbitrary URLs by the UI.
+pub fn fetch_teaching_reference(source_id: &str) -> Result<String,String> {
+    let (host,path)=match source_id {
+        "cs50-search" => ("cs50.harvard.edu","/ai/notes/0/"),
+        "python-data" => ("docs.python.org","/3/tutorial/datastructures.html"),
+        "mdn-core" => ("developer.mozilla.org","/en-US/docs/Learn_web_development/Core"),
+        _ => return Err("Unknown teaching reference.".into()),
+    };
+    let (status,body)=win_https_cs50::https_get_text(host,path)?;
+    if status!=200 || body.trim().is_empty(){return Err("Reference unavailable.".into());}
+    Ok(body)
+}
+#[cfg(test)]
+mod tutor_reference_tests {
+    #[test]
+    fn rejects_unknown_source() { assert!(super::fetch_teaching_reference("https://127.0.0.1/").is_err()); }
 }
