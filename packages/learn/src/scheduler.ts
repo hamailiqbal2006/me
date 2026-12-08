@@ -47,6 +47,13 @@ export function isValidTime24h(timeStr: string): boolean {
   return TIME_RE.test(timeStr.trim());
 }
 
+/** Display only: never convert persisted HH:mm or video duration clocks. */
+export function formatStudyTime12h(time: string): string {
+  if (!isValidTime24h(time)) return time;
+  const [hour, minute] = time.trim().split(':').map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
 const TZ_DTF_CACHE = new Map<string, Intl.DateTimeFormat>();
 
 function getTzDtf(timezoneId: string): Intl.DateTimeFormat {
@@ -271,7 +278,7 @@ export function analyzeDeadlineFeasibility(params: {
     missingDaysNeeded = Math.max(1, minDays - dates.length);
     infeasibilityReason = `Requires ${Math.round(requiredDailyMinutes / 60)}h+ per session plus exam across ${dates.length} study day(s), exceeding 24 hours per day.`;
   } else if (lastEndLocalDate > params.targetDateLocal) {
-    infeasibilityReason = `Starting at ${params.preferredTimeLocal} on ${formatDisplayDate(lastDate)}, a ${requiredDailyMinutes}-minute session + exam spills past midnight beyond ${formatDisplayDate(params.targetDateLocal)}.`;
+    infeasibilityReason = `Starting at ${formatStudyTime12h(params.preferredTimeLocal)} on ${formatDisplayDate(lastDate)}, a ${requiredDailyMinutes}-minute session + exam spills past midnight beyond ${formatDisplayDate(params.targetDateLocal)}.`;
   }
 
   return {
