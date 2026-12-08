@@ -9,11 +9,11 @@ import {
   type ExamAttemptRecord,
   type ExamOptionKey,
   type ExamResultRecord,
-  type GroundedAssessmentQuestion,
+
   type LearningCourseAggregate,
-  type LocalAiRuntimeReport,
+
   type ScheduledLearningSession,
-  type WatchedTranscriptExcerpt,
+
 } from '@me/contracts';
 import {
   alignWatchedCoverageWithTranscript,
@@ -23,7 +23,7 @@ import {
   formatSecondsClock,
   generateGroundedAssessment,
   getCourseDisplayTitle,
-  type IAssessmentModelAdapter,
+
   parseTranscriptContent,
   videoPositionToLinearOffset,
   verifyGroundedAssessment,
@@ -31,12 +31,12 @@ import {
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import {
-  cancelLocalLlmGeneration,
+
   createLearningId,
   type Cs50DiscoveryResult,
   discoverOfficialCs50Resources,
-  generateGroundedQuestionsLocalLlm,
-  getLocalAiRuntimeReport,
+
+
   getLocalTodayDateString,
   getSessionExamOverview,
   getSessionIntelligenceBundle,
@@ -98,7 +98,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
   const [attempt, setAttempt] = useState<ExamAttemptRecord | null>(null);
   const [latestResult, setLatestResult] = useState<ExamResultRecord | null>(null);
   const [insufficiencyMsg, setInsufficiencyMsg] = useState<string | null>(null);
-  const [aiReport, setAiReport] = useState<LocalAiRuntimeReport | null>(null);
+
   const [captionProbe, setCaptionProbe] = useState<YouTubeCaptionProbeResult | null>(null);
   const [cs50Catalog, setCs50Catalog] = useState<Cs50DiscoveryResult | null>(null);
   const [cs50BusyKey, setCs50BusyKey] = useState<string | null>(null);
@@ -162,12 +162,9 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
     setCaptionProbe(null);
 
     try {
-      const [overview, runtime] = await Promise.all([
-        getSessionExamOverview(curSession.id),
-        getLocalAiRuntimeReport().catch(() => null),
-      ]);
+      const overview = await getSessionExamOverview(curSession.id);
       if (reqNonce !== prepNonceRef.current) return;
-      if (runtime) setAiReport(runtime);
+
 
       const bundle = await getSessionIntelligenceBundle(curCourse.id, curSession.id);
       if (reqNonce !== prepNonceRef.current) return;
@@ -285,78 +282,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         return;
       }
       setAssessment(null);
-      let localAdapter: IAssessmentModelAdapter | undefined;
-      if (
-        alignment.snapshot.availabilityStatus !== 'insufficient_grounded_material' &&
-        runtime?.llamaCliDetected &&
-        runtime.activeLlmModel
-      ) {
-        localAdapter = {
-          kind: 'local_llm',
-          modelIdentifier: runtime.activeLlmModel,
-          generateQuestionsJson: async () => '{"questions":[]}',
-          generateFromPassages: async ({
-            courseTitle,
-            passages,
-            questionCount,
-          }: {
-            readonly courseTitle: string;
-            readonly passages: readonly WatchedTranscriptExcerpt[];
-            readonly questionCount: number;
-          }) => {
-            setPrepStageLabel(`Local AI is generating additional questions (${questionCount} requested)…`);
-            const request = generateGroundedQuestionsLocalLlm({
-              courseTitle,
-              passages: passages.map((p) => ({
-                sourceVideoId: p.sourceVideoId,
-                videoId: p.videoId,
-                startSec: p.startSec,
-                endSec: p.endSec,
-                text: p.text,
-              })),
-              questionCount,
-            });
-            let timeoutId: number | undefined;
-            const res = await Promise.race([
-              request,
-              new Promise<never>((_, reject) => {
-                timeoutId = window.setTimeout(() => {
-                  void cancelLocalLlmGeneration().catch(() => {});
-                  reject(new Error('Local AI exceeded its bounded preparation budget.'));
-                }, Math.min(200_000, 70_000 + questionCount * 4_000));
-              }),
-            ]).finally(() => window.clearTimeout(timeoutId));
-            if (reqNonce !== prepNonceRef.current) throw new Error('Preparation cancelled.');
-            const mapped: GroundedAssessmentQuestion[] = res.questions.map((q, idx) => ({
-              id: `q_${idx + 1}`,
-              questionNumber: idx + 1,
-              prompt: q.prompt,
-              options: {
-                A: q.optionsA,
-                B: q.optionsB,
-                C: q.optionsC,
-                D: q.optionsD,
-              },
-              correctOption: q.correctOption,
-              explanation: q.explanation,
-              sourceVideoId: q.sourceVideoId,
-              videoId: q.videoId,
-              sourceStartSec: q.sourceStartSec,
-              sourceEndSec: q.sourceEndSec,
-              sourceExcerpt: q.quote,
-              groundingScore: 1,
-            }));
-            return {
-              usedLocalLlm: res.usedLocalLlm,
-              modelIdentifier: res.modelIdentifier,
-              questions: mapped,
-              errorReason: res.errorReason,
-            };
-          },
-        };
-      } else {
-        setPrepStageLabel('Preparing questions from lecture notes & transcripts');
-      }
+      setPrepStageLabel('ME is preparing questions from your study material');
 
       const gen = await generateGroundedAssessment({
         assessmentId: createLearningId('asmt'),
@@ -368,7 +294,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         videoLinearStartBySourceId: linStartMap,
         watchedLinearIntervals: watchedLin,
         skippedLinearIntervals: skippedLin,
-        adapter: localAdapter,
+
       });
       if (reqNonce !== prepNonceRef.current) return;
 
@@ -391,7 +317,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         setAssessment(null);
         setInsufficiencyMsg(
           (gen.insufficiencyMessage ?? alignment.sufficiencyReason ?? 'Lecture transcript required.') +
-          (gen.diagnostics ? ` ME accepted ${gen.diagnostics.deterministicCount}; local model returned ${gen.diagnostics.modelCount}, accepted ${gen.diagnostics.modelAcceptedCount}.${gen.diagnostics.modelError ? ' Local AI: ' + gen.diagnostics.modelError.slice(0,250) : ''}` : '')
+          (gen.diagnostics ? ` ME accepted ${gen.diagnostics.deterministicCount} valid questions.` : '')
         );
         const firstVid = curSession.segments[0]?.videoId ?? curCourse.videos[0]?.videoId;
         if (firstVid && alignment.snapshot.availabilityStatus === 'insufficient_grounded_material') {
@@ -708,7 +634,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
             onClick={() => {
               prepNonceRef.current += 1;
               preparingRef.current = false;
-              void cancelLocalLlmGeneration().catch(() => {});
+
               onBackToPlayer();
             }}
           >
@@ -1186,17 +1112,7 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
         <MeButton variant="secondary" size="sm" icon="previous" onClick={() => onBackToPlayer()}>
           Back to Video
         </MeButton>
-        {(assessment || aiReport) && (
-          <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-            {assessment
-              ? assessment.generatorKind === 'local_llm' && assessment.modelIdentifier
-                ? `Local GPU AI: ${assessment.modelIdentifier}`
-                : 'Grounded comprehension engine'
-              : aiReport?.llamaCliDetected && aiReport.activeLlmModel
-                ? `Local GPU AI ready: ${aiReport.activeLlmModel}`
-                : 'Grounded comprehension engine'}
-          </span>
-        )}
+
       </div>
 
       <div
