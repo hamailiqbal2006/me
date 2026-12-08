@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
-import type { CalendarEvent, LevelState, PrayerRecord, Task, TodayLearningOverview } from '@me/contracts';
+import type { CalendarEvent, ExamResultRecord, LevelState, PrayerRecord, Task, TodayLearningOverview } from '@me/contracts';
 import { formatSecondsClock } from '@me/learn';
 import { LearnWorkspace } from '../learn/LearnWorkspace';
 import {
@@ -109,6 +109,8 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
 
   // Learning surface interactive play/pause + live encrypted course overview
   const [learningPlaying, setLearningPlaying] = useState(false);
+  const [examRunning, setExamRunning] = useState(false);
+  const [learnHomeResetNonce, setLearnHomeResetNonce] = useState(0);
   const [sessionExpanded, setSessionExpanded] = useState(false);
   const [learningOverview, setLearningOverview] = useState<TodayLearningOverview | null>(null);
   const [learningLoaded, setLearningLoaded] = useState(false);
@@ -173,15 +175,20 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     if (learningOverview?.hasActiveCourses && learningOverview.nextCourseTitle) {
       const remSec = learningOverview.remainingDurationSec ?? 0;
       const remMin = Math.max(1, Math.ceil(remSec / 60));
+      const isExamWaiting =
+        learningOverview.nextAssessmentStatus === 'ready' ||
+        learningOverview.nextAssessmentStatus === 'in_progress';
       return {
         isLive: true,
         hasCourse: true,
         courseId: learningOverview.nextCourseId,
         sessionId: learningOverview.nextSessionId,
-        courseTitle: learningOverview.nextCourseTitle,
-        upNextTimeLabel: `Up next · ${learningOverview.scheduledTimeLabel ?? 'Today'}`,
+        courseTitle: learningOverview.nextCourseShortTitle ?? learningOverview.nextCourseTitle,
+        upNextTimeLabel: isExamWaiting
+          ? `Exam ready · ${learningOverview.scheduledTimeLabel ?? 'Today'}`
+          : `Up next · ${learningOverview.scheduledTimeLabel ?? 'Today'}`,
         sessionProgressLabel: `Session ${String(learningOverview.nextSessionNumber ?? 1).padStart(2, '0')} of ${String(learningOverview.totalSessions ?? 1).padStart(2, '0')}`,
-        remainingLabel: `${remMin} min remaining`,
+        remainingLabel: isExamWaiting ? '30Q exam · 15 min limit' : `${remMin} min remaining`,
         progressPercent: learningOverview.courseProgressPercent ?? 0,
         resumePositionLabel:
           learningOverview.resumePositionSec !== undefined
@@ -225,8 +232,8 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   }, [startupPhase, todayEntranceReleased]);
 
   useEffect(() => {
-    setSuppressFloating(centreOpen || focusRunning || learningPlaying);
-  }, [centreOpen, focusRunning, learningPlaying, setSuppressFloating]);
+    setSuppressFloating(centreOpen || focusRunning || learningPlaying || examRunning);
+  }, [centreOpen, focusRunning, learningPlaying, examRunning, setSuppressFloating]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -248,7 +255,16 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       const items = await listProgressionOutbox();
       let latestLevel: LevelState | null = null;
       for (const item of items) {
-        if (item.status === 'pending' && item.xpEligibleMinutes > 0) {
+        if (item.status !== 'pending') continue;
+        if (item.eventKind === 'exam_pass') {
+          const res = mockTodayService.awardExamAssessmentXp(
+            item.eventId,
+            item.scorePercent ?? 70,
+            true
+          );
+          latestLevel = res.levelState;
+          await markProgressionOutboxApplied(item.eventId);
+        } else if (item.xpEligibleMinutes > 0) {
           const res = mockTodayService.awardLearningSessionXp(
             item.eventId,
             item.xpEligibleMinutes
@@ -310,10 +326,12 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       if (!Number.isFinite(startMs)) continue;
       const deltaMin = (startMs - nowMs) / 60000;
       if (deltaMin >= -5 && deltaMin <= 10) {
+        const displayCourse = s.courseShortTitle ?? s.courseTitle;
+        const examMin = s.examDurationMinutes ?? 15;
         pushNotification(
           'learning_reminder',
-          'Session starts soon.',
-          `${s.courseTitle} · ${s.sessionTitle}`,
+          'Learning block starts soon.',
+          `${displayCourse} · ${s.durationMinutes}m study + ${examMin}m exam`,
           {
             dedupeKey: `learn_t10:${s.courseId}:${s.sessionId}`,
             recordInCentre: true,
@@ -542,6 +560,36 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     [pushNotification, soundEnabled]
   );
 
+  const handleExamResultRecorded = useCallback(
+    async (res: ExamResultRecord) => {
+      if (res.passed && res.xpOutboxEventId) {
+        const out = mockTodayService.awardExamAssessmentXp(
+          res.xpOutboxEventId,
+          res.scorePercent,
+          true
+        );
+        setLevelState(out.levelState);
+        if (isTauriRuntime()) {
+          await markProgressionOutboxApplied(res.xpOutboxEventId).catch(() => {});
+        }
+        if (out.deltaXp > 0) {
+          setLastXpDelta(out.deltaXp);
+          setXpPulseId((v) => v + 1);
+          setXpArrivalPulseId((v) => v + 1);
+          soundFeedback.playCompletionChime(soundEnabled);
+          pushNotification(
+            'xp_earned',
+            `+${out.deltaXp} XP exam passed.`,
+            `${res.scorePercent}% (${res.correctCount}/${res.totalQuestions})`,
+            { dedupeKey: `xp:${res.xpOutboxEventId}`, durationMs: 4200 }
+          );
+        }
+      }
+      await refreshLearningOverview();
+    },
+    [pushNotification, soundEnabled, refreshLearningOverview]
+  );
+
   const openCourseOrLearn = useCallback((courseId?: string, sessionId?: string) => {
     if (courseId) {
       setLearnDeepLink({ courseId, sessionId });
@@ -553,6 +601,9 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     if (IMPLEMENTED_RAIL_ROUTES.has(route)) {
       if (route === 'learn') {
         setLearnDeepLink(null);
+        if (activeRoute === 'learn') {
+          setLearnHomeResetNonce((n) => n + 1);
+        }
       }
       setActiveRoute(route);
       return;
@@ -603,10 +654,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           <LearnWorkspace
             requestedCourseId={learnDeepLink?.courseId ?? null}
             requestedSessionId={learnDeepLink?.sessionId ?? null}
+            resetHomeNonce={learnHomeResetNonce}
             onConsumeNavigationRequest={() => setLearnDeepLink(null)}
             onAwardLearningXp={handleAwardLearningXp}
             onOverviewRefreshed={(ov) => setLearningOverview(ov)}
             onPlayingStateChange={(playing) => setLearningPlaying(playing)}
+            onExamStateChange={(active) => setExamRunning(active)}
+            onExamResultRecorded={handleExamResultRecorded}
             onOpenLearningSettings={() => {
               setSettingsTab('learning');
               setSettingsOpen(true);
@@ -1049,215 +1103,268 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                     </form>
                   </CollapsibleSurface>
 
-                  {/* Unboxed Chronological Schedule List */}
+                  {/* Unboxed Chronological Schedule List (Unified Local Time Sort) */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {(learningOverview?.todaySessions ?? []).map((ls) => (
-                      <button
-                        key={ls.sessionId}
-                        type="button"
-                        onClick={() => openCourseOrLearn(ls.courseId, ls.sessionId)}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
-                          alignItems: 'center',
-                          gap: '12px',
-                          padding: '11px 12px',
-                          borderRadius: 'var(--radius-secondary)',
-                          background: 'var(--notif-tint-cobalt)',
-                          border: '1px solid rgba(66, 99, 235, 0.28)',
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <span className="type-timer" style={{ fontSize: '0.8rem', color: 'var(--accent-learn)' }}>
-                          {formatClock(ls.scheduledStartUtc)}
-                        </span>
-                        <span
-                          style={{
-                            width: 22,
-                            height: 22,
-                            borderRadius: '8px',
-                            background: ls.state === 'completed' ? 'var(--me-mineral)' : 'var(--me-cobalt)',
-                            color: '#FFFFFF',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <MeIcon name={ls.state === 'completed' ? 'complete' : 'learn'} size={13} color="#FFFFFF" />
-                        </span>
-                        <span style={{ minWidth: 0 }}>
-                          <span style={{ display: 'block', fontWeight: 600, fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {ls.courseTitle} — {ls.sessionTitle}
-                          </span>
-                        </span>
-                        <span className="type-mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
-                          {ls.durationMinutes}m
-                        </span>
-                      </button>
-                    ))}
-                    {tasks
-                      .filter((t) => !(featured.isLive && t.id === '0193f8a0-1004-7000-8000-000000000004'))
-                      .map((task, idx) => {
-                      const done = task.status === 'completed';
-                      const isCurrent = !done && task.id === highlightedTaskId;
-                      const isJustCompleted = Boolean(recentCompletedIds[task.id]);
-                      const ev = events[idx];
-                      const timeLabel = ev ? formatClock(ev.startUtc) : 'Today';
-                      return (
-                        <m.button
-                          key={task.id}
-                          type="button"
-                          onClick={(e) => void handleToggleTask(task, e)}
-                          whileTap={!activeEnhanced ? undefined : { scale: 0.988 }}
-                          transition={ME_TRANSITION.snap}
-                          aria-pressed={done}
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
-                            alignItems: 'center',
-                            gap: '12px',
-                            padding: '11px 12px',
-                            borderRadius: 'var(--radius-secondary)',
-                            background: isJustCompleted
-                              ? 'var(--surface-wash-complete)'
-                              : isCurrent
-                              ? 'var(--surface-interactive)'
-                              : 'transparent',
-                            border: 'none',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            transition: !activeEnhanced
-                              ? 'none'
-                              : 'background-color 280ms ease',
-                          }}
-                          onMouseEnter={(e) => {
-                            if (!isJustCompleted) {
-                              e.currentTarget.style.background = 'var(--surface-interactive)';
-                            }
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.background = isJustCompleted
-                              ? 'var(--surface-wash-complete)'
-                              : isCurrent
-                              ? 'var(--surface-interactive)'
-                              : 'transparent';
-                          }}
-                        >
-                          <span
-                            className="type-timer"
-                            style={{
-                              fontSize: '0.8rem',
-                              color: isCurrent
-                                ? 'var(--accent-action)'
-                                : done
-                                ? 'var(--ink-muted)'
-                                : 'var(--ink-secondary)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                            }}
-                          >
-                            {isCurrent && (
-                              <span
-                                aria-label="Up next"
-                                style={{
-                                  width: 6,
-                                  height: 6,
-                                  borderRadius: 'var(--radius-pill)',
-                                  background:
-                                    task.status === 'in_progress'
-                                      ? 'var(--me-cobalt)'
-                                      : 'var(--me-vermilion)',
-                                  flexShrink: 0,
-                                }}
-                              />
-                            )}
-                            {timeLabel}
-                          </span>
+                    {(() => {
+                      const parseClockMinutes = (hhmm: string): number => {
+                        const [h, m] = hhmm.split(':').map(Number);
+                        if (!Number.isFinite(h) || !Number.isFinite(m)) return 24 * 60;
+                        return h * 60 + m;
+                      };
+                      type MergedItem =
+                        | {
+                            kind: 'learn';
+                            sortMin: number;
+                            key: string;
+                            ls: NonNullable<typeof learningOverview>['todaySessions'][number];
+                          }
+                        | {
+                            kind: 'task';
+                            sortMin: number;
+                            key: string;
+                            task: Task;
+                            timeLabel: string;
+                          };
 
-                          {/* Animated Checkmark Formation inside Mineral Green Glyph */}
-                          <m.span
-                            aria-hidden="true"
-                            animate={
-                              isJustCompleted && activeEnhanced
-                                ? { scale: [1, 1.14, 1] }
-                                : { scale: 1 }
-                            }
-                            transition={{ duration: 0.24, ease: ME_EASING.editorial }}
-                            style={{
-                              width: 22,
-                              height: 22,
-                              borderRadius: '8px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              background: done ? 'var(--me-mineral)' : 'transparent',
-                              border: `2px solid ${
-                                done
-                                  ? 'var(--me-mineral)'
-                                  : isCurrent
-                                  ? 'var(--accent-action)'
-                                  : 'var(--border-strong)'
-                              }`,
-                              color: '#111111',
-                              transition: !activeEnhanced ? 'none' : 'background-color 180ms ease, border-color 180ms ease',
-                            }}
-                          >
-                            {done && (
-                              <svg
-                                width="13"
-                                height="13"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                style={{ display: 'block' }}
-                              >
-                                <m.path
-                                  d="M5.2 12.6L9.8 17.2L18.8 7.6"
-                                  stroke="#111111"
-                                  strokeWidth="3.1"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  initial={
-                                    isJustCompleted && activeEnhanced
-                                      ? { pathLength: 0, opacity: 0.4 }
-                                      : { pathLength: 1, opacity: 1 }
-                                  }
-                                  animate={{ pathLength: 1, opacity: 1 }}
-                                  transition={
-                                    !activeEnhanced
-                                      ? { duration: 0 }
-                                      : {
-                                          duration: ME_CHOREOGRAPHY.completionCheckDrawSec,
-                                          ease: ME_EASING.editorial,
-                                        }
-                                  }
-                                />
-                              </svg>
-                            )}
-                          </m.span>
-
-                          <span
-                            className="type-body"
-                            style={{
-                              color: done ? 'var(--ink-muted)' : 'var(--ink-primary)',
-                              textDecoration: done ? 'line-through' : 'none',
-                              fontWeight: isCurrent ? 600 : done ? 400 : 500,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              transition: !activeEnhanced ? 'none' : 'color 240ms ease',
-                            }}
-                          >
-                            {task.title}
-                          </span>
-
-                          <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-                            {task.estimatedMinutes}m
-                          </span>
-                        </m.button>
+                      const combined: MergedItem[] = [];
+                      for (const ls of learningOverview?.todaySessions ?? []) {
+                        const clock = formatClock(ls.scheduledStartUtc);
+                        combined.push({
+                          kind: 'learn',
+                          sortMin: parseClockMinutes(clock),
+                          key: `ls_${ls.sessionId}`,
+                          ls,
+                        });
+                      }
+                      const visibleTasks = tasks.filter(
+                        (t) => !(featured.isLive && t.id === '0193f8a0-1004-7000-8000-000000000004')
                       );
-                    })}
+                      visibleTasks.forEach((task, idx) => {
+                        const ev = events[idx];
+                        const timeLabel = ev ? formatClock(ev.startUtc) : 'Today';
+                        combined.push({
+                          kind: 'task',
+                          sortMin: ev ? parseClockMinutes(timeLabel) : 23 * 60 + 59,
+                          key: task.id,
+                          task,
+                          timeLabel,
+                        });
+                      });
+                      combined.sort((a, b) => a.sortMin - b.sortMin);
+
+                      return combined.map((entry) => {
+                        if (entry.kind === 'learn') {
+                          const { ls } = entry;
+                          const examMin = ls.examDurationMinutes ?? 15;
+                          const totalMin = ls.durationMinutes + examMin;
+                          const titleLabel = ls.courseShortTitle ?? ls.courseTitle;
+                          const isExamWaiting =
+                            ls.state === 'exam_ready' || ls.state === 'exam_active' || ls.assessmentStatus === 'ready';
+                          return (
+                            <button
+                              key={entry.key}
+                              type="button"
+                              onClick={() => openCourseOrLearn(ls.courseId, ls.sessionId)}
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
+                                alignItems: 'center',
+                                gap: '12px',
+                                padding: '11px 12px',
+                                borderRadius: 'var(--radius-secondary)',
+                                background: 'var(--notif-tint-cobalt)',
+                                border: '1px solid rgba(66, 99, 235, 0.28)',
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <span className="type-timer" style={{ fontSize: '0.8rem', color: 'var(--accent-learn)' }}>
+                                {formatClock(ls.scheduledStartUtc)}
+                              </span>
+                              <span
+                                style={{
+                                  width: 22,
+                                  height: 22,
+                                  borderRadius: '8px',
+                                  background: ls.state === 'completed' ? 'var(--me-mineral)' : 'var(--me-cobalt)',
+                                  color: '#FFFFFF',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <MeIcon name={ls.state === 'completed' ? 'complete' : 'learn'} size={13} color="#FFFFFF" />
+                              </span>
+                              <span style={{ minWidth: 0 }}>
+                                <span style={{ display: 'block', fontWeight: 600, fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {titleLabel} · {isExamWaiting ? 'Exam ready' : `Session ${String(ls.sessionNumber).padStart(2, '0')}`}
+                                </span>
+                              </span>
+                              <span className="type-mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+                                {totalMin}m
+                              </span>
+                            </button>
+                          );
+                        }
+
+                        const { task, timeLabel } = entry;
+                        const done = task.status === 'completed';
+                        const isCurrent = !done && task.id === highlightedTaskId;
+                        const isJustCompleted = Boolean(recentCompletedIds[task.id]);
+                        return (
+                          <m.button
+                            key={entry.key}
+                            type="button"
+                            onClick={(e) => void handleToggleTask(task, e)}
+                            whileTap={!activeEnhanced ? undefined : { scale: 0.988 }}
+                            transition={ME_TRANSITION.snap}
+                            aria-pressed={done}
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
+                              alignItems: 'center',
+                              gap: '12px',
+                              padding: '11px 12px',
+                              borderRadius: 'var(--radius-secondary)',
+                              background: isJustCompleted
+                                ? 'var(--surface-wash-complete)'
+                                : isCurrent
+                                ? 'var(--surface-interactive)'
+                                : 'transparent',
+                              border: 'none',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              transition: !activeEnhanced
+                                ? 'none'
+                                : 'background-color 280ms ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!isJustCompleted) {
+                                e.currentTarget.style.background = 'var(--surface-interactive)';
+                              }
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.background = isJustCompleted
+                                ? 'var(--surface-wash-complete)'
+                                : isCurrent
+                                ? 'var(--surface-interactive)'
+                                : 'transparent';
+                            }}
+                          >
+                            <span
+                              className="type-timer"
+                              style={{
+                                fontSize: '0.8rem',
+                                color: isCurrent
+                                  ? 'var(--accent-action)'
+                                  : done
+                                  ? 'var(--ink-muted)'
+                                  : 'var(--ink-secondary)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              {isCurrent && (
+                                <span
+                                  aria-label="Up next"
+                                  style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: 'var(--radius-pill)',
+                                    background:
+                                      task.status === 'in_progress'
+                                        ? 'var(--me-cobalt)'
+                                        : 'var(--me-vermilion)',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                              )}
+                              {timeLabel}
+                            </span>
+
+                            <m.span
+                              aria-hidden="true"
+                              animate={
+                                isJustCompleted && activeEnhanced
+                                  ? { scale: [1, 1.14, 1] }
+                                  : { scale: 1 }
+                              }
+                              transition={{ duration: 0.24, ease: ME_EASING.editorial }}
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: '8px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                background: done ? 'var(--me-mineral)' : 'transparent',
+                                border: `2px solid ${
+                                  done
+                                    ? 'var(--me-mineral)'
+                                    : isCurrent
+                                    ? 'var(--accent-action)'
+                                    : 'var(--border-strong)'
+                                }`,
+                                color: '#111111',
+                                transition: !activeEnhanced ? 'none' : 'background-color 180ms ease, border-color 180ms ease',
+                              }}
+                            >
+                              {done && (
+                                <svg
+                                  width="13"
+                                  height="13"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  style={{ display: 'block' }}
+                                >
+                                  <m.path
+                                    d="M5.2 12.6L9.8 17.2L18.8 7.6"
+                                    stroke="#111111"
+                                    strokeWidth="3.1"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    initial={
+                                      isJustCompleted && activeEnhanced
+                                        ? { pathLength: 0, opacity: 0.4 }
+                                        : { pathLength: 1, opacity: 1 }
+                                    }
+                                    animate={{ pathLength: 1, opacity: 1 }}
+                                    transition={
+                                      !activeEnhanced
+                                        ? { duration: 0 }
+                                        : {
+                                            duration: ME_CHOREOGRAPHY.completionCheckDrawSec,
+                                            ease: ME_EASING.editorial,
+                                          }
+                                    }
+                                  />
+                                </svg>
+                              )}
+                            </m.span>
+
+                            <span
+                              className="type-body"
+                              style={{
+                                color: done ? 'var(--ink-muted)' : 'var(--ink-primary)',
+                                textDecoration: done ? 'line-through' : 'none',
+                                fontWeight: isCurrent ? 600 : done ? 400 : 500,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                transition: !activeEnhanced ? 'none' : 'color 240ms ease',
+                              }}
+                            >
+                              {task.title}
+                            </span>
+
+                            <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
+                              {task.estimatedMinutes}m
+                            </span>
+                          </m.button>
+                        );
+                      });
+                    })()}
                   </div>
                 </section>
               </div>

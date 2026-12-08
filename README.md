@@ -9,8 +9,8 @@
 ## Project Status
 
 - **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 03.1.1 — Complete Learning System Reconstruction, Logic Stabilization & Premium UX Correction` *(Automatic YouTube player duration verification, two-mode scheduling, strict tolerance completion gating, transactional course repair, App-shell global notifications, and DPAPI + SQLCipher encrypted persistence verified; Character Lab deferred cleanly)*
-- **Next Permitted Phase:** `PDF / Document Learning Workspace & Full Chronos Scheduling Vertical Slice`
+- **Current Phase:** `Phase 03.1.2 — Intelligent Learning, Adaptive Sessions, Grounded Examinations & Complete UX Simplification` *(WATCH -> EXAM -> RESULT -> CONTINUE/FINISH loop, 30m study + 15m exam 45m calendar reservations, 600s shared daily skip allowance with automatic session boundary extension & cursor cascade, grounded 30-question MCQ examination engine with persistent UTC+monotonic recovery & fail-closed transcript gating, DPAPI + SQLCipher schema v3 persistence, chronological `Today's schedule`, and non-overlapping top-centre floating notifications)*
+- **Next Permitted Phase:** `PDF / Document Learning Workspace, Local LLM Inference Weights Setup (Optional Ollama / llama.cpp), & Full Chronos Scheduling Vertical Slice`
 
 ---
 

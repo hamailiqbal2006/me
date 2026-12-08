@@ -24,7 +24,7 @@ export interface ToastPlacement {
   readonly left: number;
   readonly top: number;
   readonly width: number;
-  readonly anchor: 'bottom-right' | 'bottom-left' | 'top-right' | 'bottom-center';
+  readonly anchor: 'top-center' | 'bottom-center' | 'bottom-right' | 'bottom-left' | 'top-right';
 }
 
 export function resolveToastDurationMs(variant: MeNotificationVariant, overrideMs?: number): number {
@@ -122,17 +122,31 @@ export function computeSafeToastPlacement(params: {
   const vw = Math.max(360, params.viewportWidth);
   const vh = Math.max(360, params.viewportHeight);
   const railRight = params.railRight ?? (vw <= 720 ? 72 : 84);
-  const chromeBottom = params.chromeBottom ?? 36;
+  const chromeBottom = params.chromeBottom ?? 32;
   const usableWidth = Math.max(220, vw - railRight - 24);
   const width = Math.min(348, usableWidth);
-  const approxHeight = 68;
+  const approxHeight = 60;
   const occupied = params.occupiedRects ?? [];
 
+  const centeredLeft = Math.max(
+    railRight + 8,
+    Math.round(railRight + (vw - railRight - width) / 2)
+  );
   const candidates: Array<{
     anchor: ToastPlacement['anchor'];
     left: number;
     top: number;
   }> = [
+    {
+      anchor: 'top-center',
+      left: centeredLeft,
+      top: chromeBottom + 4,
+    },
+    {
+      anchor: 'bottom-center',
+      left: centeredLeft,
+      top: Math.max(chromeBottom + 8, vh - approxHeight - 14),
+    },
     {
       anchor: 'bottom-right',
       left: Math.max(railRight + 8, vw - width - 18),
@@ -147,11 +161,6 @@ export function computeSafeToastPlacement(params: {
       anchor: 'top-right',
       left: Math.max(railRight + 8, vw - width - 18),
       top: chromeBottom + 8,
-    },
-    {
-      anchor: 'bottom-center',
-      left: Math.max(railRight + 8, Math.round(railRight + (vw - railRight - width) / 2)),
-      top: Math.max(chromeBottom + 8, vh - approxHeight - 12),
     },
   ];
 

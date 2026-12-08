@@ -1,3 +1,4 @@
+mod exam_store;
 mod learn_store;
 mod migrations;
 mod vault_key;
@@ -7,14 +8,20 @@ use serde::Serialize;
 use std::sync::Arc;
 use tauri::{Manager, State};
 
-use learn_store::{
-    CompleteSessionInput, CompleteSessionOutcome, CreateCourseInput,
-    LearningContentReferenceDto, LearningCourseAggregateDto, LearningStore,
-    ProgressionOutboxItemDto, RecordWatchTickInput, RegenerateFuturePlanInput,
-    RepairCourseInput, SaveCheckpointInput, TodayLearningOverviewDto, UpsertNoteInput,
-    WatchTickPersistedSummary,
+use exam_store::{
+    detect_local_ai_runtime, AssessmentDefinitionDto, LocalAiRuntimeReportDto,
+    SaveAssessmentBundleInput, SaveExamAnswerInput, SaveTranscriptBundleInput,
+    SessionExamOverviewDto, SessionIntelligenceBundleDto, StartExamAttemptInput,
+    SubmitExamAttemptInput, TranscriptSourceDto, ExamResultDto,
 };
-use youtube_meta::{ApiKeyTestResult, YouTubeMetadataResponse};
+use learn_store::{
+    AcceptIntentionalSkipInput, AcceptIntentionalSkipResult, CompleteSessionInput,
+    CompleteSessionOutcome, CreateCourseInput, DailySkipBudgetDto, LearningContentReferenceDto,
+    LearningCourseAggregateDto, LearningStore, ProgressionOutboxItemDto, RecordWatchTickInput,
+    RegenerateFuturePlanInput, RepairCourseInput, SaveCheckpointInput, TodayLearningOverviewDto,
+    UpsertNoteInput, WatchTickPersistedSummary,
+};
+use youtube_meta::{ApiKeyTestResult, YouTubeCaptionProbeResult, YouTubeMetadataResponse};
 
 struct AppLearningState {
     store: Arc<LearningStore>,
@@ -193,15 +200,41 @@ fn update_course_meta_or_status(
     state: State<'_, AppLearningState>,
     course_id: String,
     title: Option<String>,
+    short_title: Option<String>,
     status: Option<String>,
     updated_at_utc: String,
 ) -> Result<LearningCourseAggregateDto, String> {
     state.store.update_course_meta_or_status(
         &course_id,
         title.as_deref(),
+        short_title.as_deref(),
         status.as_deref(),
         &updated_at_utc,
     )
+}
+
+#[tauri::command]
+fn get_daily_skip_budget(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    civil_date_local: String,
+    timezone_id: String,
+    now_utc: String,
+) -> Result<DailySkipBudgetDto, String> {
+    state.store.get_daily_skip_budget(
+        &course_id,
+        &civil_date_local,
+        &timezone_id,
+        &now_utc,
+    )
+}
+
+#[tauri::command]
+fn accept_intentional_skip(
+    state: State<'_, AppLearningState>,
+    input: AcceptIntentionalSkipInput,
+) -> Result<AcceptIntentionalSkipResult, String> {
+    state.store.accept_intentional_skip(input)
 }
 
 #[tauri::command]
@@ -257,6 +290,83 @@ fn get_today_learning_overview(
     state
         .store
         .get_today_learning_overview(&today_local_date, &recent_7_dates)
+}
+
+#[tauri::command]
+fn save_course_transcript_bundle(
+    state: State<'_, AppLearningState>,
+    input: SaveTranscriptBundleInput,
+) -> Result<TranscriptSourceDto, String> {
+    state.store.save_course_transcript_bundle(input)
+}
+
+#[tauri::command]
+fn get_session_intelligence_bundle(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    session_id: String,
+) -> Result<SessionIntelligenceBundleDto, String> {
+    state
+        .store
+        .get_session_intelligence_bundle(&course_id, &session_id)
+}
+
+#[tauri::command]
+fn save_exam_coverage_and_assessment(
+    state: State<'_, AppLearningState>,
+    input: SaveAssessmentBundleInput,
+) -> Result<AssessmentDefinitionDto, String> {
+    state.store.save_exam_coverage_and_assessment(input)
+}
+
+#[tauri::command]
+fn start_or_resume_exam_attempt(
+    state: State<'_, AppLearningState>,
+    input: StartExamAttemptInput,
+) -> Result<SessionExamOverviewDto, String> {
+    state.store.start_or_resume_exam_attempt(input)
+}
+
+#[tauri::command]
+fn save_exam_answer(
+    state: State<'_, AppLearningState>,
+    input: SaveExamAnswerInput,
+) -> Result<(), String> {
+    state.store.save_exam_answer(input)
+}
+
+#[tauri::command]
+fn submit_or_expire_exam_attempt(
+    state: State<'_, AppLearningState>,
+    input: SubmitExamAttemptInput,
+) -> Result<ExamResultDto, String> {
+    state.store.submit_or_expire_exam_attempt(input)
+}
+
+#[tauri::command]
+fn get_session_exam_overview(
+    state: State<'_, AppLearningState>,
+    session_id: String,
+) -> Result<SessionExamOverviewDto, String> {
+    state.store.get_session_exam_overview(&session_id)
+}
+
+#[tauri::command]
+fn get_local_ai_runtime_report() -> LocalAiRuntimeReportDto {
+    detect_local_ai_runtime()
+}
+
+#[tauri::command]
+async fn probe_youtube_captions(
+    state: State<'_, AppLearningState>,
+    video_id: String,
+) -> Result<YouTubeCaptionProbeResult, String> {
+    let key = vault_key::load_youtube_api_key(&state.store.vault_dir).unwrap_or(None);
+    tauri::async_runtime::spawn_blocking(move || {
+        youtube_meta::probe_youtube_captions_metadata(&video_id, key.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Caption metadata probe failed: {e}"))
 }
 
 #[cfg(test)]
@@ -353,6 +463,8 @@ pub fn run() {
             get_course_aggregate,
             save_playback_checkpoint,
             record_watched_interval,
+            get_daily_skip_budget,
+            accept_intentional_skip,
             complete_learning_session,
             list_progression_outbox,
             mark_progression_outbox_applied,
@@ -363,6 +475,15 @@ pub fn run() {
             upsert_course_content_ref,
             delete_course_content_ref,
             get_today_learning_overview,
+            save_course_transcript_bundle,
+            get_session_intelligence_bundle,
+            save_exam_coverage_and_assessment,
+            start_or_resume_exam_attempt,
+            save_exam_answer,
+            submit_or_expire_exam_attempt,
+            get_session_exam_overview,
+            get_local_ai_runtime_report,
+            probe_youtube_captions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ME. desktop application");

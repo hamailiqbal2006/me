@@ -98,7 +98,7 @@ describe('Notification timer, deduplication & safe placement engine', () => {
         left: placement.left,
         top: placement.top,
         right: placement.left + placement.width,
-        bottom: placement.top + 68,
+        bottom: placement.top + 58,
       };
       for (const occ of occupied) {
         assert.equal(
@@ -106,6 +106,9 @@ describe('Notification timer, deduplication & safe placement engine', () => {
           false,
           `Overlap detected at ${vp.w}x${vp.h} (${placement.anchor})`
         );
+      }
+      if (vp.w >= 1366) {
+        assert.equal(placement.anchor, 'top-center');
       }
     }
   });

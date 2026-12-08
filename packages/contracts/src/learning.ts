@@ -57,6 +57,8 @@ export type LearningSessionStatus =
   | 'upcoming'
   | 'ready'
   | 'in_progress'
+  | 'exam_ready'
+  | 'exam_active'
   | 'completed'
   | 'missed'
   | 'paused'
@@ -72,7 +74,34 @@ export type MetadataProviderKind =
   | 'youtube_oembed'
   | 'manual';
 
-export const LEARNING_POLICY_VERSION = '2026.03.1.1' as const;
+export const LEARNING_POLICY_VERSION = '2026.03.1.2' as const;
+export const DAILY_INTENTIONAL_SKIP_LIMIT_SEC = 600 as const;
+
+export type CourseDisplayTitle = string;
+
+export interface DailySkipBudgetRecord {
+  readonly courseId: UuidV7;
+  readonly civilDateLocal: LocalDateString;
+  readonly timezoneId: IanaTimezone;
+  readonly limitSec: number;
+  readonly usedSec: number;
+  readonly remainingSec: number;
+  readonly updatedAtUtc: UtcIsoString;
+}
+
+export interface SkippedContentInterval {
+  readonly id: string;
+  readonly courseId: UuidV7;
+  readonly sessionId: UuidV7;
+  readonly civilDateLocal: LocalDateString;
+  readonly sourceVideoId: string;
+  readonly videoId: string;
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly skippedSec: number;
+  readonly reason: 'explicit_skip_control' | 'native_seek_forward';
+  readonly createdAtUtc: UtcIsoString;
+}
 
 /**
  * Typed position union decoupling future PDF/Text sources from YouTube timestamps.
@@ -180,13 +209,29 @@ export interface ScheduledLearningSession extends PlannedLearningSession {
   readonly scheduledDateLocal: LocalDateString;
   readonly scheduledStartUtc: UtcIsoString;
   readonly scheduledEndUtc: UtcIsoString;
+  readonly reservedEndUtc?: UtcIsoString;
+  readonly examDurationSec?: number;
   readonly timezoneId: IanaTimezone;
   readonly state: LearningSessionStatus;
+  readonly sessionMode?: 'adaptive_daily' | 'fixed_legacy';
+  readonly cursorStartSec?: number;
+  readonly cursorStartVideoIndex?: number;
+  readonly targetQuotaSec?: number;
+  readonly uniqueCoveredSec?: number;
+  readonly skippedSec?: number;
   readonly completedAtUtc?: UtcIsoString;
   readonly actualElapsedSec: number;
   readonly verifiedCoverageSec: number;
   readonly coveragePercent: number;
-  readonly assessmentStatus: 'not_implemented' | 'pending' | 'passed';
+  readonly assessmentStatus:
+    | 'not_implemented'
+    | 'pending'
+    | 'ready'
+    | 'in_progress'
+    | 'passed'
+    | 'failed'
+    | 'expired'
+    | 'insufficient_material';
   readonly xpPendingEventId?: string;
 }
 
@@ -227,6 +272,7 @@ export interface GeneratedLearningPlan {
   readonly configHash: string;
   readonly dailyMinutes: number;
   readonly dailyTargetSeconds: number;
+  readonly examDurationMinutes?: number;
   readonly totalDurationSec: number;
   readonly totalSessions: number;
   readonly startDateLocal: LocalDateString;
@@ -299,6 +345,7 @@ export interface LearningContentReference {
 export interface LearningCourseAggregate {
   readonly id: UuidV7;
   readonly title: string;
+  readonly shortTitle?: string;
   readonly sourceKind: LearningSourceKind;
   readonly sourceUrl: string;
   readonly normalizedSourceKey: string;
@@ -314,6 +361,7 @@ export interface LearningCourseAggregate {
   readonly planVersion: number;
   readonly policyVersion: string;
   readonly dailyTargetMinutes: number;
+  readonly examDurationMinutes?: number;
   readonly preferredStartTimeLocal: string;
   readonly selectedWeekdays: readonly WeekdayIndex[];
   readonly startDateLocal: LocalDateString;
@@ -330,6 +378,7 @@ export interface LearningCourseAggregate {
   readonly sessions: readonly ScheduledLearningSession[];
   readonly checkpoints: Readonly<Record<string, LearningPlaybackCheckpoint>>;
   readonly notes: readonly LearningContentReference[];
+  readonly todaySkipAllowance?: DailySkipBudgetRecord;
 }
 
 export interface TodayLearningOverview {
@@ -337,6 +386,7 @@ export interface TodayLearningOverview {
   readonly repairRequiredCount: number;
   readonly nextCourseId?: UuidV7;
   readonly nextCourseTitle?: string;
+  readonly nextCourseShortTitle?: string;
   readonly nextCourseThumbnail?: string;
   readonly nextSessionId?: UuidV7;
   readonly nextSessionTitle?: string;
@@ -348,16 +398,23 @@ export interface TodayLearningOverview {
   readonly courseProgressPercent?: number;
   readonly resumePositionSec?: number;
   readonly notesCount?: number;
+  readonly nextAssessmentStatus?: ScheduledLearningSession['assessmentStatus'];
   readonly todaySessions: readonly {
     readonly courseId: UuidV7;
     readonly courseTitle: string;
+    readonly courseShortTitle?: string;
     readonly sessionId: UuidV7;
     readonly sessionNumber: number;
     readonly totalSessions: number;
     readonly sessionTitle: string;
     readonly scheduledStartUtc: UtcIsoString;
     readonly scheduledEndUtc: UtcIsoString;
+    readonly reservedEndUtc?: UtcIsoString;
     readonly durationMinutes: number;
+    readonly examDurationMinutes?: number;
+    readonly uniqueCoveredSec?: number;
+    readonly targetQuotaSec?: number;
+    readonly assessmentStatus?: ScheduledLearningSession['assessmentStatus'];
     readonly state: LearningSessionStatus;
   }[];
   readonly stats: {

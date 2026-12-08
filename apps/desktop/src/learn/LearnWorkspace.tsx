@@ -1,11 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CourseStatus,
+  ExamResultRecord,
   LearningCourseAggregate,
   ScheduledLearningSession,
   TodayLearningOverview,
 } from '@me/contracts';
-import { formatDisplayDate, formatHumanDuration, formatSecondsClock } from '@me/learn';
+import {
+  computeAuthoritativeResumePoint,
+  formatDisplayDate,
+  formatHumanDuration,
+  formatSecondsClock,
+  getCourseDisplayTitle,
+} from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import { MeIcon } from '../icons/MeIcon';
 import { AddCourseModal } from './AddCourseModal';
@@ -24,6 +31,7 @@ import { LearningPlayerView } from './LearningPlayerView';
 export interface LearnWorkspaceProps {
   readonly requestedCourseId?: string | null;
   readonly requestedSessionId?: string | null;
+  readonly resetHomeNonce?: number;
   readonly onConsumeNavigationRequest?: () => void;
   readonly onNotify?: (
     variant: 'general' | 'learning' | 'achievement' | 'warning' | 'success',
@@ -42,6 +50,8 @@ export interface LearnWorkspaceProps {
   readonly onOverviewRefreshed?: (overview: TodayLearningOverview) => void;
   readonly onOpenLearningSettings?: () => void;
   readonly onPlayingStateChange?: (playing: boolean) => void;
+  readonly onExamStateChange?: (examRunning: boolean) => void;
+  readonly onExamResultRecorded?: (result: ExamResultRecord) => Promise<void> | void;
 }
 
 type LearnFilterTab = Extract<CourseStatus, 'active' | 'completed' | 'paused' | 'archived'> | 'repair_required';
@@ -53,6 +63,7 @@ function needsCourseRepair(course: LearningCourseAggregate): boolean {
 export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   requestedCourseId,
   requestedSessionId,
+  resetHomeNonce = 0,
   onConsumeNavigationRequest,
   onNotify,
   onCancelCourseNotifications,
@@ -60,6 +71,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   onOverviewRefreshed,
   onOpenLearningSettings,
   onPlayingStateChange,
+  onExamStateChange,
+  onExamResultRecorded,
 }) => {
   const [courses, setCourses] = useState<LearningCourseAggregate[]>([]);
   const [overview, setOverview] = useState<TodayLearningOverview | null>(null);
@@ -111,6 +124,18 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     onConsumeNavigationRequest?.();
   }, [loading, onConsumeNavigationRequest, requestedCourseId, requestedSessionId]);
 
+  const prevResetNonceRef = useRef(resetHomeNonce);
+  useEffect(() => {
+    if (resetHomeNonce > 0 && prevResetNonceRef.current !== resetHomeNonce) {
+      prevResetNonceRef.current = resetHomeNonce;
+      setActiveSessionId(null);
+      setSelectedCourseId(null);
+      onPlayingStateChange?.(false);
+      onExamStateChange?.(false);
+      void refreshData();
+    }
+  }, [resetHomeNonce, onPlayingStateChange, onExamStateChange, refreshData]);
+
   const selectedCourse = useMemo(
     () => courses.find((c) => c.id === selectedCourseId) ?? null,
     [courses, selectedCourseId]
@@ -151,6 +176,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             void refreshData();
           }}
           onPlayingStateChange={onPlayingStateChange}
+          onExamStateChange={onExamStateChange}
+          onExamResultRecorded={onExamResultRecorded}
           onRequestRepair={(c) => setRepairTarget(c)}
           onSessionUpdated={async () => {
             await refreshData();
@@ -384,78 +411,90 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
               alignItems: 'stretch',
             }}
           >
-            {continueTarget ? (
-              <div
-                style={{
-                  padding: '24px',
-                  borderRadius: 'var(--radius-major)',
-                  background: 'var(--me-cobalt)',
-                  color: '#FFFFFF',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: '16px',
-                }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div className="type-kicker" style={{ color: 'rgba(255,255,255,0.82)' }}>
-                    UP NEXT · SESSION {String(continueTarget.session.sessionNumber).padStart(2, '0')} OF{' '}
-                    {String(continueTarget.course.totalSessionsCount).padStart(2, '0')}
+            {continueTarget ? (() => {
+              const authResume = computeAuthoritativeResumePoint(continueTarget.course);
+              const isExamReady =
+                continueTarget.session.state === 'exam_ready' ||
+                continueTarget.session.state === 'exam_active' ||
+                continueTarget.session.assessmentStatus === 'ready';
+              return (
+                <div
+                  style={{
+                    padding: '24px',
+                    borderRadius: 'var(--radius-major)',
+                    background: 'var(--me-cobalt)',
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '16px',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div className="type-kicker" style={{ color: 'rgba(255,255,255,0.82)' }}>
+                      {isExamReady ? 'EXAM READY' : 'CONTINUE LEARNING'} · SESSION{' '}
+                      {String(continueTarget.session.sessionNumber).padStart(2, '0')} OF{' '}
+                      {String(continueTarget.course.totalSessionsCount).padStart(2, '0')}
+                    </div>
+                    <h2 className="type-title" style={{ margin: 0, fontSize: '1.42rem', color: '#FFFFFF' }}>
+                      {getCourseDisplayTitle(continueTarget.course)}
+                    </h2>
+                    <div style={{ fontSize: '0.92rem', color: 'rgba(255,255,255,0.9)' }}>
+                      {continueTarget.session.title}
+                    </div>
+                    <div className="type-mono" style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.8)' }}>
+                      {formatDisplayDate(continueTarget.session.scheduledDateLocal)} · {continueTarget.course.preferredStartTimeLocal} ·{' '}
+                      {isExamReady
+                        ? '30Q Grounded Exam Ready (15m)'
+                        : authResume.positionSec > (continueTarget.session.segments[0]?.startSec ?? 0)
+                          ? `Resume at ${formatSecondsClock(authResume.positionSec)}`
+                          : `${continueTarget.course.dailyTargetMinutes}m study + ${continueTarget.course.examDurationMinutes ?? 15}m exam`}
+                    </div>
                   </div>
-                  <h2 className="type-title" style={{ margin: 0, fontSize: '1.42rem', color: '#FFFFFF' }}>
-                    {continueTarget.course.title}
-                  </h2>
-                  <div style={{ fontSize: '0.92rem', color: 'rgba(255,255,255,0.9)' }}>
-                    {continueTarget.session.title}
-                  </div>
-                  <div className="type-mono" style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.8)' }}>
-                    {formatDisplayDate(continueTarget.session.scheduledDateLocal)} · {continueTarget.course.preferredStartTimeLocal} ·{' '}
-                    {continueTarget.course.checkpoints[continueTarget.session.id]
-                      ? `Resume at ${formatSecondsClock(continueTarget.course.checkpoints[continueTarget.session.id].positionSec)}`
-                      : formatHumanDuration(continueTarget.session.totalDurationSec)}
-                  </div>
-                </div>
 
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    data-testid="hero-start-session-btn"
-                    onClick={() => {
-                      setSelectedCourseId(continueTarget.course.id);
-                      setActiveSessionId(continueTarget.session.id);
-                    }}
-                    style={{
-                      padding: '10px 18px',
-                      borderRadius: '12px',
-                      border: 'none',
-                      background: '#FFFFFF',
-                      color: '#111111',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {continueTarget.course.checkpoints[continueTarget.session.id]
-                      ? 'Resume Session'
-                      : 'Start Session'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCourseId(continueTarget.course.id)}
-                    style={{
-                      padding: '10px 16px',
-                      borderRadius: '12px',
-                      border: '1px solid rgba(255,255,255,0.35)',
-                      background: 'transparent',
-                      color: '#FFFFFF',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    View Syllabus
-                  </button>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      data-testid="hero-start-session-btn"
+                      onClick={() => {
+                        setSelectedCourseId(continueTarget.course.id);
+                        setActiveSessionId(continueTarget.session.id);
+                      }}
+                      style={{
+                        padding: '10px 18px',
+                        borderRadius: '12px',
+                        border: 'none',
+                        background: '#FFFFFF',
+                        color: '#111111',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {isExamReady
+                        ? 'Start 15m Exam'
+                        : authResume.positionSec > (continueTarget.session.segments[0]?.startSec ?? 0)
+                          ? 'Resume Learning'
+                          : 'Continue Learning'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCourseId(continueTarget.course.id)}
+                      style={{
+                        padding: '10px 16px',
+                        borderRadius: '12px',
+                        border: '1px solid rgba(255,255,255,0.35)',
+                        background: 'transparent',
+                        color: '#FFFFFF',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Syllabus
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ) : (
+              );
+            })() : (
               <div
                 style={{
                   padding: '24px',
@@ -632,13 +671,22 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
               >
                 {filteredCourses.map((c) => {
                   const isRepair = needsCourseRepair(c);
-                  const nextSess =
-                    c.sessions.find((s) => s.state === 'in_progress' || s.state === 'ready') ??
-                    c.sessions.find((s) => s.state !== 'completed');
+                  const auth = computeAuthoritativeResumePoint(c);
+                  const nextSess = auth.session;
+                  const shortName = getCourseDisplayTitle(c);
+                  const isExamWaiting =
+                    nextSess?.state === 'exam_ready' ||
+                    nextSess?.state === 'exam_active' ||
+                    nextSess?.assessmentStatus === 'ready';
                   return (
-                    <div
+                    <button
                       key={c.id}
+                      type="button"
                       data-testid={`course-card-${c.id}`}
+                      onClick={() => {
+                        if (isRepair) setRepairTarget(c);
+                        else setSelectedCourseId(c.id);
+                      }}
                       style={{
                         padding: '18px',
                         borderRadius: 'var(--radius-secondary)',
@@ -649,15 +697,17 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
-                        gap: '14px',
+                        gap: '12px',
+                        textAlign: 'left',
+                        cursor: 'pointer',
                       }}
                     >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
                         <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
                           {c.thumbnailUrl && (
                             <img
                               src={c.thumbnailUrl}
-                              alt={c.title}
+                              alt={shortName}
                               style={{
                                 width: 68,
                                 height: 38,
@@ -667,12 +717,12 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                               }}
                             />
                           )}
-                          <div style={{ minWidth: 0 }}>
-                            <div className="type-kicker" style={{ color: isRepair ? 'var(--me-vermilion)' : 'var(--ink-muted)' }}>
-                              {c.channelName} · {isRepair ? 'NEEDS REPAIR' : `${c.dailyTargetMinutes}M/DAY`}
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="type-kicker" style={{ color: isRepair ? 'var(--me-vermilion)' : isExamWaiting ? 'var(--accent-complete)' : 'var(--ink-muted)' }}>
+                              {c.channelName} · {isRepair ? 'NEEDS REPAIR' : isExamWaiting ? 'EXAM READY' : `${c.dailyTargetMinutes}M + ${c.examDurationMinutes ?? 15}M`}
                             </div>
                             <h3 className="type-title" style={{ margin: '2px 0 0', fontSize: '1.05rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {c.title}
+                              {shortName}
                             </h3>
                           </div>
                         </div>
@@ -703,39 +753,16 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <MeButton
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setSelectedCourseId(c.id)}
-                        >
-                          Open Course
-                        </MeButton>
-                        {isRepair ? (
-                          <MeButton
-                            variant="primary"
-                            size="sm"
-                            onClick={() => setRepairTarget(c)}
-                          >
-                            Verify & Repair
-                          </MeButton>
-                        ) : (
-                          nextSess && (
-                            <MeButton
-                              variant="learn"
-                              size="sm"
-                              icon="play"
-                              onClick={() => {
-                                setSelectedCourseId(c.id);
-                                setActiveSessionId(nextSess.id);
-                              }}
-                            >
-                              {c.checkpoints[nextSess.id] ? 'Resume' : 'Study'}
-                            </MeButton>
-                          )
-                        )}
+                      <div className="type-caption" style={{ color: isRepair ? 'var(--me-vermilion)' : 'var(--accent-learn)', fontWeight: 700, fontSize: '0.8rem' }}>
+                        {isRepair
+                          ? 'Verify & Repair →'
+                          : isExamWaiting
+                            ? 'Open Course · Exam Ready →'
+                            : nextSess
+                              ? `Session ${String(nextSess.sessionNumber).padStart(2, '0')} · ${auth.positionSec > (nextSess.segments[0]?.startSec ?? 0) ? `Resume ${formatSecondsClock(auth.positionSec)}` : 'Open →'}`
+                              : 'Completed · Open →'}
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -756,7 +783,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
           onNotify?.(
             'learning',
             'Course scheduled.',
-            `${created.title} · ${created.totalSessionsCount} sessions ready.`,
+            `${getCourseDisplayTitle(created)} · ${created.totalSessionsCount} sessions ready.`,
             { dedupeKey: `course:created:${created.id}`, durationMs: 4200 }
           );
           void refreshData();
@@ -772,7 +799,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
           onNotify?.(
             'success',
             'Course verified & repaired.',
-            `${repaired.title} rebuilt (${repaired.totalSessionsCount} sessions).`,
+            `${getCourseDisplayTitle(repaired)} rebuilt (${repaired.totalSessionsCount} sessions).`,
             { dedupeKey: `course:repaired:${repaired.id}`, durationMs: 4000 }
           );
           void refreshData();

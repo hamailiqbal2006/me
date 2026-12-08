@@ -1,0 +1,72 @@
+{
+  "isolatedVault": "C:\\Users\\ANNIHI~1\\AppData\\Local\\Temp\\me_qa_phase0312_1796730491625",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "assertions": {
+    "combined45MinSummary": "56 sessions · 30 min learning + 15 min exam = 45 min totalEstimated Finish: 1 Feb 2027",
+    "todayScheduleOrder": [
+      "07:30",
+      "09:00",
+      "11:30",
+      "14:00",
+      "17:00",
+      "19:30"
+    ],
+    "floatingToast": {
+      "anchor": "top-center",
+      "top": 36,
+      "left": 551,
+      "bottom": 95
+    },
+    "saveCheckpointRemoved": true,
+    "afterSkip": {
+      "skipBtnLabel": "Skip +1m · 9m 0s left",
+      "readoutAfterSkip": "00:01:00 / 00:31:00",
+      "coverageAfterSkip": "0%"
+    },
+    "examTimerRecovery": {
+      "timerBeforeRestart": "00:14:56",
+      "timerAfterRestart": "00:14:48"
+    },
+    "examScorePercent": "90%"
+  },
+  "viewports": [
+    {
+      "w": 1920,
+      "h": 1080,
+      "overflowX": false
+    },
+    {
+      "w": 1440,
+      "h": 900,
+      "overflowX": false
+    },
+    {
+      "w": 1366,
+      "h": 768,
+      "overflowX": false
+    },
+    {
+      "w": 1280,
+      "h": 800,
+      "overflowX": false
+    },
+    {
+      "w": 1024,
+      "h": 768,
+      "overflowX": false
+    },
+    {
+      "w": 683,
+      "h": 768,
+      "overflowX": false
+    },
+    {
+      "w": 480,
+      "h": 520,
+      "overflowX": false
+    }
+  ]
+}

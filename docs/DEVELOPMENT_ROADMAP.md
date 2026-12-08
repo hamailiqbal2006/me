@@ -1,7 +1,7 @@
 # ME. — Development Roadmap
 
 **Methodology:** Contract-First Functional Vertical Slices  
-**Current Phase:** Phase 03.1 — YouTube Learning Workspace & Functional Learning Engine *(Implemented; character progression art deferred cleanly)*  
+**Current Phase:** Phase 03.1.2 — Intelligent Learning, Adaptive Sessions, Grounded Examinations & Complete UX Simplification *(Implemented & E2E verified; character progression art deferred cleanly)*  
 
 ---
 
@@ -24,3 +24,5 @@
 | **09** | **Personal Usage Trial (Dogfooding)** | Daily real-world personal operation across Windows & Android; balance tuning, recovery edge-case refinement, and stability hardening. | Personal readiness sign-off for v1.0 baseline. |
 
 *Phase `03.1.1` Note (2026-12-08):* Phase `03.1` (`LEARN.`) was reconstructed and hardened as Phase `03.1.1` (automatic `YT.Player` duration verification, `fixed_duration` vs `target_deadline` mode separation, strict `min(2s, 1%)` completion gating, encrypted v1->v2 DB repair migration + `progression_outbox`, App-shell non-overlapping auto-dismissing notifications, and Settings `YouTube Integration`) prior to proceeding to PDF/Chronos or resuming deferred Phase `02.2B` character artwork.
+
+*Phase `03.1.2` Note (2026-12-08):* Delivered adaptive sessions (`30m` unique coverage + `15m` exam = `45m` reservations), shared `600s` daily skip allowance with automatic session extension & downstream cursor recalculation, short course titles, chronological `Today's schedule`, lecture-grounded 30Q MCQ examinations (`INSUFFICIENT_MATERIAL` fail-closed refusal + persistent UTC timer + `+20`/`+30 XP` & `0 XP` practice mode), SQLCipher schema v3 migration, and restored top-centre non-overlapping notifications (`docs/qa/phase-03.1.2/`).

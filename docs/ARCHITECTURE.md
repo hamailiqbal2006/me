@@ -169,3 +169,8 @@ d:\ME\
 ```
 
 *Strict Policy:* All desktop, mobile, and contract code resides inside this single `d:\ME` root. No `ME-v2`, `new-frontend`, or parallel repositories may ever be created.
+
+### Phase `03.1.2` Runtime Extensions
+- **`@me/learn` Additions:** `courseDisplay.ts` (`shortTitle`), `skipAllowance.ts` (`600s` shared daily skip budget + snap-back), `adaptiveSession.ts` (boundary extension & downstream cursor shift), `transcriptParser.ts` (`.srt`/`.vtt`/notes parser & prompt-injection sanitization), `coverageAlignment.ts` (strict skipped-interval exclusion), `assessmentGenerator.ts` (30Q grounded MCQ synthesizer/verifier + fail-closed `insufficient_grounded_material`), and `examEngine.ts` (persistent UTC+monotonic timer, `20`/`30 XP` & `0 XP` practice grading).
+- **SQLCipher Schema v3 & Rust Core (`apps/desktop/src-tauri/`):** `0003_adaptive_sessions_and_assessments.sql` (`migrations.rs` with pre-transaction `PRAGMA foreign_keys = OFF` and post-commit `PRAGMA foreign_key_check`), `exam_store.rs` (transcript bundles, exam attempts/answers/results, `detect_local_ai_runtime`), and `youtube_meta.rs` (`probe_youtube_captions_metadata`).
+- **Frontend Loop (`apps/desktop/src/`):** `ExamSessionView.tsx` (`WATCH -> EXAM -> RESULT -> CONTINUE / FINISH`), simplified `LearningPlayerView.tsx` (`Skip +1m` without `Save Checkpoint`), unified chronological `TodayWorkspace.tsx` schedule, and restored `[role="dialog"]`-aware top-centre floating notifications (`NotificationSystem.tsx`).

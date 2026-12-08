@@ -22,6 +22,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0002_learning_integrity_and_repair",
         sql: include_str!("../migrations/0002_learning_integrity_and_repair.sql"),
     },
+    Migration {
+        version: 3,
+        name: "0003_adaptive_sessions_and_assessments",
+        sql: include_str!("../migrations/0003_adaptive_sessions_and_assessments.sql"),
+    },
 ];
 
 fn epoch_utc_iso_now() -> String {
@@ -98,6 +103,11 @@ pub fn open_and_migrate(db_path: &Path, key: &SealedHexKey) -> Result<Connection
             .map_err(|e| format!("Failed backing up encrypted DB before migration: {e}"))?;
     }
 
+    if !pending.is_empty() {
+        conn.execute_batch("PRAGMA foreign_keys = OFF;")
+            .map_err(|e| format!("Failed toggling foreign_keys before migration: {e}"))?;
+    }
+
     for mig in pending {
         let tx = conn
             .unchecked_transaction()
@@ -111,6 +121,22 @@ pub fn open_and_migrate(db_path: &Path, key: &SealedHexKey) -> Result<Connection
         .map_err(|e| format!("Recording migration {} failed: {e}", mig.name))?;
         tx.commit()
             .map_err(|e| format!("Committing migration {} failed: {e}", mig.name))?;
+    }
+
+    conn.execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(|e| format!("Failed re-enabling foreign_keys post-migration: {e}"))?;
+    let fk_violations: Vec<String> = conn
+        .prepare("PRAGMA foreign_key_check;")
+        .and_then(|mut stmt| {
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .and_then(|rows| rows.collect())
+        })
+        .map_err(|e| format!("Foreign key integrity check failed after migration: {e}"))?;
+    if !fk_violations.is_empty() {
+        return Err(format!(
+            "Foreign key check reported violations after migration: {}",
+            fk_violations.join(", ")
+        ));
     }
 
     Ok(conn)

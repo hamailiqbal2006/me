@@ -20,6 +20,7 @@ const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 export const PRACTICAL_DAILY_WARNING_MINUTES = 240; // 4 hours default soft threshold
+export const DEFAULT_EXAM_DURATION_MINUTES = 15;
 
 export function isValidLocalDateString(dateStr: string): boolean {
   if (!DATE_RE.test(dateStr)) return false;
@@ -192,6 +193,7 @@ export function analyzeDeadlineFeasibility(params: {
   readonly preferredTimeLocal: string;
   readonly timezoneId: IanaTimezone;
   readonly practicalDailyWarningMinutes?: number;
+  readonly examDurationMinutes?: number;
 }): DeadlineAnalysis {
   const warnMin = params.practicalDailyWarningMinutes ?? PRACTICAL_DAILY_WARNING_MINUTES;
   if (!isValidLocalDateString(params.startDateLocal) || !isValidLocalDateString(params.targetDateLocal)) {
@@ -244,30 +246,31 @@ export function analyzeDeadlineFeasibility(params: {
 
   const requiredDailySeconds = Math.ceil(params.totalDurationSec / dates.length);
   const requiredDailyMinutes = Math.ceil(requiredDailySeconds / 60);
+  const examSec = Math.max(0, Math.round(params.examDurationMinutes ?? DEFAULT_EXAM_DURATION_MINUTES)) * 60;
 
-  // Check whether daily duration physically exceeds a civil day or runs past deadline day
+  // Check whether daily study + exam duration physically exceeds a civil day or runs past deadline day
   const lastDate = dates[dates.length - 1];
   const lastStartUtc = resolveLocalDateTimeToUtcIso(
     lastDate,
     params.preferredTimeLocal,
     params.timezoneId
   );
-  const lastEndUtc = new Date(Date.parse(lastStartUtc) + requiredDailySeconds * 1000).toISOString();
+  const lastEndUtc = new Date(Date.parse(lastStartUtc) + (requiredDailySeconds + examSec) * 1000).toISOString();
   const lastEndLocalDate = getCivilDateInTimezone(lastEndUtc, params.timezoneId);
 
   const hardInfeasible =
-    requiredDailySeconds > 86400 ||
+    requiredDailySeconds + examSec > 86400 ||
     lastEndLocalDate > params.targetDateLocal;
 
   let infeasibilityReason: string | undefined;
   let missingDaysNeeded: number | undefined;
 
-  if (requiredDailySeconds > 86400) {
-    const minDays = Math.ceil(params.totalDurationSec / 86400);
+  if (requiredDailySeconds + examSec > 86400) {
+    const minDays = Math.ceil(params.totalDurationSec / Math.max(1, 86400 - examSec));
     missingDaysNeeded = Math.max(1, minDays - dates.length);
-    infeasibilityReason = `Requires ${Math.round(requiredDailyMinutes / 60)}h+ per session across ${dates.length} study day(s), exceeding 24 hours per day.`;
+    infeasibilityReason = `Requires ${Math.round(requiredDailyMinutes / 60)}h+ per session plus exam across ${dates.length} study day(s), exceeding 24 hours per day.`;
   } else if (lastEndLocalDate > params.targetDateLocal) {
-    infeasibilityReason = `Starting at ${params.preferredTimeLocal} on ${formatDisplayDate(lastDate)}, a ${requiredDailyMinutes}-minute session spills past midnight beyond ${formatDisplayDate(params.targetDateLocal)}.`;
+    infeasibilityReason = `Starting at ${params.preferredTimeLocal} on ${formatDisplayDate(lastDate)}, a ${requiredDailyMinutes}-minute session + exam spills past midnight beyond ${formatDisplayDate(params.targetDateLocal)}.`;
   }
 
   return {
@@ -292,7 +295,7 @@ export interface ExistingCommitmentSlot {
 export function detectScheduleConflicts(
   sessions: readonly Pick<
     ScheduledLearningSession,
-    'scheduledDateLocal' | 'scheduledStartUtc' | 'scheduledEndUtc' | 'timezoneId'
+    'scheduledDateLocal' | 'scheduledStartUtc' | 'scheduledEndUtc' | 'reservedEndUtc' | 'timezoneId'
   >[],
   existingCommitments: readonly ExistingCommitmentSlot[],
   targetCompletionDateLocal?: LocalDateString
@@ -300,7 +303,7 @@ export function detectScheduleConflicts(
   const conflicts: ScheduleConflict[] = [];
   for (const s of sessions) {
     const sStart = Date.parse(s.scheduledStartUtc);
-    const sEnd = Date.parse(s.scheduledEndUtc);
+    const sEnd = Date.parse(s.reservedEndUtc ?? s.scheduledEndUtc);
     for (const ex of existingCommitments) {
       const eStart = Date.parse(ex.startUtc);
       const eEnd = Date.parse(ex.endUtc);
@@ -308,7 +311,7 @@ export function detectScheduleConflicts(
         conflicts.push({
           scheduledDateLocal: s.scheduledDateLocal,
           requestedStartUtc: s.scheduledStartUtc,
-          requestedEndUtc: s.scheduledEndUtc,
+          requestedEndUtc: s.reservedEndUtc ?? s.scheduledEndUtc,
           conflictingTitle: ex.title,
           conflictingCourseId: ex.courseId,
           kind: ex.kind ?? 'course_overlap',
@@ -317,12 +320,13 @@ export function detectScheduleConflicts(
     }
 
     if (s.timezoneId && Number.isFinite(sEnd)) {
-      const endLocalDate = getCivilDateInTimezone(s.scheduledEndUtc, s.timezoneId);
+      const effectiveEndIso = s.reservedEndUtc ?? s.scheduledEndUtc;
+      const endLocalDate = getCivilDateInTimezone(effectiveEndIso, s.timezoneId);
       if (targetCompletionDateLocal && endLocalDate > targetCompletionDateLocal) {
         conflicts.push({
           scheduledDateLocal: s.scheduledDateLocal,
           requestedStartUtc: s.scheduledStartUtc,
-          requestedEndUtc: s.scheduledEndUtc,
+          requestedEndUtc: effectiveEndIso,
           conflictingTitle: `Ends after target deadline (${formatDisplayDate(targetCompletionDateLocal)})`,
           kind: 'past_deadline',
         });
@@ -330,14 +334,72 @@ export function detectScheduleConflicts(
         conflicts.push({
           scheduledDateLocal: s.scheduledDateLocal,
           requestedStartUtc: s.scheduledStartUtc,
-          requestedEndUtc: s.scheduledEndUtc,
-          conflictingTitle: `Session crosses midnight into ${formatDisplayDate(endLocalDate)}`,
+          requestedEndUtc: effectiveEndIso,
+          conflictingTitle: `Session + exam crosses midnight into ${formatDisplayDate(endLocalDate)}`,
           kind: 'day_overflow',
         });
       }
     }
   }
   return conflicts;
+}
+
+export function suggestConflictFreeTimeSlots(params: {
+  readonly sampleDatesLocal: readonly LocalDateString[];
+  readonly timezoneId: IanaTimezone;
+  readonly blockDurationSec: number;
+  readonly existingCommitments: readonly ExistingCommitmentSlot[];
+  readonly preferredTimeLocal?: string;
+}): string[] {
+  const candidates = [
+    params.preferredTimeLocal,
+    '07:30',
+    '09:00',
+    '12:30',
+    '16:00',
+    '18:00',
+    '19:00',
+    '20:15',
+    '21:00',
+    '21:30',
+  ].filter((t): t is string => Boolean(t && isValidTime24h(t)));
+
+  const uniqueTimes = [...new Set(candidates)];
+  const free: string[] = [];
+  const sampleDates = params.sampleDatesLocal.slice(0, 7);
+
+  for (const time of uniqueTimes) {
+    let blocked = false;
+    for (const dateLocal of sampleDates) {
+      const startIso = resolveLocalDateTimeToUtcIso(dateLocal, time, params.timezoneId);
+      const endIso = new Date(Date.parse(startIso) + params.blockDurationSec * 1000).toISOString();
+      if (getCivilDateInTimezone(endIso, params.timezoneId) > dateLocal) {
+        blocked = true;
+        break;
+      }
+      const hits = detectScheduleConflicts(
+        [
+          {
+            scheduledDateLocal: dateLocal,
+            scheduledStartUtc: startIso,
+            scheduledEndUtc: endIso,
+            reservedEndUtc: endIso,
+            timezoneId: params.timezoneId,
+          },
+        ],
+        params.existingCommitments
+      );
+      if (hits.length > 0) {
+        blocked = true;
+        break;
+      }
+    }
+    if (!blocked) {
+      free.push(time);
+    }
+    if (free.length >= 3) break;
+  }
+  return free;
 }
 
 export function computePlanConfigHash(params: {
@@ -382,6 +444,7 @@ export function buildAuthoritativeLearningPlan(params: {
   readonly dailyMinutes: number;
   readonly segmentationMode?: 'fixed_duration' | 'chapter_assisted';
   readonly startSessionNumber?: number;
+  readonly examDurationMinutes?: number;
   readonly existingCommitments?: readonly ExistingCommitmentSlot[];
   readonly nowLocalDate?: LocalDateString;
   readonly nowUtcIso?: UtcIsoString;
@@ -429,6 +492,7 @@ export function buildAuthoritativeLearningPlan(params: {
       selectedWeekdays: config.selectedWeekdays,
       preferredTimeLocal: config.preferredTimeLocal,
       timezoneId: config.timezoneId,
+      examDurationMinutes: params.examDurationMinutes,
     });
     if (!deadlineAnalysis.feasible || deadlineAnalysis.requiredDailySeconds <= 0) {
       throw new RangeError(
@@ -451,6 +515,7 @@ export function buildAuthoritativeLearningPlan(params: {
         selectedWeekdays: config.selectedWeekdays,
         preferredTimeLocal: config.preferredTimeLocal,
         timezoneId: config.timezoneId,
+        examDurationMinutes: params.examDurationMinutes,
       });
     }
   }
@@ -461,9 +526,14 @@ export function buildAuthoritativeLearningPlan(params: {
     preferChapterBoundaries: params.segmentationMode === 'chapter_assisted',
   });
 
+  const examDurationMinutes = Math.max(
+    0,
+    Math.round(params.examDurationMinutes ?? DEFAULT_EXAM_DURATION_MINUTES)
+  );
   const plan = generateLearningSchedule(params.courseId, params.planId, plannedSessions, config, {
     dailyMinutes: effectiveDailyMin,
     dailyTargetSeconds: effectiveDailySec,
+    examDurationMinutes,
     segmentationMode: params.segmentationMode,
     existingCommitments: params.existingCommitments,
     nowLocalDate: todayLocal,
@@ -499,6 +569,7 @@ export function generateLearningSchedule(
   options: {
     dailyMinutes: number;
     dailyTargetSeconds?: number;
+    examDurationMinutes?: number;
     segmentationMode?: 'fixed_duration' | 'chapter_assisted';
     existingCommitments?: readonly ExistingCommitmentSlot[];
     nowLocalDate?: LocalDateString;
@@ -526,6 +597,12 @@ export function generateLearningSchedule(
   let cursorDate = config.startDateLocal;
   const referenceToday = options.nowLocalDate ?? config.startDateLocal;
 
+  const examDurationMinutes = Math.max(
+    0,
+    Math.round(options.examDurationMinutes ?? DEFAULT_EXAM_DURATION_MINUTES)
+  );
+  const examDurationSec = examDurationMinutes * 60;
+
   let guardDays = 0;
   for (const session of plannedSessions) {
     while (!weekdaySet.has(getWeekdayForLocalDate(cursorDate))) {
@@ -541,11 +618,14 @@ export function generateLearningSchedule(
       config.preferredTimeLocal,
       config.timezoneId
     );
-    const endUtc = new Date(Date.parse(startUtc) + session.totalDurationSec * 1000).toISOString();
+    const studyEndMs = Date.parse(startUtc) + session.totalDurationSec * 1000;
+    const endUtc = new Date(studyEndMs).toISOString();
+    const reservedEndUtc = new Date(studyEndMs + examDurationSec * 1000).toISOString();
 
     const initialState: ScheduledLearningSession['state'] =
       cursorDate <= referenceToday && scheduled.length === 0 ? 'ready' : 'upcoming';
 
+    const firstSeg = session.segments[0];
     const sessionId = `${planId}_s${session.sessionNumber}`;
     scheduled.push({
       ...session,
@@ -559,12 +639,20 @@ export function generateLearningSchedule(
       scheduledDateLocal: cursorDate,
       scheduledStartUtc: startUtc,
       scheduledEndUtc: endUtc,
+      reservedEndUtc,
+      examDurationSec,
       timezoneId: config.timezoneId,
       state: initialState,
+      sessionMode: 'adaptive_daily',
+      cursorStartSec: firstSeg?.startSec ?? 0,
+      cursorStartVideoIndex: 0,
+      targetQuotaSec: session.totalDurationSec,
+      uniqueCoveredSec: 0,
+      skippedSec: 0,
       actualElapsedSec: 0,
       verifiedCoverageSec: 0,
       coveragePercent: 0,
-      assessmentStatus: 'not_implemented',
+      assessmentStatus: examDurationMinutes > 0 ? 'pending' : 'not_implemented',
     });
 
     cursorDate = addDaysToLocalDate(cursorDate, 1);
@@ -594,6 +682,7 @@ export function generateLearningSchedule(
     configHash: options.configHash ?? '',
     dailyMinutes: options.dailyMinutes,
     dailyTargetSeconds: options.dailyTargetSeconds ?? options.dailyMinutes * 60,
+    examDurationMinutes,
     totalDurationSec,
     totalSessions: scheduled.length,
     startDateLocal: config.startDateLocal,

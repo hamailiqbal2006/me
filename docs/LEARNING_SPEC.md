@@ -1,8 +1,8 @@
 # ME. — Functional Learning Engine & Workspace Specification
 
-**Phase:** `03.1.1 — Complete Learning System Reconstruction, Logic Stabilization & Premium UX Correction`  
+**Phase:** `03.1.2 — Intelligent Learning, Adaptive Sessions, Grounded Examinations & Complete UX Simplification`  
 **Canonical Project Root:** `d:\ME`  
-**Status:** Verified (Desktop — Windows Tauri v2 + Encrypted SQLCipher)  
+**Status:** Verified (Desktop — Windows Tauri v2 + Encrypted SQLCipher Schema v3)  
 
 ---
 
@@ -84,3 +84,26 @@ Zero DOM/browser/database coupling; 100% unit and property tested (`node --test`
   - `CourseRepairModal.tsx`: Guided repair workflow re-verifying corrupted or unverified courses from YouTube, comparing before/after lengths, revoking invalid claims cleanly, and preserving study notes.
   - `CourseDetailView.tsx`: Primary `Resume Study` CTA + single `Manage` menu (`Adjust Schedule`, `Rename`, `Pause`, `Archive`, `Delete`), windowed sessions, and study notes.
   - `LearningPlayerView.tsx`: Unobstructed `16:9` official `YT.Player`, runtime duration cross-check against saved plan, monotonic telemetry + `writeSeq` saving badge, seek-skip rejection, below-player boundary notice, and `SESSION COMPLETE.` view.
+
+---
+
+## 5. Phase `03.1.2` — Adaptive Sessions, 10-Minute Daily Skip Allowance & Grounded Examination Loop
+
+Phase `03.1.2` simplifies daily learning strictly around **`WATCH -> EXAM -> RESULT -> CONTINUE OR FINISH`** without forcing manual telemetry management, while eliminating unfair rigid-session friction and ungrounded quiz questions.
+
+### 5.1 Simplified Course Identity & Calendar Scheduling (`packages/learn/src/courseDisplay.ts`, `scheduler.ts`)
+- **Concise Short Course Names:** Every course stores an automatically derived readable `shortTitle` alongside its canonical full source `title` (editable on import, e.g., `Harvard CS50 AI`, `AI & Automation`), rendered cleanly across `TODAY.` schedule rows, `LEARN.` cards, and compact top-centre notifications without overlapping metadata.
+- **Combined 45-Minute Study + Exam Reservations (`LEARNING_POLICY_VERSION = '2026.03.1.2'`):** Daily calendar blocks reserve **`targetQuotaSec + 15m exam`** (`30m + 15m = 45m` total by default, persisted as `exam_duration_minutes = 15`, `reserved_end_utc`). `scheduler.ts` (`suggestConflictFreeTimeSlots`) detects 45-minute calendar overlaps (such as conflicting with an existing `19:30–20:15` block when adding a second course at `19:45`) and proposes non-overlapping slots directly inside `AddCourseModal.tsx`.
+- **Unified Chronological `Today's schedule` (`TodayWorkspace.tsx`, `learn_store.rs`):** Both native `get_today_learning_overview` (`scheduled_start_utc ASC`) and `TodayWorkspace` sort learning blocks alongside scheduled Focus/Task blocks cleanly by clock time (`07:30 -> 09:00 -> 11:30 -> 14:00 -> 17:00 -> 19:30`) with synchronized status, short titles, and exact resume points.
+
+### 5.2 Shared 10-Minute Daily Skip Allowance & Adaptive Boundaries (`skipAllowance.ts`, `adaptiveSession.ts`, `learn_store.rs`)
+- **Shared Daily Budget (`DAILY_INTENTIONAL_SKIP_LIMIT_SEC = 600`):** Users receive a **single shared `600s` (10-minute)** daily intentional skip budget per course per civil study day (not per segment/button tap), persisted atomically in `daily_skip_budgets` and `skipped_intervals`.
+- **Automatic Boundary Extension & Cursor Cascade:** Intentionally skipping up to `600s` (either via the player `Skip +1m · Xm Ys left` control or native forward player seek within the remaining budget) marks `[startSec, endSec)` in `skipped_intervals`, preserves `uniqueCoveredSec = 0` for the skipped portion, **extends the active session's upper video boundary** (`00:30:00 -> 00:31:00`) so the user still absorbs **full `30m` unique content**, and updates `cursorStartSec` + `regenerateFutureSessions` so tomorrow's sessions shift seamlessly with zero orphaned gaps. Exceeding the 10-minute budget snaps the player cleanly back (`snapBackSec`) without losing progress.
+
+### 5.3 Lecture-Grounded 30-Question Examination & Fail-Closed Refusal (`packages/contracts/src/assessment.ts`, `transcriptParser.ts`, `coverageAlignment.ts`, `assessmentGenerator.ts`, `examEngine.ts`, `exam_store.rs`)
+- **Strict Grounding First (Zero Fabrication):** Immediately upon completing unique session coverage (`state -> exam_ready`), ME checks watched-only transcript coverage (`ExamCoverageSnapshot`) via `coverageAlignment.ts`, strictly **excluding** `skipped_intervals`, unreached video timestamps, and future sessions.
+  - **YouTube Platform Boundary:** Official YouTube Data API v3 `captions.download` requires channel-owner OAuth; third-party courses cannot legally fetch captions with an API key alone (`probe_youtube_captions_metadata` reports `captions_unavailable_via_api` accurately). Instead, `ExamSessionView` accepts user-imported `.srt`/`.vtt`/creator transcripts or study notes, sanitizing delimiter/instruction payloads (`transcriptParser.ts`) and refusing fail-closed (`INSUFFICIENT_MATERIAL`) when grounded material is missing rather than fabricating questions.
+- **Assessment Engine & Anti-Farming Progression Rules:**
+  - Builds **`30` grounded MCQs** (`EXAM_QUESTION_COUNT = 30`) under a **`15:00` countdown** (`DAILY_EXAM_DURATION_SEC = 900`) anchored to both UTC `deadlineAtUtc` and monotonic elapsed duration, surviving app restarts (`exam_attempts`, `exam_answers`) and auto-submitting expired deadlines cleanly on recovery.
+  - **Keyboard-Driven Clean Exam UX (`ExamSessionView.tsx`):** Single question focus with `1–4` / `A–D`, `F` flag, arrow navigation, top bar timer + progress count, early-submit confirmation (`Submit Exam Now`), and post-submit **`RESULT.`** (`PASS >= 70%`, `MASTERED >= 90%`) with clickable lecture timestamp answer review (`Watch HH:MM:SS`) plus **`Continue Learning`** or **`Finish for Today`**.
+  - **Authoritative XP Synchronization (`@me/progression` + `mockTodayService.ts` + `progression_outbox`):** Passing (`70%–89%`) awards **`+20 XP`**, distinction (`>= 90%`) awards **`+30 XP`** (non-stacking upgrade delta only, max 2 graded assessments/day, additional retries switch to **`0 XP` practice mode**).

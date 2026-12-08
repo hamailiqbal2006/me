@@ -10,6 +10,9 @@ import {
   formatDisplayDate,
   formatHumanDuration,
   formatSecondsClock,
+  getCourseDisplayTitle,
+  sanitizeShortCourseTitle,
+  suggestShortCourseTitle,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import {
@@ -53,6 +56,10 @@ function sessionStatusLabel(state: ScheduledLearningSession['state']): {
       return { label: 'COMPLETED', bg: 'var(--notif-tint-mineral)', color: 'var(--accent-complete)' };
     case 'in_progress':
       return { label: 'IN PROGRESS', bg: 'var(--notif-tint-cobalt)', color: 'var(--accent-learn)' };
+    case 'exam_ready':
+      return { label: 'EXAM READY', bg: 'var(--notif-tint-mineral)', color: 'var(--accent-complete)' };
+    case 'exam_active':
+      return { label: 'EXAM ACTIVE', bg: 'var(--notif-tint-champagne)', color: 'var(--accent-prestige)' };
     case 'ready':
       return { label: 'READY', bg: 'var(--notif-tint-cobalt)', color: 'var(--accent-learn)' };
     case 'missed':
@@ -75,6 +82,9 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
   const [manageOpen, setManageOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState(course.title);
+  const [draftShortTitle, setDraftShortTitle] = useState(
+    course.shortTitle ?? suggestShortCourseTitle(course.title)
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
   const [planDailyMin, setPlanDailyMin] = useState(course.dailyTargetMinutes);
@@ -93,6 +103,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
     course.integrityStatus !== 'ok' || course.metadataVerificationState !== 'verified';
 
   const nextActionableSession =
+    course.sessions.find((s) => s.state === 'exam_active' || s.state === 'exam_ready') ??
     course.sessions.find((s) => s.state === 'in_progress' || s.state === 'ready') ??
     course.sessions.find((s) => s.state === 'missed' || s.state === 'upcoming');
 
@@ -101,7 +112,10 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
     setBusyAction(true);
     setErrorMsg(null);
     try {
-      const updated = await updateCourseMetaOrStatus(course.id, { title: draftTitle.trim() });
+      const updated = await updateCourseMetaOrStatus(course.id, {
+        title: draftTitle.trim(),
+        shortTitle: sanitizeShortCourseTitle(draftShortTitle, draftTitle.trim()),
+      });
       setRenaming(false);
       await onCourseChanged(updated);
     } catch (err) {
@@ -230,7 +244,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Clean Decluttered Top Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-        <MeButton variant="secondary" size="sm" icon="previous" onClick={onBack}>
+        <MeButton variant="secondary" size="sm" icon="previous" data-testid="detail-back-btn" onClick={onBack}>
           All Courses
         </MeButton>
 
@@ -253,7 +267,13 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 data-testid="detail-primary-study-btn"
                 onClick={() => onOpenSession(nextActionableSession)}
               >
-                {course.checkpoints[nextActionableSession.id] ? 'Resume Study' : 'Start Next Session'}
+                {nextActionableSession.state === 'exam_active'
+                  ? 'Resume 15m Exam'
+                  : nextActionableSession.state === 'exam_ready'
+                    ? 'Start 15m Exam'
+                    : course.checkpoints[nextActionableSession.id]
+                      ? 'Resume Study'
+                      : 'Start Next Session'}
               </MeButton>
             )
           )}
@@ -436,12 +456,29 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
       )}
 
       {renaming && (
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
           <input
+            aria-label="Course full title"
+            placeholder="Full source title"
             value={draftTitle}
             onChange={(e) => setDraftTitle(e.target.value)}
             style={{
-              flex: '1 1 260px',
+              flex: '1 1 240px',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              border: '1px solid var(--border-strong)',
+              background: 'var(--surface-sunken)',
+              color: 'var(--ink-primary)',
+            }}
+          />
+          <input
+            aria-label="Short display name"
+            data-testid="detail-short-title-input"
+            placeholder="Short display name"
+            value={draftShortTitle}
+            onChange={(e) => setDraftShortTitle(e.target.value)}
+            style={{
+              flex: '1 1 180px',
               padding: '10px 12px',
               borderRadius: '10px',
               border: '1px solid var(--border-strong)',
@@ -516,13 +553,15 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             )}
             <div style={{ minWidth: 0 }}>
               <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
-                {course.channelName} · {course.dailyTargetMinutes}M/DAY
+                {course.channelName} · {course.dailyTargetMinutes}M + {course.examDurationMinutes ?? 15}M EXAM ({course.dailyTargetMinutes + (course.examDurationMinutes ?? 15)}M TOTAL)
               </div>
               <h2 className="type-title" style={{ margin: '4px 0', fontSize: '1.42rem' }}>
-                {course.title}
+                {getCourseDisplayTitle(course)}
               </h2>
               <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                {formatHumanDuration(course.totalDurationSec)} total
+                {course.shortTitle && course.shortTitle !== course.title
+                  ? `${course.title} · ${formatHumanDuration(course.totalDurationSec)}`
+                  : `${formatHumanDuration(course.totalDurationSec)} total`}
               </div>
             </div>
           </div>

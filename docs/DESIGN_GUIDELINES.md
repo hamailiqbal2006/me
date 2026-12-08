@@ -150,3 +150,11 @@ Locally bundled SIL OFL typefaces (`@fontsource/archivo`, `@fontsource/inter`, `
   - `CourseRepairModal.tsx`: Guided source re-verification and transactional plan repair preserving user notes.
   - `CourseDetailView.tsx`: Primary `Resume Study` CTA, clean single `Manage` popover menu (`Adjust Schedule`, `Rename Course`, `Pause Course`, `Archive Course`, `Delete Course`), windowed sessions, and study notes.
   - `LearningPlayerView.tsx`: Unobstructed `16:9` official YouTube IFrame stage, runtime duration cross-check, monotonic `writeSeq` saving badge, seek-skip warning feedback, below-player boundary notice, strict completion gate, and compositor-clean Mineral Green **`SESSION COMPLETE.`** surface.
+
+---
+
+## 13. Phase `03.1.2` Simplified Study + Exam UX & Top-Centre Floating Capsule (`LEARN.`, `ExamSessionView.tsx`, `NotificationSystem.tsx`)
+
+- **`WATCH -> EXAM -> RESULT -> CONTINUE OR FINISH` Layout Restraint:** Removes secondary technical telemetry chrome and manual `Save Checkpoint` actions from `LearningPlayerView.tsx`, sizing the `16:9` stage proportionally (`clamp(280px, calc(100vh - 250px), 680px)`), surfacing a subtle `Skip +1m · Xm Ys left` action beside dynamic boundary timers (`00:01:00 / 00:31:00`), and transitioning cleanly into `ExamSessionView.tsx` (`EXAM READY.` / fail-closed `INSUFFICIENT_MATERIAL` / focused single-question `RECALL.` with `15:00` header countdown / `RESULT.` with `Watch HH:MM:SS` lecture review cards).
+- **Concise Short Titles & Chronological `Today.` Alignment:** Displays clean `shortTitle` headers (`Harvard CS50 AI`, `AI & Automation`) across single-click `Your Courses` cards and `TODAY.` rows sorted purely chronologically (`07:30 -> 09:00 -> ... -> 19:30`).
+- **Top-Centre Floating Capsule Restoration (`notificationEngine.ts`, `NotificationSystem.tsx`):** Restores workspace-centred `'top-center'` floating notification placement below `WindowChromeStrip` with `[role="dialog"]`, header XP pill, and player collision avoidance, while automatically suppressing transient toasts during active exams (`examRunning`).

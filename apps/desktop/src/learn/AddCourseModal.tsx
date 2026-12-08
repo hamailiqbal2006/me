@@ -10,13 +10,18 @@ import {
   analyzeDeadlineFeasibility,
   buildAuthoritativeLearningPlan,
   createInitialImportContext,
+  DEFAULT_EXAM_DURATION_MINUTES,
   formatDisplayDate,
   formatHumanDuration,
   formatSecondsClock,
+  getCourseDisplayTitle,
   normalizePlayerDurationSeconds,
   parseAndNormalizeYouTubeUrl,
   parseManualHmsDuration,
   PRACTICAL_DAILY_WARNING_MINUTES,
+  sanitizeShortCourseTitle,
+  suggestConflictFreeTimeSlots,
+  suggestShortCourseTitle,
   transitionImportState,
   YT_PLAYER_STATE,
   type ExistingCommitmentSlot,
@@ -80,6 +85,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   const [playlistImportScope, setPlaylistImportScope] = useState<'playlist' | 'single_video'>('playlist');
   const [startFromTimestamp, setStartFromTimestamp] = useState(false);
   const [courseTitle, setCourseTitle] = useState('');
+  const [shortTitle, setShortTitle] = useState('');
   const [includedVideoIds, setIncludedVideoIds] = useState<Record<string, boolean>>({});
   const [manualFallbackOpen, setManualFallbackOpen] = useState(false);
   const [manualHmsInput, setManualHmsInput] = useState('');
@@ -136,6 +142,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
       setPlaylistImportScope('playlist');
       setStartFromTimestamp(false);
       setCourseTitle('');
+      setShortTitle('');
       setIncludedVideoIds({});
       setManualFallbackOpen(false);
       setManualHmsInput('');
@@ -374,6 +381,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         if (activeRequestIdRef.current !== reqId) return;
 
         setCourseTitle(meta.title);
+        setShortTitle(suggestShortCourseTitle(meta.title));
         const includeMap: Record<string, boolean> = {};
         for (const v of meta.videos) {
           includeMap[v.id] = v.availability === 'available';
@@ -446,9 +454,9 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         if (s.state === 'completed') continue;
         out.push({
           courseId: c.id,
-          title: `${c.title} · ${s.title}`,
+          title: `${getCourseDisplayTitle(c)} · ${s.title}`,
           startUtc: s.scheduledStartUtc,
-          endUtc: s.scheduledEndUtc,
+          endUtc: s.reservedEndUtc ?? s.scheduledEndUtc,
           kind: 'course_overlap',
         });
       }
@@ -670,6 +678,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
       const created = await createCourseWithPlan({
         id: courseId,
         title: courseTitle.trim(),
+        shortTitle: sanitizeShortCourseTitle(shortTitle, courseTitle.trim()),
         sourceKind,
         sourceUrl,
         normalizedSourceKey,
@@ -1064,26 +1073,50 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     </div>
                   </div>
 
-                  <div>
-                    <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
-                      Course Title
-                    </label>
-                    <input
-                      type="text"
-                      data-testid="add-course-title-input"
-                      value={courseTitle}
-                      onChange={(e) => setCourseTitle(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '9px 12px',
-                        borderRadius: '10px',
-                        border: '1px solid var(--border-strong)',
-                        background: 'var(--surface-elevated)',
-                        color: 'var(--ink-primary)',
-                        fontSize: '0.9rem',
-                        boxSizing: 'border-box',
-                      }}
-                    />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: '10px' }}>
+                    <div>
+                      <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
+                        Full Source Title
+                      </label>
+                      <input
+                        type="text"
+                        data-testid="add-course-title-input"
+                        value={courseTitle}
+                        onChange={(e) => setCourseTitle(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          borderRadius: '10px',
+                          border: '1px solid var(--border-strong)',
+                          background: 'var(--surface-elevated)',
+                          color: 'var(--ink-primary)',
+                          fontSize: '0.88rem',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
+                        Short Display Name
+                      </label>
+                      <input
+                        type="text"
+                        data-testid="add-course-short-title-input"
+                        value={shortTitle}
+                        onChange={(e) => setShortTitle(e.target.value)}
+                        placeholder={suggestShortCourseTitle(courseTitle)}
+                        style={{
+                          width: '100%',
+                          padding: '9px 12px',
+                          borderRadius: '10px',
+                          border: '1px solid var(--border-strong)',
+                          background: 'var(--surface-elevated)',
+                          color: 'var(--ink-primary)',
+                          fontSize: '0.88rem',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
                   </div>
 
                   {/* Start-from-timestamp prompt if URL contained ?t=... */}
@@ -1632,8 +1665,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                   }}
                 >
                   <span className="type-caption" style={{ fontWeight: 700 }}>
-                    Plan Preview: {authoritativePlanResult.plan.totalSessions} sessions ·{' '}
-                    {authoritativePlanResult.plan.dailyMinutes}m/session
+                    {authoritativePlanResult.plan.totalSessions} sessions ·{' '}
+                    {authoritativePlanResult.plan.dailyMinutes} min learning + {DEFAULT_EXAM_DURATION_MINUTES} min exam = {authoritativePlanResult.plan.dailyMinutes + DEFAULT_EXAM_DURATION_MINUTES} min total
                   </span>
                   <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
                     Estimated Finish: {formatDisplayDate(authoritativePlanResult.plan.estimatedCompletionDateLocal)}
@@ -1661,8 +1694,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     }`,
                   },
                   {
-                    label: schedulingMode === 'target_deadline' ? 'Required Pace' : 'Daily Pace',
-                    value: `${authoritativePlanResult.plan.dailyMinutes} min / session`,
+                    label: schedulingMode === 'target_deadline' ? 'Required Pace' : 'Daily Block',
+                    value: `${authoritativePlanResult.plan.dailyMinutes}m + ${DEFAULT_EXAM_DURATION_MINUTES}m exam (${authoritativePlanResult.plan.dailyMinutes + DEFAULT_EXAM_DURATION_MINUTES}m)`,
                   },
                   {
                     label: 'Estimated Finish',
@@ -1690,32 +1723,71 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 ))}
               </div>
 
-              {authoritativePlanResult.plan.conflicts.length > 0 && (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: '12px',
-                    background: 'var(--notif-tint-champagne)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '10px',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <span className="type-caption" style={{ fontSize: '0.8rem' }}>
-                    {authoritativePlanResult.plan.conflicts.length}{' '}
-                    {authoritativePlanResult.plan.conflicts.length === 1
-                      ? 'schedule notice'
-                      : 'schedule notices'}{' '}
-                    — first: {authoritativePlanResult.plan.conflicts[0].conflictingTitle} (
-                    {formatDisplayDate(authoritativePlanResult.plan.conflicts[0].scheduledDateLocal)})
-                  </span>
-                  <MeButton variant="secondary" size="sm" onClick={() => setStage('commit')}>
-                    Adjust Time
-                  </MeButton>
-                </div>
-              )}
+              {authoritativePlanResult.plan.conflicts.length > 0 && (() => {
+                const freeSuggestions = suggestConflictFreeTimeSlots({
+                  sampleDatesLocal: authoritativePlanResult.plan.sessions.map((s) => s.scheduledDateLocal),
+                  timezoneId,
+                  blockDurationSec:
+                    (authoritativePlanResult.plan.dailyMinutes + DEFAULT_EXAM_DURATION_MINUTES) * 60,
+                  existingCommitments,
+                  preferredTimeLocal,
+                });
+                return (
+                  <div
+                    data-testid="add-course-conflict-banner"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: '12px',
+                      background: 'var(--notif-tint-champagne)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '10px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span className="type-caption" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                        {authoritativePlanResult.plan.conflicts.length}{' '}
+                        {authoritativePlanResult.plan.conflicts.length === 1
+                          ? 'schedule conflict'
+                          : 'schedule conflicts'}{' '}
+                        — overlaps {authoritativePlanResult.plan.conflicts[0].conflictingTitle} (
+                        {formatDisplayDate(authoritativePlanResult.plan.conflicts[0].scheduledDateLocal)})
+                      </span>
+                      {freeSuggestions.length > 0 && (
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span className="type-caption" style={{ fontSize: '0.74rem', color: 'var(--ink-secondary)' }}>
+                            Move to free slot:
+                          </span>
+                          {freeSuggestions.map((slot) => (
+                            <button
+                              key={slot}
+                              type="button"
+                              onClick={() => setPreferredTimeLocal(slot)}
+                              style={{
+                                padding: '3px 9px',
+                                borderRadius: '8px',
+                                border: '1px solid var(--me-cobalt)',
+                                background: 'var(--surface-elevated)',
+                                color: 'var(--accent-learn)',
+                                fontSize: '0.76rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {slot}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <MeButton variant="secondary" size="sm" onClick={() => setStage('commit')}>
+                      Adjust Schedule
+                    </MeButton>
+                  </div>
+                );
+              })()}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

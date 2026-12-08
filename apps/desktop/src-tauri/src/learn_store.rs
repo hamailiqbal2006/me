@@ -25,7 +25,19 @@ fn default_scheduling_mode() -> String {
 }
 
 fn default_policy_version() -> String {
-    "2026.03.1.1".to_string()
+    "2026.03.1.2".to_string()
+}
+
+fn default_exam_minutes() -> u32 {
+    15
+}
+
+fn default_exam_sec() -> u64 {
+    900
+}
+
+fn default_session_mode() -> String {
+    "adaptive_daily".to_string()
 }
 
 fn max_allowed_missing_sec(total_sec: u64) -> u64 {
@@ -81,8 +93,24 @@ pub struct ScheduledLearningSessionDto {
     pub scheduled_date_local: String,
     pub scheduled_start_utc: String,
     pub scheduled_end_utc: String,
+    #[serde(default)]
+    pub reserved_end_utc: Option<String>,
+    #[serde(default = "default_exam_sec")]
+    pub exam_duration_sec: u64,
     pub timezone_id: String,
     pub state: String,
+    #[serde(default = "default_session_mode")]
+    pub session_mode: String,
+    #[serde(default)]
+    pub cursor_start_sec: u64,
+    #[serde(default)]
+    pub cursor_start_video_index: u32,
+    #[serde(default)]
+    pub target_quota_sec: u64,
+    #[serde(default)]
+    pub unique_covered_sec: u64,
+    #[serde(default)]
+    pub skipped_sec: u64,
     pub completed_at_utc: Option<String>,
     pub actual_elapsed_sec: u64,
     pub verified_coverage_sec: u64,
@@ -122,9 +150,22 @@ pub struct LearningContentReferenceDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DailySkipBudgetDto {
+    pub course_id: String,
+    pub civil_date_local: String,
+    pub timezone_id: String,
+    pub limit_sec: u64,
+    pub used_sec: u64,
+    pub remaining_sec: u64,
+    pub updated_at_utc: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LearningCourseAggregateDto {
     pub id: String,
     pub title: String,
+    pub short_title: Option<String>,
     pub source_kind: String,
     pub source_url: String,
     pub normalized_source_key: String,
@@ -140,6 +181,7 @@ pub struct LearningCourseAggregateDto {
     pub plan_version: u32,
     pub policy_version: String,
     pub daily_target_minutes: u32,
+    pub exam_duration_minutes: u32,
     pub preferred_start_time_local: String,
     pub selected_weekdays: Vec<u8>,
     pub start_date_local: String,
@@ -156,6 +198,7 @@ pub struct LearningCourseAggregateDto {
     pub sessions: Vec<ScheduledLearningSessionDto>,
     pub checkpoints: HashMap<String, LearningPlaybackCheckpointDto>,
     pub notes: Vec<LearningContentReferenceDto>,
+    pub today_skip_allowance: Option<DailySkipBudgetDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -163,13 +206,19 @@ pub struct LearningCourseAggregateDto {
 pub struct TodayScheduledSessionSummaryDto {
     pub course_id: String,
     pub course_title: String,
+    pub course_short_title: Option<String>,
     pub session_id: String,
     pub session_number: u32,
     pub total_sessions: u32,
     pub session_title: String,
     pub scheduled_start_utc: String,
     pub scheduled_end_utc: String,
+    pub reserved_end_utc: Option<String>,
     pub duration_minutes: u32,
+    pub exam_duration_minutes: u32,
+    pub unique_covered_sec: u64,
+    pub target_quota_sec: u64,
+    pub assessment_status: String,
     pub state: String,
 }
 
@@ -197,6 +246,7 @@ pub struct TodayLearningOverviewDto {
     pub repair_required_count: u32,
     pub next_course_id: Option<String>,
     pub next_course_title: Option<String>,
+    pub next_course_short_title: Option<String>,
     pub next_course_thumbnail: Option<String>,
     pub next_session_id: Option<String>,
     pub next_session_title: Option<String>,
@@ -208,6 +258,7 @@ pub struct TodayLearningOverviewDto {
     pub course_progress_percent: Option<u32>,
     pub resume_position_sec: Option<f64>,
     pub notes_count: Option<u32>,
+    pub next_assessment_status: Option<String>,
     pub today_sessions: Vec<TodayScheduledSessionSummaryDto>,
     pub stats: LearningStatsSummaryDto,
 }
@@ -217,6 +268,8 @@ pub struct TodayLearningOverviewDto {
 pub struct CreateCourseInput {
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub short_title: Option<String>,
     pub source_kind: String,
     pub source_url: String,
     pub normalized_source_key: String,
@@ -238,6 +291,8 @@ pub struct CreateCourseInput {
     pub plan_id: String,
     pub segmentation_mode: String,
     pub daily_minutes: u32,
+    #[serde(default = "default_exam_minutes")]
+    pub exam_duration_minutes: u32,
     pub start_date_local: String,
     pub estimated_completion_date_local: String,
     pub target_completion_date_local: Option<String>,
@@ -253,6 +308,8 @@ pub struct CreateCourseInput {
 pub struct RepairCourseInput {
     pub course_id: String,
     pub title: String,
+    #[serde(default)]
+    pub short_title: Option<String>,
     pub channel_name: String,
     pub thumbnail_url: Option<String>,
     #[serde(default = "default_verification_state")]
@@ -269,6 +326,8 @@ pub struct RepairCourseInput {
     pub plan_id: String,
     pub segmentation_mode: String,
     pub daily_minutes: u32,
+    #[serde(default = "default_exam_minutes")]
+    pub exam_duration_minutes: u32,
     pub start_date_local: String,
     pub estimated_completion_date_local: String,
     pub target_completion_date_local: Option<String>,
@@ -312,10 +371,45 @@ pub struct WatchTickPersistedSummary {
     pub session_id: String,
     pub actual_elapsed_sec: u64,
     pub verified_coverage_sec: u64,
+    pub unique_covered_sec: u64,
+    pub skipped_sec: u64,
+    pub target_quota_sec: u64,
     pub missing_sec: u64,
     pub allowed_missing_sec: u64,
     pub coverage_percent: u32,
     pub eligible_for_completion: bool,
+    pub session_state: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptIntentionalSkipInput {
+    pub skip_id: String,
+    pub course_id: String,
+    pub session_id: String,
+    pub segment_id: String,
+    pub source_video_id: String,
+    pub video_id: String,
+    pub civil_date_local: String,
+    pub timezone_id: String,
+    pub from_sec: f64,
+    pub to_sec: f64,
+    pub reason: String,
+    pub now_utc: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptIntentionalSkipResult {
+    pub accepted: bool,
+    pub should_snap_back: bool,
+    pub snap_back_sec: f64,
+    pub target_sec: f64,
+    pub net_skipped_sec: u64,
+    pub budget: DailySkipBudgetDto,
+    pub summary: WatchTickPersistedSummary,
+    pub adaptive_extended_end_sec: u64,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -349,6 +443,9 @@ pub struct ProgressionOutboxItemDto {
     pub session_id: String,
     pub event_id: String,
     pub xp_eligible_minutes: u32,
+    pub event_kind: String,
+    pub assessment_id: Option<String>,
+    pub score_percent: Option<u32>,
     pub status: String,
     pub reason: Option<String>,
     pub created_at_utc: String,
@@ -366,6 +463,8 @@ pub struct RegenerateFuturePlanInput {
     pub config_hash: String,
     pub segmentation_mode: String,
     pub daily_minutes: u32,
+    #[serde(default = "default_exam_minutes")]
+    pub exam_duration_minutes: u32,
     pub start_date_local: String,
     pub estimated_completion_date_local: String,
     pub target_completion_date_local: Option<String>,
@@ -392,7 +491,7 @@ pub struct UpsertNoteInput {
 pub struct LearningStore {
     pub vault_dir: PathBuf,
     pub db_path: PathBuf,
-    lock: Mutex<()>,
+    pub(crate) lock: Mutex<()>,
 }
 
 impl LearningStore {
@@ -404,7 +503,7 @@ impl LearningStore {
         }
     }
 
-    fn open_conn(&self) -> Result<Connection, String> {
+    pub(crate) fn open_conn(&self) -> Result<Connection, String> {
         let key = vault_key::ensure_database_key(&self.vault_dir, &self.db_path)?;
         migrations::open_and_migrate(&self.db_path, &key)
     }
@@ -448,17 +547,26 @@ impl LearningStore {
             return Err("This YouTube course URL is already in your library.".to_string());
         }
 
+        let short_title_opt = input
+            .short_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+        let exam_min = input.exam_duration_minutes.min(180);
+
         tx.execute(
             "INSERT INTO courses (
-                id, title, source_kind, normalized_source_key, canonical_url, channel_name, thumbnail_url,
+                id, title, short_title, source_kind, normalized_source_key, canonical_url, channel_name, thumbnail_url,
                 status, total_duration_sec, created_at_utc, updated_at_utc,
                 metadata_verification_state, metadata_provider, metadata_verified_at_utc,
-                integrity_status, integrity_reason, scheduling_mode, policy_version, plan_version
+                integrity_status, integrity_reason, scheduling_mode, policy_version, plan_version, exam_duration_minutes
              )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, NULL, ?15, ?16, 1)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14, ?15, NULL, ?16, ?17, 1, ?18)",
             params![
                 input.id,
                 input.title.trim(),
+                short_title_opt,
                 input.source_kind,
                 input.normalized_source_key,
                 input.source_url,
@@ -472,7 +580,8 @@ impl LearningStore {
                 input.metadata_verified_at_utc,
                 integrity_status,
                 input.scheduling_mode,
-                input.policy_version
+                input.policy_version,
+                exam_min as i64
             ],
         )
         .map_err(|e| format!("Failed inserting course: {e}"))?;
@@ -506,8 +615,8 @@ impl LearningStore {
         let weekdays_json =
             serde_json::to_string(&input.selected_weekdays).map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash)
-             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13)",
+            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash, exam_duration_minutes)
+             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13, ?14)",
             params![
                 input.plan_id,
                 input.id,
@@ -521,60 +630,14 @@ impl LearningStore {
                 input.target_completion_date_local,
                 input.created_at_utc,
                 input.scheduling_mode,
-                input.config_hash
+                input.config_hash,
+                exam_min as i64
             ],
         )
         .map_err(|e| format!("Failed inserting learning plan: {e}"))?;
 
         for sess in &input.sessions {
-            tx.execute(
-                "INSERT INTO learning_sessions (id, course_id, plan_id, session_number, title, total_duration_sec, scheduled_date_local, scheduled_start_utc, scheduled_end_utc, timezone_id, state, completed_at_utc, actual_elapsed_sec, verified_coverage_sec, coverage_percent, assessment_status, xp_pending_event_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
-                params![
-                    sess.id,
-                    input.id,
-                    input.plan_id,
-                    sess.session_number as i64,
-                    sess.title,
-                    sess.total_duration_sec as i64,
-                    sess.scheduled_date_local,
-                    sess.scheduled_start_utc,
-                    sess.scheduled_end_utc,
-                    sess.timezone_id,
-                    sess.state,
-                    sess.completed_at_utc,
-                    sess.actual_elapsed_sec as i64,
-                    sess.verified_coverage_sec as i64,
-                    sess.coverage_percent as i64,
-                    sess.assessment_status,
-                    sess.xp_pending_event_id
-                ],
-            )
-            .map_err(|e| format!("Failed inserting session: {e}"))?;
-
-            for seg in &sess.segments {
-                let pos_json = serde_json::to_string(&seg.source_position)
-                    .map_err(|e| format!("Invalid segment source_position JSON: {e}"))?;
-                tx.execute(
-                    "INSERT INTO learning_session_segments (id, session_id, course_id, order_index, source_video_id, video_id, video_title, start_sec, end_sec, duration_sec, chapter_label, source_position_json)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                    params![
-                        seg.id,
-                        sess.id,
-                        input.id,
-                        seg.order_index as i64,
-                        seg.source_video_id,
-                        seg.video_id,
-                        seg.video_title,
-                        seg.start_sec as i64,
-                        seg.end_sec as i64,
-                        seg.duration_sec as i64,
-                        seg.chapter_label,
-                        pos_json
-                    ],
-                )
-                .map_err(|e| format!("Failed inserting session segment: {e}"))?;
-            }
+            insert_session_with_segments_tx(&tx, &input.id, &input.plan_id, sess)?;
         }
 
         tx.commit()
@@ -756,10 +819,26 @@ impl LearningStore {
 
         let summary = recompute_session_coverage_tx(&tx, &input.session_id)?;
         tx.execute(
-            "UPDATE learning_sessions SET verified_coverage_sec = ?1, coverage_percent = ?2 WHERE id = ?3",
+            "UPDATE learning_sessions
+             SET verified_coverage_sec = ?1,
+                 unique_covered_sec = ?2,
+                 skipped_sec = ?3,
+                 coverage_percent = ?4,
+                 state = CASE
+                   WHEN ?5 = 1 AND exam_duration_sec > 0 AND state IN ('ready', 'in_progress', 'paused') THEN 'exam_ready'
+                   ELSE state
+                 END,
+                 assessment_status = CASE
+                   WHEN ?5 = 1 AND exam_duration_sec > 0 AND assessment_status IN ('pending', 'not_implemented') THEN 'ready'
+                   ELSE assessment_status
+                 END
+             WHERE id = ?6",
             params![
                 summary.verified_coverage_sec as i64,
+                summary.unique_covered_sec as i64,
+                summary.skipped_sec as i64,
                 summary.coverage_percent as i64,
+                if summary.eligible_for_completion { 1 } else { 0 },
                 input.session_id
             ],
         )
@@ -768,7 +847,295 @@ impl LearningStore {
         tx.commit()
             .map_err(|e| format!("Failed committing watched interval: {e}"))?;
 
-        Ok(summary)
+        let final_summary = summary;
+        Ok(final_summary)
+    }
+
+    pub fn get_daily_skip_budget(
+        &self,
+        course_id: &str,
+        civil_date_local: &str,
+        timezone_id: &str,
+        now_utc: &str,
+    ) -> Result<DailySkipBudgetDto, String> {
+        let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        let conn = self.open_conn()?;
+        ensure_daily_skip_budget_conn(&conn, course_id, civil_date_local, timezone_id, now_utc)
+    }
+
+    pub fn accept_intentional_skip(
+        &self,
+        input: AcceptIntentionalSkipInput,
+    ) -> Result<AcceptIntentionalSkipResult, String> {
+        let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+        if !input.from_sec.is_finite()
+            || !input.to_sec.is_finite()
+            || input.from_sec < 0.0
+            || input.to_sec <= input.from_sec
+        {
+            return Err("Invalid forward skip interval.".to_string());
+        }
+        if !matches!(
+            input.reason.as_str(),
+            "explicit_skip_control" | "native_seek_forward"
+        ) {
+            return Err("Invalid skip reason.".to_string());
+        }
+
+        let mut conn = self.open_conn()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        let (integrity_status, vid_duration): (String, u64) = tx
+            .query_row(
+                "SELECT c.integrity_status, sv.duration_sec
+                 FROM courses c
+                 JOIN source_videos sv ON sv.course_id = c.id
+                 WHERE c.id = ?1 AND sv.id = ?2",
+                params![input.course_id, input.source_video_id],
+                |r| Ok((r.get(0)?, r.get::<_, i64>(1)?.max(1) as u64)),
+            )
+            .map_err(|_| "Course source video not found for skip evaluation.".to_string())?;
+
+        if integrity_status != "ok" {
+            return Err("Course requires verification or repair before skipping.".to_string());
+        }
+
+        let budget = ensure_daily_skip_budget_conn(
+            &tx,
+            &input.course_id,
+            &input.civil_date_local,
+            &input.timezone_id,
+            &input.now_utc,
+        )?;
+        let summary_before = recompute_session_coverage_tx(&tx, &input.session_id)?;
+
+        let safe_from = input.from_sec.max(0.0).min(vid_duration as f64);
+        let safe_to = input.to_sec.max(0.0).min(vid_duration as f64);
+        if safe_to <= safe_from {
+            return Ok(AcceptIntentionalSkipResult {
+                accepted: false,
+                should_snap_back: false,
+                snap_back_sec: safe_from,
+                target_sec: safe_from,
+                net_skipped_sec: 0,
+                budget,
+                summary: summary_before,
+                adaptive_extended_end_sec: safe_from.round() as u64,
+                message: "Already at the end of this video.".to_string(),
+            });
+        }
+
+        let mut covered_raw: Vec<(f64, f64)> = Vec::new();
+        {
+            let mut w_stmt = tx
+                .prepare(
+                    "SELECT wi.start_sec, wi.end_sec
+                     FROM watched_intervals wi
+                     JOIN learning_session_segments seg ON seg.id = wi.segment_id
+                     WHERE wi.session_id = ?1 AND seg.source_video_id = ?2",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = w_stmt
+                .query_map(params![input.session_id, input.source_video_id], |r| {
+                    Ok((r.get::<_, f64>(0)?, r.get::<_, f64>(1)?))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                covered_raw.push(row.map_err(|e| e.to_string())?);
+            }
+        }
+        {
+            let mut s_stmt = tx
+                .prepare(
+                    "SELECT start_sec, end_sec
+                     FROM skipped_intervals
+                     WHERE session_id = ?1 AND source_video_id = ?2",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = s_stmt
+                .query_map(params![input.session_id, input.source_video_id], |r| {
+                    Ok((r.get::<_, i64>(0)? as f64, r.get::<_, i64>(1)? as f64))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                covered_raw.push(row.map_err(|e| e.to_string())?);
+            }
+        }
+
+        let merged_covered = merge_intervals_rust(covered_raw, 0.0, vid_duration as f64);
+        let net_uncovered = subtract_intervals_rust(vec![(safe_from, safe_to)], &merged_covered);
+        let net_skipped_sec: u64 = net_uncovered
+            .iter()
+            .map(|(a, b)| (b - a).max(0.0))
+            .sum::<f64>()
+            .round() as u64;
+
+        if net_skipped_sec == 0 {
+            tx.execute(
+                "INSERT INTO playback_checkpoints (session_id, course_id, segment_id, video_id, position_sec, playback_rate, furthest_reached_sec, last_player_state, write_seq, updated_at_utc)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1.0, ?5, 1, 1, ?6)
+                 ON CONFLICT(session_id) DO UPDATE SET
+                   segment_id = excluded.segment_id,
+                   video_id = excluded.video_id,
+                   position_sec = excluded.position_sec,
+                   furthest_reached_sec = MAX(playback_checkpoints.furthest_reached_sec, excluded.furthest_reached_sec),
+                   write_seq = playback_checkpoints.write_seq + 1,
+                   updated_at_utc = excluded.updated_at_utc",
+                params![
+                    input.session_id,
+                    input.course_id,
+                    input.segment_id,
+                    input.video_id,
+                    safe_to,
+                    input.now_utc
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+            return Ok(AcceptIntentionalSkipResult {
+                accepted: true,
+                should_snap_back: false,
+                snap_back_sec: safe_from,
+                target_sec: safe_to,
+                net_skipped_sec: 0,
+                budget,
+                summary: summary_before,
+                adaptive_extended_end_sec: safe_to.round() as u64,
+                message: "Jumped inside already covered content.".to_string(),
+            });
+        }
+
+        if budget.remaining_sec == 0 || net_skipped_sec > budget.remaining_sec {
+            let msg = if budget.remaining_sec == 0 {
+                "Today's 10-minute skip allowance is exhausted.".to_string()
+            } else {
+                format!(
+                    "Skip of {}s exceeds remaining {}s daily allowance.",
+                    net_skipped_sec, budget.remaining_sec
+                )
+            };
+            return Ok(AcceptIntentionalSkipResult {
+                accepted: false,
+                should_snap_back: input.reason == "native_seek_forward",
+                snap_back_sec: safe_from,
+                target_sec: safe_from,
+                net_skipped_sec: 0,
+                budget,
+                summary: summary_before,
+                adaptive_extended_end_sec: safe_from.round() as u64,
+                message: msg,
+            });
+        }
+
+        let new_used = (budget.used_sec + net_skipped_sec).min(budget.limit_sec);
+        let new_remaining = budget.limit_sec.saturating_sub(new_used);
+        tx.execute(
+            "UPDATE daily_skip_budgets SET used_sec = ?1, updated_at_utc = ?2 WHERE course_id = ?3 AND civil_date_local = ?4",
+            params![new_used as i64, input.now_utc, input.course_id, input.civil_date_local],
+        )
+        .map_err(|e| e.to_string())?;
+
+        for (idx, (a, b)) in net_uncovered.iter().enumerate() {
+            let s_i = a.round().max(0.0) as i64;
+            let e_i = b.round().max((s_i + 1) as f64) as i64;
+            let span_sec = (e_i - s_i).max(1);
+            let row_id = if net_uncovered.len() == 1 {
+                input.skip_id.clone()
+            } else {
+                format!("{}_{}", input.skip_id, idx)
+            };
+            tx.execute(
+                "INSERT INTO skipped_intervals (id, course_id, session_id, civil_date_local, source_video_id, video_id, start_sec, end_sec, skipped_sec, reason, created_at_utc)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    row_id,
+                    input.course_id,
+                    input.session_id,
+                    input.civil_date_local,
+                    input.source_video_id,
+                    input.video_id,
+                    s_i,
+                    e_i,
+                    span_sec,
+                    input.reason,
+                    input.now_utc
+                ],
+            )
+            .map_err(|e| format!("Failed saving skipped interval: {e}"))?;
+        }
+
+        let adaptive_extended_end_sec =
+            extend_adaptive_session_segments_tx(&tx, &input.course_id, &input.session_id)?;
+
+        tx.execute(
+            "INSERT INTO playback_checkpoints (session_id, course_id, segment_id, video_id, position_sec, playback_rate, furthest_reached_sec, last_player_state, write_seq, updated_at_utc)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1.0, ?5, 1, 1, ?6)
+             ON CONFLICT(session_id) DO UPDATE SET
+               segment_id = excluded.segment_id,
+               video_id = excluded.video_id,
+               position_sec = excluded.position_sec,
+               furthest_reached_sec = MAX(playback_checkpoints.furthest_reached_sec, excluded.furthest_reached_sec),
+               write_seq = playback_checkpoints.write_seq + 1,
+               updated_at_utc = excluded.updated_at_utc",
+            params![
+                input.session_id,
+                input.course_id,
+                input.segment_id,
+                input.video_id,
+                safe_to,
+                input.now_utc
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        let summary_after = recompute_session_coverage_tx(&tx, &input.session_id)?;
+        tx.execute(
+            "UPDATE learning_sessions
+             SET verified_coverage_sec = ?1,
+                 unique_covered_sec = ?2,
+                 skipped_sec = ?3,
+                 coverage_percent = ?4,
+                 state = CASE
+                   WHEN ?5 = 1 AND exam_duration_sec > 0 AND state IN ('ready', 'in_progress', 'paused') THEN 'exam_ready'
+                   WHEN state IN ('ready', 'upcoming', 'paused') THEN 'in_progress'
+                   ELSE state
+                 END
+             WHERE id = ?6",
+            params![
+                summary_after.verified_coverage_sec as i64,
+                summary_after.unique_covered_sec as i64,
+                summary_after.skipped_sec as i64,
+                summary_after.coverage_percent as i64,
+                if summary_after.eligible_for_completion { 1 } else { 0 },
+                input.session_id
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        tx.commit().map_err(|e| e.to_string())?;
+
+        Ok(AcceptIntentionalSkipResult {
+            accepted: true,
+            should_snap_back: false,
+            snap_back_sec: safe_from,
+            target_sec: safe_to,
+            net_skipped_sec,
+            budget: DailySkipBudgetDto {
+                course_id: input.course_id,
+                civil_date_local: input.civil_date_local,
+                timezone_id: input.timezone_id,
+                limit_sec: budget.limit_sec,
+                used_sec: new_used,
+                remaining_sec: new_remaining,
+                updated_at_utc: input.now_utc,
+            },
+            summary: summary_after,
+            adaptive_extended_end_sec,
+            message: format!(
+                "Skipped {}s. Session boundary extended so full study quota remains intact.",
+                net_skipped_sec
+            ),
+        })
     }
 
     pub fn complete_learning_session(
@@ -1037,24 +1404,35 @@ impl LearningStore {
             )
             .map_err(|e| e.to_string())?;
 
+        let repair_short_title = input
+            .short_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+        let repair_exam_min = input.exam_duration_minutes.min(180);
+
         tx.execute(
             "UPDATE courses
              SET title = ?1,
-                 channel_name = ?2,
-                 thumbnail_url = ?3,
+                 short_title = COALESCE(?2, short_title),
+                 channel_name = ?3,
+                 thumbnail_url = ?4,
                  status = 'active',
-                 total_duration_sec = ?4,
+                 total_duration_sec = ?5,
                  metadata_verification_state = 'verified',
-                 metadata_provider = ?5,
-                 metadata_verified_at_utc = ?6,
+                 metadata_provider = ?6,
+                 metadata_verified_at_utc = ?7,
                  integrity_status = 'ok',
                  integrity_reason = NULL,
-                 scheduling_mode = ?7,
-                 plan_version = ?8,
-                 updated_at_utc = ?9
-             WHERE id = ?10",
+                 scheduling_mode = ?8,
+                 plan_version = ?9,
+                 exam_duration_minutes = ?10,
+                 updated_at_utc = ?11
+             WHERE id = ?12",
             params![
                 input.title.trim(),
+                repair_short_title,
                 input.channel_name,
                 input.thumbnail_url,
                 input.total_duration_sec as i64,
@@ -1062,6 +1440,7 @@ impl LearningStore {
                 input.metadata_verified_at_utc,
                 input.scheduling_mode,
                 next_ver,
+                repair_exam_min as i64,
                 input.updated_at_utc,
                 input.course_id
             ],
@@ -1097,8 +1476,8 @@ impl LearningStore {
         let weekdays_json =
             serde_json::to_string(&input.selected_weekdays).map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?14)",
+            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash, exam_duration_minutes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?14, ?15)",
             params![
                 input.plan_id,
                 input.course_id,
@@ -1113,53 +1492,14 @@ impl LearningStore {
                 input.target_completion_date_local,
                 input.updated_at_utc,
                 input.scheduling_mode,
-                input.config_hash
+                input.config_hash,
+                repair_exam_min as i64
             ],
         )
         .map_err(|e| e.to_string())?;
 
         for sess in &input.sessions {
-            tx.execute(
-                "INSERT INTO learning_sessions (id, course_id, plan_id, session_number, title, total_duration_sec, scheduled_date_local, scheduled_start_utc, scheduled_end_utc, timezone_id, state, completed_at_utc, actual_elapsed_sec, verified_coverage_sec, coverage_percent, assessment_status, xp_pending_event_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, 0, 0, 0, 'not_implemented', NULL)",
-                params![
-                    sess.id,
-                    input.course_id,
-                    input.plan_id,
-                    sess.session_number as i64,
-                    sess.title,
-                    sess.total_duration_sec as i64,
-                    sess.scheduled_date_local,
-                    sess.scheduled_start_utc,
-                    sess.scheduled_end_utc,
-                    sess.timezone_id,
-                    sess.state
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-
-            for seg in &sess.segments {
-                let pos_json = serde_json::to_string(&seg.source_position).map_err(|e| e.to_string())?;
-                tx.execute(
-                    "INSERT INTO learning_session_segments (id, session_id, course_id, order_index, source_video_id, video_id, video_title, start_sec, end_sec, duration_sec, chapter_label, source_position_json)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                    params![
-                        seg.id,
-                        sess.id,
-                        input.course_id,
-                        seg.order_index as i64,
-                        seg.source_video_id,
-                        seg.video_id,
-                        seg.video_title,
-                        seg.start_sec as i64,
-                        seg.end_sec as i64,
-                        seg.duration_sec as i64,
-                        seg.chapter_label,
-                        pos_json
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-            }
+            insert_session_with_segments_tx(&tx, &input.course_id, &input.plan_id, sess)?;
         }
 
         tx.commit().map_err(|e| format!("Failed committing repair: {e}"))?;
@@ -1171,7 +1511,7 @@ impl LearningStore {
         let conn = self.open_conn()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, course_id, session_id, event_id, xp_eligible_minutes, status, reason, created_at_utc, updated_at_utc
+                "SELECT id, course_id, session_id, event_id, xp_eligible_minutes, event_kind, assessment_id, score_percent, status, reason, created_at_utc, updated_at_utc
                  FROM progression_outbox
                  ORDER BY created_at_utc ASC",
             )
@@ -1184,10 +1524,13 @@ impl LearningStore {
                     session_id: r.get(2)?,
                     event_id: r.get(3)?,
                     xp_eligible_minutes: r.get::<_, i64>(4)?.max(0) as u32,
-                    status: r.get(5)?,
-                    reason: r.get(6)?,
-                    created_at_utc: r.get(7)?,
-                    updated_at_utc: r.get(8)?,
+                    event_kind: r.get(5)?,
+                    assessment_id: r.get(6)?,
+                    score_percent: r.get::<_, Option<i64>>(7)?.map(|v| v.clamp(0, 100) as u32),
+                    status: r.get(8)?,
+                    reason: r.get(9)?,
+                    created_at_utc: r.get(10)?,
+                    updated_at_utc: r.get(11)?,
                 })
             })
             .map_err(|e| e.to_string())?
@@ -1217,6 +1560,7 @@ impl LearningStore {
         &self,
         course_id: &str,
         title: Option<&str>,
+        short_title: Option<&str>,
         status: Option<&str>,
         updated_at_utc: &str,
     ) -> Result<LearningCourseAggregateDto, String> {
@@ -1232,6 +1576,16 @@ impl LearningStore {
             tx.execute(
                 "UPDATE courses SET title = ?1, updated_at_utc = ?2 WHERE id = ?3",
                 params![trimmed, updated_at_utc, course_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        if let Some(new_short) = short_title {
+            let cleaned = new_short.trim();
+            let val: Option<&str> = if cleaned.is_empty() { None } else { Some(cleaned) };
+            tx.execute(
+                "UPDATE courses SET short_title = ?1, updated_at_utc = ?2 WHERE id = ?3",
+                params![val, updated_at_utc, course_id],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -1260,7 +1614,7 @@ impl LearningStore {
         let _guard = self.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
         if !matches!(
             new_state,
-            "upcoming" | "ready" | "in_progress" | "missed" | "paused" | "rescheduled"
+            "upcoming" | "ready" | "in_progress" | "exam_ready" | "exam_active" | "missed" | "paused" | "rescheduled"
         ) {
             return Err("Invalid manual session state transition.".to_string());
         }
@@ -1317,8 +1671,8 @@ impl LearningStore {
         let weekdays_json =
             serde_json::to_string(&input.selected_weekdays).map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?14)",
+            "INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, target_completion_date_local, is_active, created_at_utc, scheduling_mode, config_hash, exam_duration_minutes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?14, ?15)",
             params![
                 input.plan_id,
                 input.course_id,
@@ -1333,7 +1687,8 @@ impl LearningStore {
                 input.target_completion_date_local,
                 input.updated_at_utc,
                 input.scheduling_mode,
-                input.config_hash
+                input.config_hash,
+                input.exam_duration_minutes.min(180) as i64
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -1346,52 +1701,20 @@ impl LearningStore {
         .map_err(|e| e.to_string())?;
 
         for sess in &input.future_sessions {
-            tx.execute(
-                "INSERT INTO learning_sessions (id, course_id, plan_id, session_number, title, total_duration_sec, scheduled_date_local, scheduled_start_utc, scheduled_end_utc, timezone_id, state, completed_at_utc, actual_elapsed_sec, verified_coverage_sec, coverage_percent, assessment_status, xp_pending_event_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, 0, 0, 0, 'not_implemented', NULL)",
-                params![
-                    sess.id,
-                    input.course_id,
-                    input.plan_id,
-                    sess.session_number as i64,
-                    sess.title,
-                    sess.total_duration_sec as i64,
-                    sess.scheduled_date_local,
-                    sess.scheduled_start_utc,
-                    sess.scheduled_end_utc,
-                    sess.timezone_id,
-                    sess.state
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-
-            for seg in &sess.segments {
-                let pos_json = serde_json::to_string(&seg.source_position).map_err(|e| e.to_string())?;
-                tx.execute(
-                    "INSERT INTO learning_session_segments (id, session_id, course_id, order_index, source_video_id, video_id, video_title, start_sec, end_sec, duration_sec, chapter_label, source_position_json)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                    params![
-                        seg.id,
-                        sess.id,
-                        input.course_id,
-                        seg.order_index as i64,
-                        seg.source_video_id,
-                        seg.video_id,
-                        seg.video_title,
-                        seg.start_sec as i64,
-                        seg.end_sec as i64,
-                        seg.duration_sec as i64,
-                        seg.chapter_label,
-                        pos_json
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-            }
+            insert_session_with_segments_tx(&tx, &input.course_id, &input.plan_id, sess)?;
         }
 
         tx.execute(
-            "UPDATE courses SET scheduling_mode = ?1, plan_version = ?2, updated_at_utc = ?3 WHERE id = ?4",
-            params![input.scheduling_mode, next_ver, input.updated_at_utc, input.course_id],
+            "UPDATE courses
+             SET scheduling_mode = ?1, plan_version = ?2, exam_duration_minutes = ?3, updated_at_utc = ?4
+             WHERE id = ?5",
+            params![
+                input.scheduling_mode,
+                next_ver,
+                input.exam_duration_minutes.min(180) as i64,
+                input.updated_at_utc,
+                input.course_id
+            ],
         )
         .map_err(|e| e.to_string())?;
 
@@ -1521,45 +1844,56 @@ impl LearningStore {
             .map_err(|e| e.to_string())?
             .max(0) as u64;
 
-        // Gather today's scheduled sessions across all active courses
+        // Gather today's scheduled sessions across all active courses sorted strictly chronologically
         let mut today_stmt = conn
             .prepare(
-                "SELECT s.course_id, c.title, s.id, s.session_number,
+                "SELECT s.course_id, c.title, c.short_title, s.id, s.session_number,
                         (SELECT COUNT(*) FROM learning_sessions s2 WHERE s2.course_id = s.course_id AND s2.plan_id = s.plan_id),
-                        s.title, s.scheduled_start_utc, s.scheduled_end_utc, s.total_duration_sec, s.state
+                        s.title, s.scheduled_start_utc, s.scheduled_end_utc, s.reserved_end_utc,
+                        s.target_quota_sec, s.total_duration_sec, s.exam_duration_sec,
+                        s.unique_covered_sec, s.assessment_status, s.state
                  FROM learning_sessions s
                  JOIN courses c ON c.id = s.course_id
                  WHERE c.status = 'active' AND c.integrity_status = 'ok'
-                   AND (s.scheduled_date_local = ?1 OR s.state IN ('in_progress', 'ready'))
-                 ORDER BY CASE s.state WHEN 'in_progress' THEN 0 WHEN 'ready' THEN 1 WHEN 'upcoming' THEN 2 WHEN 'missed' THEN 3 ELSE 4 END,
-                          s.scheduled_date_local ASC, s.session_number ASC",
+                   AND (s.scheduled_date_local = ?1 OR s.state IN ('in_progress', 'ready', 'exam_ready', 'exam_active'))
+                 ORDER BY s.scheduled_start_utc ASC, s.session_number ASC",
             )
             .map_err(|e| e.to_string())?;
 
         let today_sessions: Vec<TodayScheduledSessionSummaryDto> = today_stmt
             .query_map(params![today_local_date], |r| {
-                let dur_sec = r.get::<_, i64>(8)?.max(60) as u64;
+                let quota_sec = r.get::<_, i64>(10)?.max(0) as u64;
+                let fallback_dur = r.get::<_, i64>(11)?.max(60) as u64;
+                let dur_sec = if quota_sec > 0 { quota_sec } else { fallback_dur };
+                let exam_sec = r.get::<_, i64>(12)?.max(0) as u64;
                 Ok(TodayScheduledSessionSummaryDto {
                     course_id: r.get(0)?,
                     course_title: r.get(1)?,
-                    session_id: r.get(2)?,
-                    session_number: r.get::<_, i64>(3)? as u32,
-                    total_sessions: r.get::<_, i64>(4)? as u32,
-                    session_title: r.get(5)?,
-                    scheduled_start_utc: r.get(6)?,
-                    scheduled_end_utc: r.get(7)?,
+                    course_short_title: r.get(2)?,
+                    session_id: r.get(3)?,
+                    session_number: r.get::<_, i64>(4)? as u32,
+                    total_sessions: r.get::<_, i64>(5)? as u32,
+                    session_title: r.get(6)?,
+                    scheduled_start_utc: r.get(7)?,
+                    scheduled_end_utc: r.get(8)?,
+                    reserved_end_utc: r.get(9)?,
                     duration_minutes: ((dur_sec + 59) / 60) as u32,
-                    state: r.get(9)?,
+                    exam_duration_minutes: ((exam_sec + 59) / 60) as u32,
+                    unique_covered_sec: r.get::<_, i64>(13)?.max(0) as u64,
+                    target_quota_sec: dur_sec,
+                    assessment_status: r.get(14)?,
+                    state: r.get(15)?,
                 })
             })
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
 
-        // Pick hero next session cleanly
+        // Pick hero next session cleanly (prioritize exam_active/exam_ready -> in_progress -> ready -> missed -> upcoming)
         let next_pick: Option<(
             String,
             String,
+            Option<String>,
             Option<String>,
             String,
             String,
@@ -1568,16 +1902,28 @@ impl LearningStore {
             String,
             u64,
             u64,
+            String,
         )> = conn
             .query_row(
-                "SELECT c.id, c.title, c.thumbnail_url, s.id, s.title, s.session_number,
+                "SELECT c.id, c.title, c.short_title, c.thumbnail_url, s.id, s.title, s.session_number,
                         (SELECT COUNT(*) FROM learning_sessions s2 WHERE s2.course_id = c.id AND s2.plan_id = s.plan_id),
-                        s.scheduled_date_local, s.total_duration_sec, s.verified_coverage_sec
+                        s.scheduled_date_local,
+                        CASE WHEN s.target_quota_sec > 0 THEN s.target_quota_sec ELSE s.total_duration_sec END,
+                        s.unique_covered_sec,
+                        s.assessment_status
                  FROM learning_sessions s
                  JOIN courses c ON c.id = s.course_id
                  WHERE c.status = 'active' AND c.integrity_status = 'ok' AND s.state != 'completed'
-                 ORDER BY CASE s.state WHEN 'in_progress' THEN 0 WHEN 'ready' THEN 1 WHEN 'missed' THEN 2 WHEN 'upcoming' THEN 3 ELSE 4 END,
-                          s.scheduled_date_local ASC, s.session_number ASC
+                 ORDER BY CASE s.state
+                   WHEN 'exam_active' THEN 0
+                   WHEN 'exam_ready' THEN 1
+                   WHEN 'in_progress' THEN 2
+                   WHEN 'ready' THEN 3
+                   WHEN 'missed' THEN 4
+                   WHEN 'upcoming' THEN 5
+                   ELSE 6
+                 END,
+                 s.scheduled_date_local ASC, s.session_number ASC
                  LIMIT 1",
                 [],
                 |r| {
@@ -1587,11 +1933,13 @@ impl LearningStore {
                         r.get(2)?,
                         r.get(3)?,
                         r.get(4)?,
-                        r.get::<_, i64>(5)? as u32,
+                        r.get(5)?,
                         r.get::<_, i64>(6)? as u32,
-                        r.get(7)?,
-                        r.get::<_, i64>(8)?.max(0) as u64,
+                        r.get::<_, i64>(7)? as u32,
+                        r.get(8)?,
                         r.get::<_, i64>(9)?.max(0) as u64,
+                        r.get::<_, i64>(10)?.max(0) as u64,
+                        r.get(11)?,
                     ))
                 },
             )
@@ -1626,6 +1974,7 @@ impl LearningStore {
         if let Some((
             c_id,
             c_title,
+            c_short,
             c_thumb,
             s_id,
             s_title,
@@ -1634,6 +1983,7 @@ impl LearningStore {
             sched_date,
             sess_dur,
             sess_cov,
+            assess_status,
         )) = next_pick
         {
             let preferred_time: String = conn
@@ -1644,31 +1994,27 @@ impl LearningStore {
                 )
                 .unwrap_or_else(|_| "19:30".to_string());
 
-            let resume_pos: Option<f64> = conn
-                .query_row(
-                    "SELECT position_sec FROM playback_checkpoints WHERE session_id = ?1",
-                    params![s_id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(|e| e.to_string())?;
-
-            let notes_count: u32 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM course_content_refs WHERE course_id = ?1",
-                    params![c_id],
-                    |r| r.get::<_, i64>(0),
-                )
-                .unwrap_or(0)
-                .max(0) as u32;
-
             let course_agg = load_course_aggregate_conn(&conn, &c_id)?;
+            let authoritative_resume_pos: Option<f64> = course_agg
+                .checkpoints
+                .get(&s_id)
+                .map(|cp| cp.position_sec)
+                .or_else(|| {
+                    course_agg
+                        .sessions
+                        .iter()
+                        .find(|s| s.id == s_id)
+                        .and_then(|s| s.segments.first().map(|seg| seg.start_sec as f64))
+                });
+
+            let notes_count: u32 = course_agg.notes.len() as u32;
 
             Ok(TodayLearningOverviewDto {
                 has_active_courses: active_courses_count > 0,
                 repair_required_count,
                 next_course_id: Some(c_id),
                 next_course_title: Some(c_title),
+                next_course_short_title: c_short,
                 next_course_thumbnail: c_thumb,
                 next_session_id: Some(s_id),
                 next_session_title: Some(s_title),
@@ -1678,8 +2024,9 @@ impl LearningStore {
                 scheduled_date_local: Some(sched_date),
                 remaining_duration_sec: Some(sess_dur.saturating_sub(sess_cov)),
                 course_progress_percent: Some(course_agg.completion_percent),
-                resume_position_sec: resume_pos,
+                resume_position_sec: authoritative_resume_pos,
                 notes_count: Some(notes_count),
+                next_assessment_status: Some(assess_status),
                 today_sessions,
                 stats: LearningStatsSummaryDto {
                     total_verified_learning_sec,
@@ -1695,6 +2042,7 @@ impl LearningStore {
                 repair_required_count,
                 next_course_id: None,
                 next_course_title: None,
+                next_course_short_title: None,
                 next_course_thumbnail: None,
                 next_session_id: None,
                 next_session_title: None,
@@ -1706,6 +2054,7 @@ impl LearningStore {
                 course_progress_percent: None,
                 resume_position_sec: None,
                 notes_count: None,
+                next_assessment_status: None,
                 today_sessions,
                 stats: LearningStatsSummaryDto {
                     total_verified_learning_sec,
@@ -1852,7 +2201,10 @@ fn audit_existing_courses_conn(conn: &Connection) -> Result<(), String> {
                  SELECT 1 FROM learning_sessions ls
                  WHERE ls.course_id = courses.id
                    AND ls.state = 'completed'
-                   AND (ls.total_duration_sec - ls.verified_coverage_sec) > MIN(2, ls.total_duration_sec / 100)
+                   AND (
+                     CASE WHEN ls.target_quota_sec > 0 THEN ls.target_quota_sec ELSE ls.total_duration_sec END
+                     - ls.unique_covered_sec
+                   ) > MIN(2, (CASE WHEN ls.target_quota_sec > 0 THEN ls.target_quota_sec ELSE ls.total_duration_sec END) / 100)
              )
            )",
         [],
@@ -1886,7 +2238,7 @@ fn reconcile_overdue_sessions(conn: &Connection, today_local_date: &str) -> Resu
                AND s.state = 'upcoming'
                AND NOT EXISTS (
                  SELECT 1 FROM learning_sessions s2
-                 WHERE s2.course_id = s.course_id AND s2.state IN ('ready', 'in_progress')
+                 WHERE s2.course_id = s.course_id AND s2.state IN ('ready', 'in_progress', 'exam_ready', 'exam_active')
                )
              ORDER BY s.session_number ASC
            )",
@@ -1919,84 +2271,436 @@ fn merge_intervals_rust(raw: Vec<(f64, f64)>, clamp_start: f64, clamp_end: f64) 
     merged
 }
 
-fn recompute_session_coverage_tx(
+fn subtract_intervals_rust(a: Vec<(f64, f64)>, b: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let ma = merge_intervals_rust(a, 0.0, f64::INFINITY);
+    if ma.is_empty() || b.is_empty() {
+        return ma;
+    }
+    let mut out = Vec::new();
+    for (iv_s, iv_e) in ma {
+        let mut cur = iv_s;
+        for &(bs, be) in b {
+            if be <= cur {
+                continue;
+            }
+            if bs >= iv_e {
+                break;
+            }
+            if bs > cur {
+                out.push((cur, iv_e.min(bs)));
+            }
+            cur = cur.max(be);
+            if cur >= iv_e {
+                break;
+            }
+        }
+        if cur < iv_e {
+            out.push((cur, iv_e));
+        }
+    }
+    out
+}
+
+pub(crate) fn ensure_daily_skip_budget_conn(
     conn: &Connection,
+    course_id: &str,
+    civil_date_local: &str,
+    timezone_id: &str,
+    now_utc: &str,
+) -> Result<DailySkipBudgetDto, String> {
+    conn.execute(
+        "INSERT OR IGNORE INTO daily_skip_budgets (course_id, civil_date_local, timezone_id, limit_sec, used_sec, updated_at_utc)
+         VALUES (?1, ?2, ?3, 600, 0, ?4)",
+        params![course_id, civil_date_local, timezone_id, now_utc],
+    )
+    .map_err(|e| format!("Failed initializing daily skip budget: {e}"))?;
+
+    conn.query_row(
+        "SELECT course_id, civil_date_local, timezone_id, limit_sec, used_sec, updated_at_utc
+         FROM daily_skip_budgets WHERE course_id = ?1 AND civil_date_local = ?2",
+        params![course_id, civil_date_local],
+        |r| {
+            let limit = r.get::<_, i64>(3)?.max(0) as u64;
+            let used = r.get::<_, i64>(4)?.max(0) as u64;
+            Ok(DailySkipBudgetDto {
+                course_id: r.get(0)?,
+                civil_date_local: r.get(1)?,
+                timezone_id: r.get(2)?,
+                limit_sec: limit,
+                used_sec: used,
+                remaining_sec: limit.saturating_sub(used),
+                updated_at_utc: r.get(5)?,
+            })
+        },
+    )
+    .map_err(|e| format!("Failed querying daily skip budget: {e}"))
+}
+
+fn insert_session_with_segments_tx(
+    tx: &Connection,
+    course_id: &str,
+    plan_id: &str,
+    sess: &ScheduledLearningSessionDto,
+) -> Result<(), String> {
+    let target_quota = if sess.target_quota_sec > 0 {
+        sess.target_quota_sec
+    } else {
+        sess.total_duration_sec
+    };
+    let cursor_start = sess
+        .segments
+        .first()
+        .map(|s| s.start_sec)
+        .unwrap_or(sess.cursor_start_sec);
+
+    tx.execute(
+        "INSERT INTO learning_sessions (
+            id, course_id, plan_id, session_number, title, total_duration_sec,
+            scheduled_date_local, scheduled_start_utc, scheduled_end_utc, reserved_end_utc,
+            exam_duration_sec, timezone_id, state, session_mode, cursor_start_sec,
+            cursor_start_video_index, target_quota_sec, unique_covered_sec, skipped_sec,
+            completed_at_utc, actual_elapsed_sec, verified_coverage_sec, coverage_percent,
+            assessment_status, xp_pending_event_id
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+        params![
+            sess.id,
+            course_id,
+            plan_id,
+            sess.session_number as i64,
+            sess.title,
+            sess.total_duration_sec as i64,
+            sess.scheduled_date_local,
+            sess.scheduled_start_utc,
+            sess.scheduled_end_utc,
+            sess.reserved_end_utc,
+            sess.exam_duration_sec as i64,
+            sess.timezone_id,
+            sess.state,
+            sess.session_mode,
+            cursor_start as i64,
+            sess.cursor_start_video_index as i64,
+            target_quota as i64,
+            sess.unique_covered_sec as i64,
+            sess.skipped_sec as i64,
+            sess.completed_at_utc,
+            sess.actual_elapsed_sec as i64,
+            sess.verified_coverage_sec as i64,
+            sess.coverage_percent as i64,
+            sess.assessment_status,
+            sess.xp_pending_event_id
+        ],
+    )
+    .map_err(|e| format!("Failed inserting session: {e}"))?;
+
+    for seg in &sess.segments {
+        let pos_json = serde_json::to_string(&seg.source_position)
+            .map_err(|e| format!("Invalid segment source_position JSON: {e}"))?;
+        tx.execute(
+            "INSERT INTO learning_session_segments (id, session_id, course_id, order_index, source_video_id, video_id, video_title, start_sec, end_sec, duration_sec, chapter_label, source_position_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![
+                seg.id,
+                sess.id,
+                course_id,
+                seg.order_index as i64,
+                seg.source_video_id,
+                seg.video_id,
+                seg.video_title,
+                seg.start_sec as i64,
+                seg.end_sec as i64,
+                seg.duration_sec as i64,
+                seg.chapter_label,
+                pos_json
+            ],
+        )
+        .map_err(|e| format!("Failed inserting session segment: {e}"))?;
+    }
+    Ok(())
+}
+
+fn extend_adaptive_session_segments_tx(
+    tx: &Connection,
+    course_id: &str,
     session_id: &str,
-) -> Result<WatchTickPersistedSummary, String> {
-    let mut seg_stmt = conn
-        .prepare("SELECT id, start_sec, end_sec, duration_sec FROM learning_session_segments WHERE session_id = ?1")
+) -> Result<u64, String> {
+    let target_quota_sec: u64 = tx
+        .query_row(
+            "SELECT CASE WHEN target_quota_sec > 0 THEN target_quota_sec ELSE total_duration_sec END FROM learning_sessions WHERE id = ?1",
+            params![session_id],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(|e| e.to_string())?
+        .max(0) as u64;
+
+    let mut seg_stmt = tx
+        .prepare(
+            "SELECT id, order_index, source_video_id, start_sec, end_sec
+             FROM learning_session_segments WHERE session_id = ?1 ORDER BY order_index ASC",
+        )
         .map_err(|e| e.to_string())?;
-    let segs: Vec<(String, f64, f64, u64)> = seg_stmt
+    let segs: Vec<(String, u32, String, f64, f64)> = seg_stmt
         .query_map(params![session_id], |r| {
             Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)? as f64,
-                r.get::<_, i64>(2)? as f64,
-                r.get::<_, i64>(3)?.max(1) as u64,
+                r.get(0)?,
+                r.get::<_, i64>(1)? as u32,
+                r.get(2)?,
+                r.get::<_, i64>(3)? as f64,
+                r.get::<_, i64>(4)? as f64,
             ))
         })
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
 
-    let actual_elapsed_sec: u64 = conn
-        .query_row(
-            "SELECT actual_elapsed_sec FROM learning_sessions WHERE id = ?1",
-            params![session_id],
-            |r| r.get::<_, i64>(0),
+    if segs.is_empty() {
+        return Ok(0);
+    }
+
+    let mut skip_by_vid: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+    {
+        let mut sk_stmt = tx
+            .prepare("SELECT source_video_id, start_sec, end_sec FROM skipped_intervals WHERE session_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let rows = sk_stmt
+            .query_map(params![session_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)? as f64,
+                    r.get::<_, i64>(2)? as f64,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (sv_id, s, e) = row.map_err(|er| er.to_string())?;
+            skip_by_vid.entry(sv_id).or_default().push((s, e));
+        }
+    }
+    for list in skip_by_vid.values_mut() {
+        *list = merge_intervals_rust(std::mem::take(list), 0.0, f64::INFINITY);
+    }
+
+    let mut total_unskipped: f64 = 0.0;
+    for (_, _, sv_id, s_start, s_end) in &segs {
+        let skipped = skip_by_vid.get(sv_id).map(Vec::as_slice).unwrap_or(&[]);
+        let net = subtract_intervals_rust(vec![(*s_start, *s_end)], skipped);
+        total_unskipped += net.iter().map(|(a, b)| (b - a).max(0.0)).sum::<f64>();
+    }
+
+    let mut last_end_sec = segs.last().map(|s| s.4.round() as u64).unwrap_or(0);
+    let mut needed = (target_quota_sec as f64 - total_unskipped).max(0.0);
+
+    if needed >= 1.0 {
+        let (last_seg_id, mut next_order, last_sv_id, last_start, last_end) = segs.last().unwrap().clone();
+        let mut vid_stmt = tx
+            .prepare(
+                "SELECT id, order_index, video_id, title, duration_sec
+                 FROM source_videos WHERE course_id = ?1 AND availability = 'available'
+                 ORDER BY order_index ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let videos: Vec<(String, u32, String, String, u64)> = vid_stmt
+            .query_map(params![course_id], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get::<_, i64>(1)? as u32,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get::<_, i64>(4)?.max(1) as u64,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+
+        if let Some(start_vid_pos) = videos.iter().position(|v| v.0 == last_sv_id) {
+            for (offset_idx, (sv_id, _, vid_id, vid_title, vid_dur)) in videos.iter().enumerate().skip(start_vid_pos) {
+                if needed < 1.0 {
+                    break;
+                }
+                let vid_dur_f = *vid_dur as f64;
+                let cur_start = if offset_idx == start_vid_pos { last_end } else { 0.0 };
+                if cur_start >= vid_dur_f {
+                    continue;
+                }
+                let skipped = skip_by_vid.get(sv_id).map(Vec::as_slice).unwrap_or(&[]);
+                let avail_spans = subtract_intervals_rust(vec![(cur_start, vid_dur_f)], skipped);
+                let mut new_end = cur_start;
+                for (sp_s, sp_e) in avail_spans {
+                    let span_len = sp_e - sp_s;
+                    if needed <= span_len {
+                        new_end = sp_s + needed;
+                        needed = 0.0;
+                        break;
+                    } else {
+                        new_end = sp_e;
+                        needed -= span_len;
+                    }
+                }
+                let rounded_end = (new_end.ceil() as u64).min(*vid_dur);
+                if offset_idx == start_vid_pos {
+                    let new_dur = rounded_end.saturating_sub(last_start.round() as u64).max(1);
+                    tx.execute(
+                        "UPDATE learning_session_segments SET end_sec = ?1, duration_sec = ?2 WHERE id = ?3",
+                        params![rounded_end as i64, new_dur as i64, last_seg_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    last_end_sec = rounded_end;
+                } else if rounded_end > 0 {
+                    next_order += 1;
+                    let new_seg_id = format!("{session_id}_g{next_order}");
+                    let pos_json = serde_json::json!({
+                        "kind": "video_seconds",
+                        "videoId": vid_id,
+                        "positionSec": 0
+                    })
+                    .to_string();
+                    tx.execute(
+                        "INSERT INTO learning_session_segments (id, session_id, course_id, order_index, source_video_id, video_id, video_title, start_sec, end_sec, duration_sec, chapter_label, source_position_json)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8, NULL, ?9)",
+                        params![
+                            new_seg_id,
+                            session_id,
+                            course_id,
+                            next_order as i64,
+                            sv_id,
+                            vid_id,
+                            vid_title,
+                            rounded_end as i64,
+                            pos_json
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    last_end_sec = rounded_end;
+                }
+            }
+        }
+
+        let new_session_span: i64 = tx
+            .query_row(
+                "SELECT COALESCE(SUM(duration_sec), 1) FROM learning_session_segments WHERE session_id = ?1",
+                params![session_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(1);
+        tx.execute(
+            "UPDATE learning_sessions SET total_duration_sec = ?1 WHERE id = ?2",
+            params![new_session_span, session_id],
         )
-        .unwrap_or(0)
-        .max(0) as u64;
+        .map_err(|e| e.to_string())?;
+    }
 
-    let mut total_dur = 0u64;
-    let mut total_cov = 0u64;
-    let mut all_segs_within_tolerance = !segs.is_empty();
+    Ok(last_end_sec)
+}
 
-    for (seg_id, s_start, s_end, seg_dur) in segs {
+pub(crate) fn recompute_session_coverage_tx(
+    conn: &Connection,
+    session_id: &str,
+) -> Result<WatchTickPersistedSummary, String> {
+    let mut seg_stmt = conn
+        .prepare("SELECT id, source_video_id, start_sec, end_sec, duration_sec FROM learning_session_segments WHERE session_id = ?1")
+        .map_err(|e| e.to_string())?;
+    let segs: Vec<(String, String, f64, f64, u64)> = seg_stmt
+        .query_map(params![session_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)? as f64,
+                r.get::<_, i64>(3)? as f64,
+                r.get::<_, i64>(4)?.max(1) as u64,
+            ))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+
+    let (actual_elapsed_sec, stored_quota, session_state): (u64, u64, String) = conn
+        .query_row(
+            "SELECT actual_elapsed_sec, CASE WHEN target_quota_sec > 0 THEN target_quota_sec ELSE total_duration_sec END, state
+             FROM learning_sessions WHERE id = ?1",
+            params![session_id],
+            |r| Ok((r.get::<_, i64>(0)?.max(0) as u64, r.get::<_, i64>(1)?.max(0) as u64, r.get(2)?)),
+        )
+        .unwrap_or((0, 0, "ready".to_string()));
+
+    let mut total_unskipped_dur = 0u64;
+    let mut total_unique_watched = 0u64;
+    let mut total_skipped = 0u64;
+
+    for (seg_id, sv_id, s_start, s_end, _seg_dur) in &segs {
         let mut iv_stmt = conn
             .prepare("SELECT start_sec, end_sec FROM watched_intervals WHERE session_id = ?1 AND segment_id = ?2")
             .map_err(|e| e.to_string())?;
-        let raw: Vec<(f64, f64)> = iv_stmt
+        let raw_w: Vec<(f64, f64)> = iv_stmt
             .query_map(params![session_id, seg_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
 
-        let merged = merge_intervals_rust(raw, s_start, s_end);
-        let covered_sec: u64 = merged
-            .iter()
-            .map(|(a, b)| (b - a).max(0.0))
-            .sum::<f64>()
-            .round() as u64;
-        let capped_cov = covered_sec.min(seg_dur);
-        let seg_tol = max_allowed_missing_sec(seg_dur);
-        let seg_missing = seg_dur.saturating_sub(capped_cov);
-        if capped_cov == 0 || seg_missing > seg_tol {
-            all_segs_within_tolerance = false;
-        }
-        total_dur += seg_dur;
-        total_cov += capped_cov;
+        let mut sk_stmt = conn
+            .prepare("SELECT start_sec, end_sec FROM skipped_intervals WHERE session_id = ?1 AND source_video_id = ?2")
+            .map_err(|e| e.to_string())?;
+        let raw_sk: Vec<(f64, f64)> = sk_stmt
+            .query_map(params![session_id, sv_id], |r| {
+                Ok((r.get::<_, i64>(0)? as f64, r.get::<_, i64>(1)? as f64))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+
+        let merged_sk = merge_intervals_rust(raw_sk, *s_start, *s_end);
+        let merged_w = merge_intervals_rust(raw_w, *s_start, *s_end);
+        let net_w = subtract_intervals_rust(merged_w, &merged_sk);
+
+        let sk_sec = merged_sk.iter().map(|(a, b)| (b - a).max(0.0)).sum::<f64>().round() as u64;
+        let w_sec = net_w.iter().map(|(a, b)| (b - a).max(0.0)).sum::<f64>().round() as u64;
+        let seg_span = (*s_end - *s_start).max(0.0).round() as u64;
+
+        total_skipped += sk_sec;
+        total_unskipped_dur += seg_span.saturating_sub(sk_sec);
+        total_unique_watched += w_sec;
     }
 
-    let allowed_missing_sec = max_allowed_missing_sec(total_dur);
-    let missing_sec = total_dur.saturating_sub(total_cov);
+    let effective_quota = if stored_quota > 0 {
+        stored_quota.min(total_unskipped_dur.max(stored_quota))
+    } else {
+        total_unskipped_dur
+    };
+    let bounded_quota = if total_unskipped_dur > 0 {
+        effective_quota.min(total_unskipped_dur.max(total_unique_watched))
+    } else {
+        0
+    };
+    let capped_unique = total_unique_watched.min(bounded_quota.max(total_unique_watched));
+    let allowed_missing_sec = max_allowed_missing_sec(bounded_quota);
+    let missing_sec = bounded_quota.saturating_sub(capped_unique);
 
-    let overall_pct = if total_dur > 0 {
-        ((total_cov as f64 / total_dur as f64) * 100.0)
+    let overall_pct = if bounded_quota > 0 {
+        ((capped_unique as f64 / bounded_quota as f64) * 100.0)
             .round()
             .min(100.0) as u32
+    } else if total_skipped > 0 {
+        100
     } else {
         0
     };
 
+    let eligible = !segs.is_empty()
+        && ((bounded_quota > 0 && capped_unique > 0 && missing_sec <= allowed_missing_sec)
+            || (bounded_quota == 0 && total_unskipped_dur == 0 && total_skipped > 0));
+
     Ok(WatchTickPersistedSummary {
         session_id: session_id.to_string(),
         actual_elapsed_sec,
-        verified_coverage_sec: total_cov,
+        verified_coverage_sec: capped_unique,
+        unique_covered_sec: capped_unique,
+        skipped_sec: total_skipped,
+        target_quota_sec: bounded_quota,
         missing_sec,
         allowed_missing_sec,
         coverage_percent: overall_pct,
-        eligible_for_completion: all_segs_within_tolerance && missing_sec <= allowed_missing_sec,
+        eligible_for_completion: eligible,
+        session_state,
     })
 }
 
@@ -2007,6 +2711,7 @@ fn load_course_aggregate_conn(
     let (
         id,
         title,
+        short_title,
         source_kind,
         normalized_source_key,
         canonical_url,
@@ -2024,9 +2729,11 @@ fn load_course_aggregate_conn(
         scheduling_mode,
         plan_version,
         policy_version,
+        exam_duration_minutes,
     ): (
         String,
         String,
+        Option<String>,
         String,
         String,
         String,
@@ -2044,10 +2751,11 @@ fn load_course_aggregate_conn(
         String,
         u32,
         String,
+        u32,
     ) = conn
         .query_row(
-            "SELECT id, title, source_kind, normalized_source_key, canonical_url, channel_name, thumbnail_url, status, total_duration_sec, created_at_utc, updated_at_utc,
-                    metadata_verification_state, metadata_provider, metadata_verified_at_utc, integrity_status, integrity_reason, scheduling_mode, plan_version, policy_version
+            "SELECT id, title, short_title, source_kind, normalized_source_key, canonical_url, channel_name, thumbnail_url, status, total_duration_sec, created_at_utc, updated_at_utc,
+                    metadata_verification_state, metadata_provider, metadata_verified_at_utc, integrity_status, integrity_reason, scheduling_mode, plan_version, policy_version, exam_duration_minutes
              FROM courses WHERE id = ?1",
             params![course_id],
             |r| {
@@ -2060,8 +2768,8 @@ fn load_course_aggregate_conn(
                     r.get(5)?,
                     r.get(6)?,
                     r.get(7)?,
-                    r.get::<_, i64>(8)?.max(0) as u64,
-                    r.get(9)?,
+                    r.get(8)?,
+                    r.get::<_, i64>(9)?.max(0) as u64,
                     r.get(10)?,
                     r.get(11)?,
                     r.get(12)?,
@@ -2069,8 +2777,10 @@ fn load_course_aggregate_conn(
                     r.get(14)?,
                     r.get(15)?,
                     r.get(16)?,
-                    r.get::<_, i64>(17)?.max(1) as u32,
-                    r.get(18)?,
+                    r.get(17)?,
+                    r.get::<_, i64>(18)?.max(1) as u32,
+                    r.get(19)?,
+                    r.get::<_, i64>(20)?.max(0) as u32,
                 ))
             },
         )
@@ -2135,58 +2845,50 @@ fn load_course_aggregate_conn(
 
     let mut s_stmt = conn
         .prepare(
-            "SELECT id, plan_id, session_number, title, total_duration_sec, scheduled_date_local, scheduled_start_utc, scheduled_end_utc, timezone_id, state, completed_at_utc, actual_elapsed_sec, verified_coverage_sec, coverage_percent, assessment_status, xp_pending_event_id
+            "SELECT id, plan_id, session_number, title, total_duration_sec, scheduled_date_local, scheduled_start_utc, scheduled_end_utc, reserved_end_utc, exam_duration_sec, timezone_id, state, session_mode, cursor_start_sec, cursor_start_video_index, target_quota_sec, unique_covered_sec, skipped_sec, completed_at_utc, actual_elapsed_sec, verified_coverage_sec, coverage_percent, assessment_status, xp_pending_event_id
              FROM learning_sessions WHERE course_id = ?1 ORDER BY session_number ASC",
         )
         .map_err(|e| e.to_string())?;
 
-    let raw_sessions: Vec<(
-        String,
-        String,
-        u32,
-        String,
-        u64,
-        String,
-        String,
-        String,
-        String,
-        String,
-        Option<String>,
-        u64,
-        u64,
-        u32,
-        String,
-        Option<String>,
-    )> = s_stmt
+    let mut sessions: Vec<ScheduledLearningSessionDto> = s_stmt
         .query_map(params![course_id], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get::<_, i64>(2)? as u32,
-                r.get(3)?,
-                r.get::<_, i64>(4)?.max(0) as u64,
-                r.get(5)?,
-                r.get(6)?,
-                r.get(7)?,
-                r.get(8)?,
-                r.get(9)?,
-                r.get(10)?,
-                r.get::<_, i64>(11)?.max(0) as u64,
-                r.get::<_, i64>(12)?.max(0) as u64,
-                r.get::<_, i64>(13)?.clamp(0, 100) as u32,
-                r.get(14)?,
-                r.get(15)?,
-            ))
+            Ok(ScheduledLearningSessionDto {
+                id: r.get(0)?,
+                plan_id: r.get(1)?,
+                session_number: r.get::<_, i64>(2)? as u32,
+                title: r.get(3)?,
+                total_duration_sec: r.get::<_, i64>(4)?.max(0) as u64,
+                segments: Vec::new(),
+                course_id: course_id.to_string(),
+                scheduled_date_local: r.get(5)?,
+                scheduled_start_utc: r.get(6)?,
+                scheduled_end_utc: r.get(7)?,
+                reserved_end_utc: r.get(8)?,
+                exam_duration_sec: r.get::<_, i64>(9)?.max(0) as u64,
+                timezone_id: r.get(10)?,
+                state: r.get(11)?,
+                session_mode: r.get(12)?,
+                cursor_start_sec: r.get::<_, i64>(13)?.max(0) as u64,
+                cursor_start_video_index: r.get::<_, i64>(14)?.max(0) as u32,
+                target_quota_sec: r.get::<_, i64>(15)?.max(0) as u64,
+                unique_covered_sec: r.get::<_, i64>(16)?.max(0) as u64,
+                skipped_sec: r.get::<_, i64>(17)?.max(0) as u64,
+                completed_at_utc: r.get(18)?,
+                actual_elapsed_sec: r.get::<_, i64>(19)?.max(0) as u64,
+                verified_coverage_sec: r.get::<_, i64>(20)?.max(0) as u64,
+                coverage_percent: r.get::<_, i64>(21)?.clamp(0, 100) as u32,
+                assessment_status: r.get(22)?,
+                xp_pending_event_id: r.get(23)?,
+            })
         })
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
 
-    let mut sessions = Vec::with_capacity(raw_sessions.len());
     let mut completed_sessions_count = 0u32;
     let mut verified_covered_sec = 0u64;
 
-    for rs in raw_sessions {
+    for sess in &mut sessions {
         let mut seg_stmt = conn
             .prepare(
                 "SELECT id, order_index, source_video_id, video_id, video_title, start_sec, end_sec, duration_sec, chapter_label, source_position_json
@@ -2194,7 +2896,7 @@ fn load_course_aggregate_conn(
             )
             .map_err(|e| e.to_string())?;
         let segments: Vec<PlannedSessionSegmentDto> = seg_stmt
-            .query_map(params![rs.0], |r| {
+            .query_map(params![sess.id], |r| {
                 let pos_str: String = r.get(9)?;
                 let pos_val = serde_json::from_str::<Value>(&pos_str).unwrap_or(Value::Null);
                 Ok(PlannedSessionSegmentDto {
@@ -2214,31 +2916,11 @@ fn load_course_aggregate_conn(
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
 
-        if rs.9 == "completed" {
+        sess.segments = segments;
+        if sess.state == "completed" {
             completed_sessions_count += 1;
         }
-        verified_covered_sec += rs.12.min(rs.4);
-
-        sessions.push(ScheduledLearningSessionDto {
-            id: rs.0,
-            plan_id: rs.1,
-            session_number: rs.2,
-            title: rs.3,
-            total_duration_sec: rs.4,
-            segments,
-            course_id: course_id.to_string(),
-            scheduled_date_local: rs.5,
-            scheduled_start_utc: rs.6,
-            scheduled_end_utc: rs.7,
-            timezone_id: rs.8,
-            state: rs.9,
-            completed_at_utc: rs.10,
-            actual_elapsed_sec: rs.11,
-            verified_coverage_sec: rs.12,
-            coverage_percent: rs.13,
-            assessment_status: rs.14,
-            xp_pending_event_id: rs.15,
-        });
+        verified_covered_sec += sess.verified_coverage_sec.min(sess.total_duration_sec);
     }
 
     let mut cp_stmt = conn
@@ -2301,9 +2983,34 @@ fn load_course_aggregate_conn(
         0
     };
 
+    let today_skip_allowance = conn
+        .query_row(
+            "SELECT course_id, civil_date_local, timezone_id, limit_sec, used_sec, updated_at_utc
+             FROM daily_skip_budgets
+             WHERE course_id = ?1
+             ORDER BY civil_date_local DESC LIMIT 1",
+            params![course_id],
+            |r| {
+                let limit = r.get::<_, i64>(3)?.max(0) as u64;
+                let used = r.get::<_, i64>(4)?.max(0) as u64;
+                Ok(DailySkipBudgetDto {
+                    course_id: r.get(0)?,
+                    civil_date_local: r.get(1)?,
+                    timezone_id: r.get(2)?,
+                    limit_sec: limit,
+                    used_sec: used,
+                    remaining_sec: limit.saturating_sub(used),
+                    updated_at_utc: r.get(5)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+
     Ok(LearningCourseAggregateDto {
         id,
         title,
+        short_title,
         source_kind,
         source_url: canonical_url,
         normalized_source_key,
@@ -2319,6 +3026,7 @@ fn load_course_aggregate_conn(
         plan_version,
         policy_version,
         daily_target_minutes,
+        exam_duration_minutes,
         preferred_start_time_local,
         selected_weekdays,
         start_date_local,
@@ -2335,11 +3043,12 @@ fn load_course_aggregate_conn(
         sessions,
         checkpoints,
         notes,
+        today_skip_allowance,
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -2352,10 +3061,11 @@ mod tests {
         std::env::temp_dir().join(format!("me_learn_store_{tag}_{}_{}", std::process::id(), nanos))
     }
 
-    fn sample_course_input() -> CreateCourseInput {
+    pub(crate) fn sample_course_input() -> CreateCourseInput {
         CreateCourseInput {
             id: "course_rust_1".into(),
             title: "Rust Async Internals".into(),
+            short_title: Some("Rust Async".into()),
             source_kind: "youtube_video".into(),
             source_url: "https://www.youtube.com/watch?v=M7lc1UVf-VE".into(),
             normalized_source_key: "yt:video:M7lc1UVf-VE".into(),
@@ -2384,6 +3094,7 @@ mod tests {
             plan_id: "plan_1".into(),
             segmentation_mode: "fixed_duration".into(),
             daily_minutes: 2,
+            exam_duration_minutes: 15,
             start_date_local: "2026-12-08".into(),
             estimated_completion_date_local: "2026-12-08".into(),
             target_completion_date_local: None,
@@ -2413,8 +3124,16 @@ mod tests {
                 scheduled_date_local: "2026-12-08".into(),
                 scheduled_start_utc: "2026-12-08T19:30:00Z".into(),
                 scheduled_end_utc: "2026-12-08T19:32:00Z".into(),
+                reserved_end_utc: Some("2026-12-08T19:47:00Z".into()),
+                exam_duration_sec: 900,
                 timezone_id: "UTC".into(),
                 state: "ready".into(),
+                session_mode: "adaptive_daily".into(),
+                cursor_start_sec: 0,
+                cursor_start_video_index: 0,
+                target_quota_sec: 120,
+                unique_covered_sec: 0,
+                skipped_sec: 0,
                 completed_at_utc: None,
                 actual_elapsed_sec: 0,
                 verified_coverage_sec: 0,
@@ -2573,7 +3292,7 @@ mod tests {
         assert_eq!(overview.stats.completed_courses_count, 1);
 
         reopened_store
-            .update_course_meta_or_status("course_rust_1", None, Some("archived"), "2026-12-08T10:07:00Z")
+            .update_course_meta_or_status("course_rust_1", None, None, Some("archived"), "2026-12-08T10:07:00Z")
             .unwrap();
         reopened_store.delete_course_atomic("course_rust_1").unwrap();
         assert!(reopened_store.list_courses(None).unwrap().is_empty());
@@ -2633,6 +3352,7 @@ mod tests {
             .repair_course_with_verified_metadata(RepairCourseInput {
                 course_id: "c_bad".into(),
                 title: "Learn AI From Zero in 2027".into(),
+                short_title: None,
                 channel_name: "Kamran AI Insights".into(),
                 thumbnail_url: None,
                 metadata_verification_state: "provisional".into(),
@@ -2645,6 +3365,7 @@ mod tests {
                 plan_id: "p_fail".into(),
                 segmentation_mode: "fixed_duration".into(),
                 daily_minutes: 30,
+                exam_duration_minutes: 15,
                 start_date_local: "2026-12-08".into(),
                 estimated_completion_date_local: "2026-12-08".into(),
                 target_completion_date_local: None,
@@ -2684,13 +3405,21 @@ mod tests {
                 scheduled_date_local: "2026-12-08".into(),
                 scheduled_start_utc: "2026-12-08T19:30:00Z".into(),
                 scheduled_end_utc: "2026-12-08T20:00:00Z".into(),
+                reserved_end_utc: Some("2026-12-08T20:15:00Z".into()),
+                exam_duration_sec: 900,
                 timezone_id: "UTC".into(),
                 state: if i == 0 { "ready".into() } else { "upcoming".into() },
+                session_mode: "adaptive_daily".into(),
+                cursor_start_sec: start,
+                cursor_start_video_index: 0,
+                target_quota_sec: dur,
+                unique_covered_sec: 0,
+                skipped_sec: 0,
                 completed_at_utc: None,
                 actual_elapsed_sec: 0,
                 verified_coverage_sec: 0,
                 coverage_percent: 0,
-                assessment_status: "not_implemented".into(),
+                assessment_status: "pending".into(),
                 xp_pending_event_id: None,
             });
         }
@@ -2699,6 +3428,7 @@ mod tests {
             .repair_course_with_verified_metadata(RepairCourseInput {
                 course_id: "c_bad".into(),
                 title: "Learn AI From Zero in 2027".into(),
+                short_title: Some("AI from Zero".into()),
                 channel_name: "Kamran AI Insights".into(),
                 thumbnail_url: None,
                 metadata_verification_state: "verified".into(),
@@ -2723,6 +3453,7 @@ mod tests {
                 plan_id: "p_rep".into(),
                 segmentation_mode: "fixed_duration".into(),
                 daily_minutes: 30,
+                exam_duration_minutes: 15,
                 start_date_local: "2026-12-08".into(),
                 estimated_completion_date_local: "2027-02-01".into(),
                 target_completion_date_local: None,
@@ -2814,6 +3545,190 @@ mod tests {
                 recorded_at_utc: "2026-12-08T10:12:00Z".into(),
             })
             .is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrates_phase0311_v2_encrypted_vault_to_v3_without_data_loss() {
+        let dir = test_app_dir("v2_to_v3");
+        fs::create_dir_all(&dir).unwrap();
+        let vault_dir = dir.join("vault");
+        let db_path = dir.join("me_learning.db");
+        let key = crate::vault_key::ensure_database_key(&vault_dir, &db_path).unwrap();
+
+        // Simulate existing Phase 03.1.1 v2 encrypted vault prior to 0003 migration
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            let pragma_key = format!("PRAGMA key = \"{}\";", key.as_sqlcipher_pragma_hex());
+            conn.execute_batch(&pragma_key).unwrap();
+            conn.execute_batch(include_str!("../migrations/0001_learning_foundation.sql"))
+                .unwrap();
+            conn.execute_batch(include_str!("../migrations/0002_learning_integrity_and_repair.sql"))
+                .unwrap();
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    applied_at_utc TEXT NOT NULL
+                 );
+                 INSERT INTO schema_migrations VALUES (1, '0001_learning_foundation', 'epoch-1');
+                 INSERT INTO schema_migrations VALUES (2, '0002_learning_integrity_and_repair', 'epoch-2');",
+            )
+            .unwrap();
+
+            conn.execute_batch(
+                "INSERT INTO courses (id, title, source_kind, normalized_source_key, canonical_url, channel_name, status, total_duration_sec, created_at_utc, updated_at_utc, metadata_verification_state, metadata_provider, integrity_status, scheduling_mode, policy_version, plan_version)
+                 VALUES ('c_v2', 'Legacy Python Course', 'youtube_video', 'yt:video:legacy00001', 'https://www.youtube.com/watch?v=legacy00001', 'Chan', 'active', 3600, '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z', 'verified', 'youtube_player', 'ok', 'fixed_duration', '2026.03.1.1', 1);
+                 INSERT INTO source_videos (id, course_id, order_index, video_id, title, duration_sec, availability, duration_source)
+                 VALUES ('sv_v2', 'c_v2', 0, 'legacy00001', 'Legacy Python Course', 3600, 'available', 'youtube_player');
+                 INSERT INTO learning_plans (id, course_id, version, segmentation_mode, daily_minutes, start_date_local, estimated_completion_date_local, selected_weekdays_json, preferred_time_local, timezone_id, is_active, created_at_utc, scheduling_mode, config_hash)
+                 VALUES ('p_v2', 'c_v2', 1, 'fixed_duration', 30, '2026-12-01', '2026-12-02', '[1,2,3,4,5]', '19:30', 'UTC', 1, '2026-12-01T10:00:00Z', 'fixed_duration', 'cfg_v2');
+                 INSERT INTO learning_sessions (id, course_id, plan_id, session_number, title, total_duration_sec, scheduled_date_local, scheduled_start_utc, scheduled_end_utc, timezone_id, state, completed_at_utc, actual_elapsed_sec, verified_coverage_sec, coverage_percent, assessment_status, xp_pending_event_id)
+                 VALUES ('s_v2_done', 'c_v2', 'p_v2', 1, 'Session 01', 1800, '2026-12-01', '2026-12-01T19:30:00Z', '2026-12-01T20:00:00Z', 'UTC', 'completed', '2026-12-01T20:00:00Z', 1800, 1800, 100, 'not_implemented', 'learn_complete:s_v2_done'),
+                        ('s_v2_next', 'c_v2', 'p_v2', 2, 'Session 02', 1800, '2026-12-02', '2026-12-02T19:30:00Z', '2026-12-02T20:00:00Z', 'UTC', 'ready', NULL, 120, 120, 7, 'pending', NULL);
+                 INSERT INTO learning_session_segments (id, session_id, course_id, order_index, source_video_id, video_id, video_title, start_sec, end_sec, duration_sec, source_position_json)
+                 VALUES ('seg_v2_1', 's_v2_done', 'c_v2', 0, 'sv_v2', 'legacy00001', 'Legacy Python', 0, 1800, 1800, '{}'),
+                        ('seg_v2_2', 's_v2_next', 'c_v2', 0, 'sv_v2', 'legacy00001', 'Legacy Python', 1800, 3600, 1800, '{}');
+                 INSERT INTO playback_checkpoints (session_id, course_id, segment_id, video_id, position_sec, playback_rate, furthest_reached_sec, last_player_state, write_seq, updated_at_utc)
+                 VALUES ('s_v2_next', 'c_v2', 'seg_v2_2', 'legacy00001', 1920.0, 1.0, 1920.0, 2, 5, '2026-12-02T19:32:00Z');
+                 INSERT INTO course_content_refs (id, course_id, session_id, ref_type, title, body, timestamp_sec, created_at_utc, updated_at_utc)
+                 VALUES ('note_v2', 'c_v2', 's_v2_done', 'user_notes', 'Async Note', 'Remember futures', 420, '2026-12-01T19:40:00Z', '2026-12-01T19:40:00Z');",
+            )
+            .unwrap();
+        }
+
+        // Now open through LearningStore (triggers pre_v3 backup + v3 rebuild migration)
+        let store = LearningStore::new(&dir);
+        let agg = store.get_course_aggregate("c_v2", Some("2026-12-02")).unwrap();
+        assert_eq!(agg.integrity_status, "ok");
+        assert_eq!(agg.sessions.len(), 2);
+        assert_eq!(agg.sessions[0].state, "completed");
+        assert_eq!(agg.sessions[0].session_mode, "fixed_legacy");
+        assert_eq!(agg.sessions[0].exam_duration_sec, 0);
+        assert_eq!(agg.sessions[1].state, "ready");
+        assert_eq!(agg.checkpoints["s_v2_next"].position_sec, 1920.0);
+        assert_eq!(agg.notes.len(), 1);
+        assert_eq!(agg.notes[0].title, "Async Note");
+
+        // Verify encrypted pre-migration backup exists
+        let backups: Vec<_> = fs::read_dir(dir.join("backups")).unwrap().collect();
+        assert!(!backups.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enforces_600s_daily_skip_budget_extends_adaptive_boundary_and_blocks_cheat_completion() {
+        let dir = test_app_dir("skip_adaptive");
+        let store = LearningStore::new(&dir);
+
+        let mut input = sample_course_input();
+        input.id = "c_adapt".into();
+        input.plan_id = "p_adapt".into();
+        input.normalized_source_key = "yt:video:adapt000001".into();
+        input.total_duration_sec = 7200;
+        input.daily_minutes = 30;
+        input.videos[0].id = "sv_adapt".into();
+        input.videos[0].duration_sec = 7200;
+        input.sessions[0].id = "s_adapt".into();
+        input.sessions[0].course_id = "c_adapt".into();
+        input.sessions[0].plan_id = "p_adapt".into();
+        input.sessions[0].total_duration_sec = 1800;
+        input.sessions[0].target_quota_sec = 1800;
+        input.sessions[0].segments[0].id = "seg_adapt".into();
+        input.sessions[0].segments[0].source_video_id = "sv_adapt".into();
+        input.sessions[0].segments[0].end_sec = 1800;
+        input.sessions[0].segments[0].duration_sec = 1800;
+        // Include remaining segment coverage validation
+        input.sessions.push(ScheduledLearningSessionDto {
+            id: "s_adapt_2".into(),
+            session_number: 2,
+            title: "Session 02".into(),
+            total_duration_sec: 5400,
+            segments: vec![PlannedSessionSegmentDto {
+                id: "seg_adapt_2".into(),
+                order_index: 0,
+                source_video_id: "sv_adapt".into(),
+                video_id: "M7lc1UVf-VE".into(),
+                video_title: "Rust Async Internals".into(),
+                start_sec: 1800,
+                end_sec: 7200,
+                duration_sec: 5400,
+                chapter_label: None,
+                source_position: serde_json::json!({"kind":"video_seconds","videoId":"M7lc1UVf-VE","positionSec":1800}),
+            }],
+            course_id: "c_adapt".into(),
+            plan_id: "p_adapt".into(),
+            scheduled_date_local: "2026-12-09".into(),
+            scheduled_start_utc: "2026-12-09T19:30:00Z".into(),
+            scheduled_end_utc: "2026-12-09T21:00:00Z".into(),
+            reserved_end_utc: Some("2026-12-09T21:15:00Z".into()),
+            exam_duration_sec: 900,
+            timezone_id: "UTC".into(),
+            state: "upcoming".into(),
+            session_mode: "adaptive_daily".into(),
+            cursor_start_sec: 1800,
+            cursor_start_video_index: 0,
+            target_quota_sec: 5400,
+            unique_covered_sec: 0,
+            skipped_sec: 0,
+            completed_at_utc: None,
+            actual_elapsed_sec: 0,
+            verified_coverage_sec: 0,
+            coverage_percent: 0,
+            assessment_status: "pending".into(),
+            xp_pending_event_id: None,
+        });
+        store.create_course_with_plan(input).unwrap();
+
+        // Accept 300s intentional skip [0..300]
+        let sk1 = store
+            .accept_intentional_skip(AcceptIntentionalSkipInput {
+                skip_id: "sk_1".into(),
+                course_id: "c_adapt".into(),
+                session_id: "s_adapt".into(),
+                segment_id: "seg_adapt".into(),
+                source_video_id: "sv_adapt".into(),
+                video_id: "M7lc1UVf-VE".into(),
+                civil_date_local: "2026-12-08".into(),
+                timezone_id: "UTC".into(),
+                from_sec: 0.0,
+                to_sec: 300.0,
+                reason: "explicit_skip_control".into(),
+                now_utc: "2026-12-08T19:31:00Z".into(),
+            })
+            .unwrap();
+        assert!(sk1.accepted);
+        assert_eq!(sk1.net_skipped_sec, 300);
+        assert_eq!(sk1.budget.remaining_sec, 300);
+        // Boundary must have extended to 2100s!
+        assert_eq!(sk1.adaptive_extended_end_sec, 2100);
+        // Skipped time MUST NOT count as unique coverage!
+        assert_eq!(sk1.summary.unique_covered_sec, 0);
+        assert!(!sk1.summary.eligible_for_completion);
+
+        // Excess native seek (400s when 300s left) MUST reject & snap back
+        let sk_deny = store
+            .accept_intentional_skip(AcceptIntentionalSkipInput {
+                skip_id: "sk_2".into(),
+                course_id: "c_adapt".into(),
+                session_id: "s_adapt".into(),
+                segment_id: "seg_adapt".into(),
+                source_video_id: "sv_adapt".into(),
+                video_id: "M7lc1UVf-VE".into(),
+                civil_date_local: "2026-12-08".into(),
+                timezone_id: "UTC".into(),
+                from_sec: 500.0,
+                to_sec: 900.0,
+                reason: "native_seek_forward".into(),
+                now_utc: "2026-12-08T19:35:00Z".into(),
+            })
+            .unwrap();
+        assert!(!sk_deny.accepted);
+        assert!(sk_deny.should_snap_back);
+        assert_eq!(sk_deny.snap_back_sec, 500.0);
+        assert_eq!(sk_deny.budget.remaining_sec, 300);
 
         let _ = fs::remove_dir_all(&dir);
     }

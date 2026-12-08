@@ -33,6 +33,7 @@ function collectOccupiedUiRects(): RectBox[] {
   const selectors = [
     'iframe',
     'header button',
+    '[role="dialog"]',
     '[role="dialog"] button',
     '[data-xp-pill="true"]',
     '[aria-label="Notifications"]',
@@ -82,7 +83,7 @@ export const FloatingNotificationRegion: React.FC<FloatingNotificationRegionProp
         viewportWidth: vw,
         viewportHeight: vh,
         railRight,
-        chromeBottom: 36,
+        chromeBottom: 32,
         occupiedRects: occupied,
       })
     );
@@ -183,7 +184,7 @@ export const FloatingNotificationRegion: React.FC<FloatingNotificationRegionProp
                   border: '1px solid var(--border-hairline)',
                   borderRadius: '18px',
                   overflow: 'hidden',
-                  padding: '12px 14px 13px',
+                  padding: '9px 14px 10px',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '12px',

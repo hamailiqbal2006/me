@@ -721,6 +721,108 @@ pub fn test_youtube_api_key(api_key: &str) -> Result<ApiKeyTestResult, String> {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeCaptionTrackProbe {
+    pub id: String,
+    pub language: String,
+    pub track_kind: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeCaptionProbeResult {
+    pub video_id: String,
+    pub tracks_listed_count: u32,
+    pub tracks: Vec<YouTubeCaptionTrackProbe>,
+    pub downloadable_via_api_key: bool,
+    pub availability_status: String,
+    pub explanation: String,
+}
+
+/// Checks official YouTube Data API v3 `captions.list` metadata when API key is configured.
+/// Strictly documents YouTube policy: `captions.download` requires channel-owner OAuth; third-party
+/// video caption files cannot be downloaded with an API key alone.
+pub fn probe_youtube_captions_metadata(
+    video_id: &str,
+    api_key: Option<&str>,
+) -> YouTubeCaptionProbeResult {
+    let vid = video_id.trim();
+    if !is_valid_id(vid, 11, 11) {
+        return YouTubeCaptionProbeResult {
+            video_id: vid.to_string(),
+            tracks_listed_count: 0,
+            tracks: vec![],
+            downloadable_via_api_key: false,
+            availability_status: "captions_unavailable_via_api".to_string(),
+            explanation: "Invalid YouTube video ID.".to_string(),
+        };
+    }
+
+    let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) else {
+        return YouTubeCaptionProbeResult {
+            video_id: vid.to_string(),
+            tracks_listed_count: 0,
+            tracks: vec![],
+            downloadable_via_api_key: false,
+            availability_status: "captions_unavailable_via_api".to_string(),
+            explanation: "YouTube API key does not allow third-party caption downloads (official YouTube `captions.download` requires creator OAuth). Attach an .srt/.vtt file or paste a transcript instead.".to_string(),
+        };
+    };
+
+    let path = format!("/youtube/v3/captions?part=snippet&videoId={vid}&key={key}");
+    match win_https::https_get_json("www.googleapis.com", &path) {
+        Ok((200, body_str)) => {
+            let mut tracks = Vec::new();
+            let parsed_body = serde_json::from_str::<Value>(&body_str).unwrap_or(Value::Null);
+            if let Some(items) = parsed_body.get("items").and_then(|v| v.as_array()) {
+                for item in items.iter().take(10) {
+                    let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let snip = item.get("snippet");
+                    let lang = snip.and_then(|s| s.get("language")).and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
+                    let kind = snip.and_then(|s| s.get("trackKind")).and_then(|v| v.as_str()).unwrap_or("standard").to_string();
+                    let name = snip.and_then(|s| s.get("name")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    tracks.push(YouTubeCaptionTrackProbe {
+                        id,
+                        language: lang,
+                        track_kind: kind,
+                        name,
+                    });
+                }
+            }
+            YouTubeCaptionProbeResult {
+                video_id: vid.to_string(),
+                tracks_listed_count: tracks.len() as u32,
+                tracks,
+                downloadable_via_api_key: false,
+                availability_status: "captions_unavailable_via_api".to_string(),
+                explanation: "Caption tracks exist on YouTube, but official YouTube Data API v3 restricts `captions.download` strictly to the video owner via OAuth. Import an .srt/.vtt file, creator transcript, or detailed notes cleanly.".to_string(),
+            }
+        }
+        Ok((code, _)) => YouTubeCaptionProbeResult {
+            video_id: vid.to_string(),
+            tracks_listed_count: 0,
+            tracks: vec![],
+            downloadable_via_api_key: false,
+            availability_status: "captions_unavailable_via_api".to_string(),
+            explanation: format!(
+                "YouTube `captions.list` returned HTTP {code}. Downloading third-party captions requires creator authorization; import .srt/.vtt or creator notes instead."
+            ),
+        },
+        Err(err) => YouTubeCaptionProbeResult {
+            video_id: vid.to_string(),
+            tracks_listed_count: 0,
+            tracks: vec![],
+            downloadable_via_api_key: false,
+            availability_status: "captions_unavailable_via_api".to_string(),
+            explanation: format!(
+                "Unable to check caption tracks ({err}). You can still import an .srt/.vtt transcript or notes offline."
+            ),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

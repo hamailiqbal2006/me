@@ -113,8 +113,8 @@ Must support the complete compliant learning loop:
 ### FG-14: Personal AI Intelligence
 - Local-first, provider-independent AI assistant for:
   - Daily schedule triage and realistic capacity suggestions.
-  - Course segmentation assistance and study summaries grounded in user notes/documents.
-  - Grounded assessment generation and answer evaluation.
+  - Course segmentation assistance and study summaries grounded strictly in verified watched/covered transcripts, `.srt`/`.vtt` imports, or user study notes.
+  - Grounded 30-question comprehension assessment generation and answer evaluation (`Phase 03.1.2` `ExamSessionView` + `assessmentGenerator` / `examEngine`), failing closed (`insufficient_grounded_material`) whenever transcript or study notes do not support grounded questions.
   - Recovery plan drafting.
 - Never silently sends private vault data or personal schedules to external cloud APIs.
 

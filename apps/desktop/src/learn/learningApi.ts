@@ -1,16 +1,25 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  AssessmentDefinition,
   CourseStatus,
+  DailySkipBudgetRecord,
+  ExamAttemptRecord,
+  ExamCoverageSnapshot,
+  ExamOptionKey,
+  ExamResultRecord,
   GeneratedLearningPlan,
   LearningContentReference,
   LearningCourseAggregate,
   LearningPlaybackCheckpoint,
   LearningSessionStatus,
   LearningSourceKind,
+  LocalAiRuntimeReport,
   MetadataProviderKind,
   MetadataVerificationState,
   SourceVideoDescriptor,
   TodayLearningOverview,
+  TranscriptEntry,
+  TranscriptSourceRecord,
   YouTubeMetadataResult,
 } from '@me/contracts';
 import { LEARNING_POLICY_VERSION } from '@me/contracts';
@@ -32,10 +41,48 @@ export interface WatchTickPersistedSummary {
   readonly sessionId: string;
   readonly actualElapsedSec: number;
   readonly verifiedCoverageSec: number;
+  readonly uniqueCoveredSec?: number;
+  readonly skippedSec?: number;
+  readonly targetQuotaSec?: number;
   readonly missingSec: number;
   readonly allowedMissingSec: number;
   readonly coveragePercent: number;
   readonly eligibleForCompletion: boolean;
+  readonly sessionState?: string;
+}
+
+export interface AcceptIntentionalSkipResult {
+  readonly accepted: boolean;
+  readonly shouldSnapBack: boolean;
+  readonly snapBackSec: number;
+  readonly targetSec: number;
+  readonly netSkippedSec: number;
+  readonly budget: DailySkipBudgetRecord;
+  readonly summary: WatchTickPersistedSummary;
+  readonly adaptiveExtendedEndSec: number;
+  readonly message: string;
+}
+
+export interface SessionIntelligenceBundle {
+  readonly sources: readonly TranscriptSourceRecord[];
+  readonly entries: readonly TranscriptEntry[];
+  readonly watchedIntervals: readonly { readonly sourceVideoId: string; readonly startSec: number; readonly endSec: number }[];
+  readonly skippedIntervals: readonly { readonly sourceVideoId: string; readonly startSec: number; readonly endSec: number }[];
+}
+
+export interface SessionExamOverview {
+  readonly assessment: AssessmentDefinition | null;
+  readonly activeAttempt: ExamAttemptRecord | null;
+  readonly results: readonly ExamResultRecord[];
+}
+
+export interface YouTubeCaptionProbeResult {
+  readonly videoId: string;
+  readonly tracksListedCount: number;
+  readonly tracks: readonly { readonly id: string; readonly language: string; readonly trackKind: string; readonly name: string }[];
+  readonly downloadableViaApiKey: boolean;
+  readonly availabilityStatus: string;
+  readonly explanation: string;
 }
 
 export interface CompleteSessionOutcome {
@@ -57,6 +104,9 @@ export interface ProgressionOutboxItem {
   readonly sessionId: string;
   readonly eventId: string;
   readonly xpEligibleMinutes: number;
+  readonly eventKind: 'study_session' | 'exam_pass' | string;
+  readonly assessmentId?: string;
+  readonly scorePercent?: number;
   readonly status: 'pending' | 'applied' | 'revoked';
   readonly reason?: string;
   readonly createdAtUtc: string;
@@ -161,6 +211,7 @@ export async function fetchYouTubeMetadata(
 export interface CreateCoursePayload {
   readonly id: string;
   readonly title: string;
+  readonly shortTitle?: string;
   readonly sourceKind: LearningSourceKind;
   readonly sourceUrl: string;
   readonly normalizedSourceKey: string;
@@ -182,6 +233,7 @@ export async function createCourseWithPlan(
     input: {
       id: payload.id,
       title: payload.title,
+      shortTitle: payload.shortTitle?.trim() || null,
       sourceKind: payload.sourceKind,
       sourceUrl: payload.sourceUrl,
       normalizedSourceKey: payload.normalizedSourceKey,
@@ -198,6 +250,7 @@ export async function createCourseWithPlan(
       planId: payload.plan.planId,
       segmentationMode: payload.plan.segmentationMode,
       dailyMinutes: payload.plan.dailyMinutes,
+      examDurationMinutes: payload.plan.examDurationMinutes ?? 15,
       startDateLocal: payload.plan.startDateLocal,
       estimatedCompletionDateLocal: payload.plan.estimatedCompletionDateLocal,
       targetCompletionDateLocal: payload.targetCompletionDateLocal ?? null,
@@ -213,6 +266,7 @@ export async function createCourseWithPlan(
 export interface RepairCoursePayload {
   readonly courseId: string;
   readonly title: string;
+  readonly shortTitle?: string;
   readonly channelName: string;
   readonly thumbnailUrl?: string;
   readonly metadataProvider: MetadataProviderKind;
@@ -230,6 +284,7 @@ export async function repairCourseWithVerifiedMetadata(
     input: {
       courseId: payload.courseId,
       title: payload.title,
+      shortTitle: payload.shortTitle?.trim() || null,
       channelName: payload.channelName,
       thumbnailUrl: payload.thumbnailUrl ?? null,
       metadataVerificationState: 'verified',
@@ -242,6 +297,7 @@ export async function repairCourseWithVerifiedMetadata(
       planId: payload.plan.planId,
       segmentationMode: payload.plan.segmentationMode,
       dailyMinutes: payload.plan.dailyMinutes,
+      examDurationMinutes: payload.plan.examDurationMinutes ?? 15,
       startDateLocal: payload.plan.startDateLocal,
       estimatedCompletionDateLocal: payload.plan.estimatedCompletionDateLocal,
       targetCompletionDateLocal: payload.targetCompletionDateLocal ?? null,
@@ -338,15 +394,175 @@ export async function markProgressionOutboxApplied(eventId: string): Promise<voi
 
 export async function updateCourseMetaOrStatus(
   courseId: string,
-  updates: { readonly title?: string; readonly status?: CourseStatus }
+  updates: { readonly title?: string; readonly shortTitle?: string; readonly status?: CourseStatus }
 ): Promise<LearningCourseAggregate> {
   assertTauri();
   return invoke<LearningCourseAggregate>('update_course_meta_or_status', {
     courseId,
     title: updates.title ?? null,
+    shortTitle: updates.shortTitle ?? null,
     status: updates.status ?? null,
     updatedAtUtc: new Date().toISOString(),
   });
+}
+
+export async function getDailySkipBudget(
+  courseId: string,
+  timezoneId = getLocalIanaTimezone(),
+  civilDateLocal = getLocalTodayDateString()
+): Promise<DailySkipBudgetRecord> {
+  assertTauri();
+  return invoke<DailySkipBudgetRecord>('get_daily_skip_budget', {
+    courseId,
+    civilDateLocal,
+    timezoneId,
+    nowUtc: new Date().toISOString(),
+  });
+}
+
+export async function acceptIntentionalSkip(input: {
+  readonly courseId: string;
+  readonly sessionId: string;
+  readonly segmentId: string;
+  readonly sourceVideoId: string;
+  readonly videoId: string;
+  readonly timezoneId: string;
+  readonly civilDateLocal?: string;
+  readonly fromSec: number;
+  readonly toSec: number;
+  readonly reason: 'explicit_skip_control' | 'native_seek_forward';
+}): Promise<AcceptIntentionalSkipResult> {
+  assertTauri();
+  return invoke<AcceptIntentionalSkipResult>('accept_intentional_skip', {
+    input: {
+      skipId: createLearningId('skip'),
+      courseId: input.courseId,
+      sessionId: input.sessionId,
+      segmentId: input.segmentId,
+      sourceVideoId: input.sourceVideoId,
+      videoId: input.videoId,
+      civilDateLocal: input.civilDateLocal ?? getLocalTodayDateString(),
+      timezoneId: input.timezoneId,
+      fromSec: input.fromSec,
+      toSec: input.toSec,
+      reason: input.reason,
+      nowUtc: new Date().toISOString(),
+    },
+  });
+}
+
+export async function saveCourseTranscriptBundle(
+  source: TranscriptSourceRecord,
+  entries: readonly TranscriptEntry[]
+): Promise<TranscriptSourceRecord> {
+  assertTauri();
+  return invoke<TranscriptSourceRecord>('save_course_transcript_bundle', {
+    input: {
+      source,
+      entries,
+    },
+  });
+}
+
+export async function getSessionIntelligenceBundle(
+  courseId: string,
+  sessionId: string
+): Promise<SessionIntelligenceBundle> {
+  assertTauri();
+  return invoke<SessionIntelligenceBundle>('get_session_intelligence_bundle', {
+    courseId,
+    sessionId,
+  });
+}
+
+export async function saveExamCoverageAndAssessment(input: {
+  readonly snapshot: ExamCoverageSnapshot;
+  readonly assessment: AssessmentDefinition;
+  readonly newAssessmentStatus: 'ready' | 'insufficient_material' | 'pending';
+}): Promise<AssessmentDefinition> {
+  assertTauri();
+  return invoke<AssessmentDefinition>('save_exam_coverage_and_assessment', {
+    input: {
+      snapshot: input.snapshot,
+      assessment: input.assessment,
+      newAssessmentStatus: input.newAssessmentStatus,
+    },
+  });
+}
+
+export async function startOrResumeExamAttempt(input: {
+  readonly assessmentId: string;
+  readonly courseId: string;
+  readonly sessionId: string;
+  readonly timeLimitSec: number;
+}): Promise<SessionExamOverview> {
+  assertTauri();
+  const startedAtUtc = new Date().toISOString();
+  const deadlineAtUtc = new Date(
+    Date.now() + Math.max(60, input.timeLimitSec) * 1000
+  ).toISOString();
+  return invoke<SessionExamOverview>('start_or_resume_exam_attempt', {
+    input: {
+      attemptId: createLearningId('att'),
+      assessmentId: input.assessmentId,
+      courseId: input.courseId,
+      sessionId: input.sessionId,
+      startedAtUtc,
+      deadlineAtUtc,
+    },
+  });
+}
+
+export async function saveExamAnswer(input: {
+  readonly attemptId: string;
+  readonly questionId: string;
+  readonly selectedOption?: ExamOptionKey;
+  readonly flagged: boolean;
+  readonly currentQuestionIndex: number;
+  readonly monotonicElapsedSec: number;
+}): Promise<void> {
+  assertTauri();
+  return invoke('save_exam_answer', {
+    input: {
+      attemptId: input.attemptId,
+      questionId: input.questionId,
+      selectedOption: input.selectedOption ?? null,
+      flagged: input.flagged,
+      currentQuestionIndex: input.currentQuestionIndex,
+      monotonicElapsedSec: input.monotonicElapsedSec,
+      updatedAtUtc: new Date().toISOString(),
+    },
+  });
+}
+
+export async function submitOrExpireExamAttempt(input: {
+  readonly attemptId: string;
+  readonly expiredAutoSubmitted: boolean;
+}): Promise<ExamResultRecord> {
+  assertTauri();
+  return invoke<ExamResultRecord>('submit_or_expire_exam_attempt', {
+    input: {
+      resultId: createLearningId('res'),
+      attemptId: input.attemptId,
+      expiredAutoSubmitted: input.expiredAutoSubmitted,
+      completedAtUtc: new Date().toISOString(),
+    },
+  });
+}
+
+export async function getSessionExamOverview(sessionId: string): Promise<SessionExamOverview> {
+  assertTauri();
+  return invoke<SessionExamOverview>('get_session_exam_overview', { sessionId });
+}
+
+export async function getLocalAiRuntimeReport(): Promise<LocalAiRuntimeReport> {
+  assertTauri();
+  return invoke<LocalAiRuntimeReport>('get_local_ai_runtime_report');
+}
+
+export async function probeYouTubeCaptions(videoId: string): Promise<YouTubeCaptionProbeResult> {
+  assertTauri();
+  return invoke<YouTubeCaptionProbeResult>('probe_youtube_captions', { videoId });
 }
 
 export async function updateSessionState(
@@ -375,6 +591,7 @@ export async function regenerateFutureSessions(
       configHash: plan.configHash,
       segmentationMode: plan.segmentationMode,
       dailyMinutes: plan.dailyMinutes,
+      examDurationMinutes: plan.examDurationMinutes ?? 15,
       startDateLocal: plan.startDateLocal,
       estimatedCompletionDateLocal: plan.estimatedCompletionDateLocal,
       targetCompletionDateLocal: targetCompletionDateLocal ?? null,
