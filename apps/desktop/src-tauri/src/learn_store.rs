@@ -5045,8 +5045,10 @@ pub(crate) mod tests {
         legacy.videos[0].video_id = "cs50legacy01".into();
         legacy.videos[0].title = legacy.title.clone();
         legacy.videos[0].duration_sec = total_sec;
+        let calendar = Connection::open_in_memory().unwrap();
         legacy.sessions = (0..735u64)
             .map(|idx| {
+                let date: String = calendar.query_row("SELECT date('2026-12-08', ?1)", params![format!("+{idx} days")], |r| r.get(0)).unwrap();
                 let s_num = (idx + 1) as u32;
                 let st = idx * 120;
                 let en = st + 120;
@@ -5070,10 +5072,10 @@ pub(crate) mod tests {
                     }],
                     course_id: "c_legacy_cs50".into(),
                     plan_id: "p_legacy_cs50".into(),
-                    scheduled_date_local: "2026-12-08".into(),
-                    scheduled_start_utc: "2026-12-08T19:30:00Z".into(),
-                    scheduled_end_utc: "2026-12-08T19:32:00Z".into(),
-                    reserved_end_utc: Some("2026-12-08T19:47:00Z".into()),
+                    scheduled_date_local: date.clone(),
+                    scheduled_start_utc: format!("{date}T19:30:00Z"),
+                    scheduled_end_utc: format!("{date}T19:32:00Z"),
+                    reserved_end_utc: Some(format!("{date}T19:47:00Z")),
                     exam_duration_sec: 900,
                     timezone_id: "UTC".into(),
                     state: if idx == 0 { "completed" } else if idx == 1 { "ready" } else { "upcoming" }.into(),
@@ -5177,6 +5179,8 @@ pub(crate) mod tests {
         assert_eq!(rec_done.mode, "eligible_for_content_complete");
         let bound_agg = store.get_course_aggregate("c_bound", Some("2026-12-08")).unwrap();
         assert_eq!(bound_agg.sessions[0].state, "content_complete");
+        // The next independent test scenario uses the same calendar slot.
+        store.update_course_meta_or_status("c_bound", None, None, Some("paused"), "2026-12-08T19:02:00Z").unwrap();
 
         // Part 2: 300s skip updates active title AND immediately shifts Session 2 range!
         let mut adapt = sample_course_input();
@@ -5191,6 +5195,8 @@ pub(crate) mod tests {
         adapt.sessions[0].course_id = "c_live_shift".into();
         adapt.sessions[0].plan_id = "p_live_shift".into();
         adapt.sessions[0].total_duration_sec = 1800;
+        adapt.sessions[0].scheduled_end_utc = "2026-12-08T20:00:00Z".into();
+        adapt.sessions[0].reserved_end_utc = Some("2026-12-08T20:15:00Z".into());
         adapt.sessions[0].target_quota_sec = 1800;
         adapt.sessions[0].segments[0].id = "seg_ls_1".into();
         adapt.sessions[0].segments[0].source_video_id = "sv_ls".into();
