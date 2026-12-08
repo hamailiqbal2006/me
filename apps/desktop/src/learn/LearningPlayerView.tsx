@@ -952,6 +952,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     setCompleting(true);
     setCompleteError(null);
     try {
+      if (['completed','exam_active'].includes(session.state)) { setViewPhase('exam'); return; }
       ytRef.current?.pauseVideo();
       if (!(await flushWatchedQueue())) throw new Error('Your learning progress could not be saved. Try again.');
       await flushCheckpoint(YT_PLAYER_STATE.PAUSED);
@@ -1391,7 +1392,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               size="sm"
               data-testid="player-play-toggle"
               icon={playerState === YT_PLAYER_STATE.PLAYING ? 'pause' : 'play'}
-              disabled={!playerReady || Boolean(playerError) || Boolean(runtimeMismatch)}
+              disabled={!playerReady || Boolean(playerError) || Boolean(runtimeMismatch) || learningFinished}
               onClick={() => {
                 if (!ytRef.current) return;
                 if (playerState === YT_PLAYER_STATE.PLAYING) {
@@ -1540,9 +1541,9 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
 
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
           <span className="type-caption" data-testid="player-coverage-pct" style={{color:'var(--ink-secondary)'}}>{Math.min(100,coveragePercent)}% studied · {examUnlocked ? 'Learning complete' : `${formatHumanDuration(missingSec)} remaining`}</span>
-          {(examUnlocked || !hasExamStage) && <MeButton variant="complete" data-testid="player-complete-btn" disabled={completing || Boolean(runtimeMismatch) || (!hasExamStage && !eligibleForCompletion)} onClick={()=>hasExamStage?void conductExam():void handleCompleteSession()}>{completing?'Opening…':session.state==='completed'?'View Result':hasExamStage?'Conduct Exam':'Complete Session'}</MeButton>}
+          {!hasExamStage && eligibleForCompletion && <MeButton variant="complete" data-testid="player-complete-btn" disabled={completing || Boolean(runtimeMismatch)} onClick={()=>void handleCompleteSession()}>{completing?'Finishing…':'Complete Session'}</MeButton>}
         </div>
-        {examUnlocked && <div data-testid="lecture-complete-exam-cta" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,padding:'12px 14px',borderRadius:12,background:'var(--notif-tint-mineral)',color:'var(--ink-primary)'}}><div><strong>Learning complete.</strong><div className="type-caption" style={{color:'var(--ink-secondary)'}}>30 questions · 15 minutes</div></div><MeButton variant="learn" onClick={()=>void conductExam()} disabled={completing || Boolean(runtimeMismatch)}>Conduct Exam</MeButton></div>}
+        {examUnlocked && <div data-testid="lecture-complete-exam-cta" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,padding:'12px 14px',borderRadius:12,background:'var(--notif-tint-mineral)',color:'var(--ink-primary)'}}><div><strong>Learning complete.</strong><div className="type-caption" style={{color:'var(--ink-secondary)'}}>30 questions · 15 minutes</div></div><MeButton variant="learn" data-testid="player-complete-btn" onClick={()=>void conductExam()} disabled={completing || Boolean(runtimeMismatch)}>{completing?'Opening…':session.state==='completed'?'View Result':session.state==='exam_active'?'Resume Exam':'Conduct Exam'}</MeButton></div>}
         {skipNotice && (
           <div style={{ fontSize: '0.82rem', color: 'var(--me-champagne)' }}>{skipNotice}</div>
         )}
