@@ -115,6 +115,13 @@ mod win_https_cs50 {
     pub fn https_get_text(host: &str, path_and_query: &str) -> Result<(u32, String), String> {
         let tutor = matches!((host, path_and_query),
             ("cs50.harvard.edu", "/ai/notes/0/") |
+            ("cs50.harvard.edu", "/ai/notes/1/") |
+            ("cs50.harvard.edu", "/ai/notes/2/") |
+            ("cs50.harvard.edu", "/ai/notes/3/") |
+            ("cs50.harvard.edu", "/ai/notes/6/") |
+            ("docs.python.org", "/3/tutorial/classes.html") |
+            ("docs.python.org", "/3/tutorial/controlflow.html") |
+            ("docs.python.org", "/3/tutorial/modules.html") |
             ("cs50.harvard.edu", "/ai/notes/4/") |
             ("cs50.harvard.edu", "/ai/notes/5/") |
             ("cs50.harvard.edu", "/cybersecurity/notes/0/") |
@@ -556,6 +563,13 @@ fn strip_tags_and_controls(s: &str) -> String {
 pub fn fetch_teaching_reference(source_id: &str) -> Result<String,String> {
     let (host,path)=match source_id {
         "cs50-search" => ("cs50.harvard.edu","/ai/notes/0/"),
+        "cs50-knowledge" => ("cs50.harvard.edu","/ai/notes/1/"),
+        "cs50-uncertainty" => ("cs50.harvard.edu","/ai/notes/2/"),
+        "cs50-optimization" => ("cs50.harvard.edu","/ai/notes/3/"),
+        "cs50-language" => ("cs50.harvard.edu","/ai/notes/6/"),
+        "python-classes" => ("docs.python.org","/3/tutorial/classes.html"),
+        "python-flow" => ("docs.python.org","/3/tutorial/controlflow.html"),
+        "python-modules" => ("docs.python.org","/3/tutorial/modules.html"),
         "cs50-learning" => ("cs50.harvard.edu","/ai/notes/4/"),
         "cs50-neural" => ("cs50.harvard.edu","/ai/notes/5/"),
         "cs50-accounts" => ("cs50.harvard.edu","/cybersecurity/notes/0/"),
