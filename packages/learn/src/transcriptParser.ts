@@ -169,7 +169,13 @@ export function parseTranscriptContent(params: {
     (sum, e) => sum + e.text.split(/\s+/).filter((w) => w.length > 0).length,
     0
   );
-  const coveredSec = entries.reduce((sum, e) => sum + Math.max(1, e.endSec - e.startSec), 0);
+  // Overlapping subtitle cues must not inflate time coverage.
+  let coveredSec = 0;
+  let previousEnd = 0;
+  for (const entry of entries) {
+    coveredSec += Math.max(0, entry.endSec - Math.max(previousEnd, entry.startSec));
+    previousEnd = Math.max(previousEnd, entry.endSec);
+  }
 
   return {
     sourceKind,

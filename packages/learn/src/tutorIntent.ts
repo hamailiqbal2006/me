@@ -33,9 +33,14 @@ export function buildLectureOverview(course:LearningCourseAggregate,session:Sche
  if(chapters.length)points.push('Listed chapters: '+[...new Set(chapters)].slice(0,12).join(' · '));
  for(const c of covered.slice(0,6))points.push(c.title+' — '+c.simple);
  for(const t of safe.filter(t=>!covered.some(c=>c.title.toLowerCase()===t.title.toLowerCase())).slice(0,Math.max(0,8-points.length)))points.push(explainKnowledgeClaim(t.claims[0]));
- const hasEvidence=covered.length+safe.length>0;
+ const hasClaims=covered.length+safe.length>0;
+ // Preserve exact lecture-language excerpts when English-oriented extraction cannot
+ // establish claims. These are evidence samples, not explanations or a full summary.
+ const excerpts=hasClaims?[]:material.flatMap(v=>v.evidence).filter(e=>e.text.trim()&&Number.isFinite(e.startSec)&&Number.isFinite(e.endSec)&&e.endSec>e.startSec).slice(0,4);
+ for(const e of excerpts)points.push('['+Math.floor(e.startSec/60)+':'+String(Math.floor(e.startSec%60)).padStart(2,'0')+'] '+e.text);
+ const hasEvidence=hasClaims||excerpts.length>0;
  const prefix=scope==='session'?'Session '+session.sessionNumber+' is planned for '+Math.round(session.totalDurationSec/60)+' minutes. ':videos.length===1?'The listed video is “'+videos[0].title+'”'+(videos[0].durationSec>0?' ('+Math.round(videos[0].durationSec/60)+' minutes)':'')+'. ':videos.length+' videos are listed in this selection. ';
- const limitation=hasEvidence?'These are the ideas I could establish from the available session material. '+(scope==='session'?'Coverage may be incomplete.':'This is not a summary of the entire video or course.') : chapters.length?'The chapter titles give an outline, but I do not have enough lecture text to explain what is taught in detail.':'The title tells us the general subject, but I cannot establish the actual topics covered without chapter information or authorized lecture text.';
+ const limitation=excerpts.length?'Lecture text is available, but I could not establish a reliable conceptual explanation. Here are timestamped excerpts from the available session material, not a full video or course summary.':hasEvidence?'These are the ideas I could establish from the available session material. '+(scope==='session'?'Coverage may be incomplete.':'This is not a summary of the entire video or course.') : chapters.length?'The chapter titles give an outline, but I do not have enough lecture text to explain what is taught in detail.':'The title tells us the general subject, but I cannot establish the actual topics covered without chapter information or authorized lecture text.';
  return {title,text:prefix+limitation,points,source:(verified?'Saved verified course metadata':'Saved course metadata · not fully verified')+(hasEvidence?' · partial session lecture evidence':chapters.length?' · listed chapters only':' · title and duration only'),hasEvidence};
 }
 

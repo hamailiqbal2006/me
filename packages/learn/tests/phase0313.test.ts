@@ -521,3 +521,14 @@ describe('Public chapter metadata for known video identity',()=>{
   assert.equal(registeredCourseOutline(base,session,'video'),undefined);
  });
 });
+
+
+it('retains literal Hindi lecture evidence without pretending it is an explanation',()=>{
+ const c=makeCourseFixture();const session=c.sessions[0];
+ const cue={id:'hi',courseId:c.id,sourceId:'tr',sourceVideoId:session.segments[0].sourceVideoId,videoId:session.segments[0].videoId,orderIndex:0,startSec:session.segments[0].startSec+1,endSec:session.segments[0].startSec+5,text:'यह एक उदाहरण है।',sanitized:true};
+ const material=buildSessionStudyMaterial(session,[cue]);
+ const result=buildLectureOverview(c,session,material,'video');
+ assert.equal(result.hasEvidence,true);
+ assert.ok(result.points.some(p=>p.includes(cue.text)));
+ assert.ok(result.text.includes('not a full video or course summary'));
+});
