@@ -409,7 +409,7 @@ describe('Learn dashboard chronological selection and study material',()=>{
  });
  it('extracts only matching in-range source material and distinguishes absence',()=>{
   const session=makeCourseFixture().sessions[0];
-  const entry=(id:string,startSec:number,endSec:number,text:string,videoId='5NgNicANyqM')=>({id,courseId:'c_1',sourceId:'tr',sourceVideoId:'sv_1',videoId,startSec,endSec,text});
+  const entry=(id:string,startSec:number,endSec:number,text:string,videoId='5NgNicANyqM')=>({id,courseId:'c_1',sourceId:'tr',sourceVideoId:'sv_1',videoId,startSec,endSec,text,orderIndex:startSec,sanitized:true});
   const cues=[entry('a',10,20,'Binary search requires a sorted sequence of values.'),entry('b',30,40,'The equation for the result is y = x.'),entry('c',50,60,'Press Ctrl + S to save your current document.'),entry('wrong',70,80,'A wrong video requires a special algorithm.','wrong'),entry('future',1900,1910,'Future topic requires a new method.')];
   const material=buildSessionStudyMaterial(session,cues)[0];
   assert.equal(material.sourceAvailable,true);
