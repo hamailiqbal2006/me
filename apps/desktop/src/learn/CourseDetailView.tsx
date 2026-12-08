@@ -10,6 +10,7 @@ import {
   formatDisplayDate,
   formatHumanDuration,
   formatSecondsClock,
+  formatSessionRelativeClock,
   getCourseDisplayTitle,
   resolveLearningAction,
   sanitizeShortCourseTitle,
@@ -1095,7 +1096,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
               cursor: needsRepair ? 'not-allowed' : 'pointer',
             }}
           >
-            {resolution.primaryLabel}
+            {['PREPARE_EXAM','START_EXAM'].includes(resolution.action) ? 'Conduct Exam' : resolution.primaryLabel}
           </button>
         </div>
       )}
@@ -1137,8 +1138,6 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
 
         {(fullPlanOpen ? fullPlanSlice : upcomingSessions.slice(0, 3)).map((sess) => {
           const meta = sessionStatusLabel(sess.state);
-          const firstSeg = sess.segments[0];
-          const lastSeg = sess.segments[sess.segments.length - 1];
           const cp = course.checkpoints[sess.id];
           const isExamTarget =
             sess.state === 'exam_active' || sess.state === 'exam_ready' || sess.state === 'content_complete';
@@ -1176,10 +1175,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 </div>
                 <div className="type-mono" style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
                   {formatDisplayDate(sess.scheduledDateLocal)} · {formatHumanDuration(sess.totalDurationSec)}
-                  {firstSeg && lastSeg
-                    ? ` · ${formatSecondsClock(firstSeg.startSec)}–${formatSecondsClock(lastSeg.endSec)}`
-                    : ''}
-                  {cp ? ` · Paused at ${formatSecondsClock(cp.positionSec)}` : ''}
+                  {cp ? ` · ${formatSessionRelativeClock(sess.uniqueCoveredSec ?? sess.verifiedCoverageSec, sess.targetQuotaSec || sess.totalDurationSec)} studied` : ''}
                 </div>
               </div>
               <MeButton
@@ -1191,9 +1187,9 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 {sess.state === 'completed'
                   ? 'Review'
                   : isExamTarget
-                    ? sess.state === 'exam_ready'
-                      ? 'Start Exam'
-                      : 'Prepare Exam'
+                    ? sess.state === 'exam_active'
+                      ? 'Resume Exam'
+                      : 'Conduct Exam'
                     : cp
                       ? 'Resume'
                       : 'Open'}
