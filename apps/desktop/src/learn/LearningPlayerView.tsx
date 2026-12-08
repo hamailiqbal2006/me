@@ -189,6 +189,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   const pendingIntervalsRef = useRef<
     Array<{ segmentId: string; startSec: number; endSec: number; elapsedSec: number }>
   >([]);
+  const flushChainRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const mismatchReportedRef = useRef(false);
   const skipNoticeTimerRef = useRef<number | null>(null);
   const effectiveSegEndRef = useRef(effectiveSegEndSec);
@@ -300,12 +301,14 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     playerReady,
   ]);
 
-  const flushWatchedQueue = useCallback(async () => {
+  const flushWatchedQueue = useCallback(() => {
+    const operation = flushChainRef.current.then(async () => {
     const batch = pendingIntervalsRef.current.splice(0, pendingIntervalsRef.current.length);
-    if (batch.length === 0) return;
+    if (batch.length === 0) return true;
 
     let latestSummary = null;
-    for (const item of batch) {
+    for (let index = 0; index < batch.length; index += 1) {
+      const item = batch[index];
       if (item.endSec <= item.startSec || item.elapsedSec <= 0) continue;
       try {
         latestSummary = await recordWatchedInterval({
@@ -315,8 +318,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
           endSec: item.endSec,
           addElapsedSec: item.elapsedSec,
         });
-      } catch {
-        // Ignore duplicate/clamped sub-second overlaps cleanly
+      } catch (err) {
+        // Preserve unacknowledged intervals and stop the transition until saved.
+        pendingIntervalsRef.current.unshift(...batch.slice(index));
+        showTransientNotice('Could not save learning progress. ' + toUserFriendlyError(err));
+        return false;
       }
     }
     if (latestSummary) {
@@ -325,7 +331,11 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       setMissingSec(latestSummary.missingSec);
       setEligibleForCompletion(latestSummary.eligibleForCompletion);
     }
-  }, [session.id]);
+    return true;
+    });
+    flushChainRef.current = operation;
+    return operation;
+  }, [session.id, showTransientNotice]);
 
   const flushCheckpoint = useCallback(
     async (overridePlayerState?: number) => {
@@ -436,7 +446,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     if (recoveringGapRef.current || !activeSegment) return;
     recoveringGapRef.current = true;
     try {
-      await flushWatchedQueue();
+      if (!(await flushWatchedQueue())) throw new Error('Learning progress has not been saved. Please retry.');
       await flushCheckpoint(YT_PLAYER_STATE.PAUSED);
       const rec = await recoverSessionBoundaryGap(course.id, session.id);
       if (rec.mode === 'eligible_for_content_complete') {
@@ -785,7 +795,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
     setCompleting(true);
     setCompleteError(null);
     try {
-      await flushWatchedQueue();
+      if (!(await flushWatchedQueue())) throw new Error('Learning progress has not been saved. Please retry.');
       await flushCheckpoint();
       const outcome = await completeLearningSession(course.id, session.id);
       try {
@@ -1063,7 +1073,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             size="sm"
             data-testid="player-complete-btn"
             disabled={(!eligibleForCompletion && session.assessmentStatus !== 'ready') || completing || Boolean(runtimeMismatch)}
-            onClick={() => (hasExamStage ? setViewPhase('exam') : void handleCompleteSession())}
+            onClick={() => (hasExamStage ? void runBoundaryRecoveryCheck() : void handleCompleteSession())}
           >
             {session.state === 'completed'
               ? hasExamStage
