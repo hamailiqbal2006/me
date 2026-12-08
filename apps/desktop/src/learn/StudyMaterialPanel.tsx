@@ -51,7 +51,7 @@ export function StudyMaterialPanel({course,sessionId,onClose,onChanged}:{course:
   <select aria-label="Study material session" disabled={busy} value={chosen} onChange={e=>setChosen(e.target.value)}>{course.sessions.map(s=><option key={s.id} value={s.id}>Session {s.sessionNumber} · {s.scheduledDateLocal}</option>)}</select>
   <div className="type-caption" style={{color:'var(--ink-secondary)'}}>Beginner-friendly explanations of recognized topics. Personal notes stay separate.</div>
   {loading?<span role="status">Reading saved material…</span>:<>
-   <SessionTutor key={chosen+':'+revision} material={material} courseTitle={course.title} sessionNumber={session?.sessionNumber??1}/>
+   <SessionTutor key={chosen+':'+revision} material={material} courseTitle={course.title} sessionNumber={session?.sessionNumber??1} sessionId={chosen}/>
    {material.map(v=><article key={v.sourceVideoId}><strong>{v.title}</strong>{!v.sourceAvailable?<p className="type-caption">Lecture material unavailable. Attach an authorized transcript.</p>:<details><summary>Source formulas and shortcuts</summary>{(['formulas','shortcuts'] as const).map(key=><div key={key}><div className="type-kicker" style={{color:'var(--accent-learn)',margin:'8px 0'}}>{key==='formulas'?'Formulas':'Shortcuts / commands'}</div>{v[key].length?<ul>{v[key].map((h,i)=><li key={i}>{h.text} <small>({formatSecondsClock(h.startSec)})</small></li>)}</ul>:<p className="type-caption">None identified in the available material.</p>}</div>)}</details>}</article>)}
   </>}
   <MeButton variant="secondary" size="sm" onClick={()=>setAttach(v=>!v)}>{attach?'Hide import':'Add lecture material'}</MeButton>
