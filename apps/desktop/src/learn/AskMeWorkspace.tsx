@@ -94,7 +94,7 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
    step('Request type: '+intent);
    const route=resolveTutorSessionCommand(courses,question);
    if(route){
-    setContext(route);setTopic(null);
+    setContext(route);setTopic(null);setLastOverview(null);setOverviewGraph(null);
     const loaded=await loadSession(route);
     setOverviewGraph(loaded.graph);
     await showOverview(loaded.course,loaded.session,loaded.material,'session');return;
@@ -102,7 +102,7 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
    if(intent==='greeting'){add('Hello. Ask me about a topic or the lecture selected below.');return;}
    if(intent==='overview'){
     if(!context){setContextOpen(true);add('Which video or course do you mean? Choose it below, then ask me again.');return;}
-    setTopic(null);
+    setTopic(null);setLastOverview(null);setOverviewGraph(null);
     const c=courses.find(c=>c.id===context.courseId);const session=c?.sessions.find(s=>s.id===context.sessionId);
     if(!c||!session){setContextOpen(true);add('The selected lecture is no longer available. Choose another course or session.');return;}
     step('Resolved lecture: '+getCourseDisplayTitle(c)+' · Session '+session.sessionNumber);
@@ -160,7 +160,12 @@ export function AskMeWorkspace({courses,onClose,showThoughts=true,initialContext
     const t={title:found.title,derived:found,graph:ref.graph,origin:KNOWLEDGE_REFERENCE_REGISTRY[ref.id]+' · extracted source claims',reference:rankReferencePassages(found.title,passages.current.get(ref.id)??[])};
     wantsQuiz?startQuiz(t):showTopic(t);return;
    }
-   add('I do not yet have enough reliable knowledge to answer that question. Try a supported topic or optionally attach a course session using the context control. I will not invent an answer.');
+   const excerpts=rankReferencePassages(target,fetched.flatMap(r=>r?passages.current.get(r.id)??[]:[]),2);
+   if(excerpts.length&&!wantsQuiz){
+    step('Relevant passages found, but no reliable structured definition');
+    add('I found related material in official documentation, but could not establish a complete explanation. Here are short source excerpts you can use to investigate.',target,excerpts.map(p=>p.text.split(/\s+/).slice(0,20).join(' ')+'…'),[...new Set(excerpts.map(p=>KNOWLEDGE_REFERENCE_REGISTRY[p.sourceId]??p.sourceId))].join(' · '));return;
+   }
+   add('I could not establish a reliable answer from my local knowledge or registered references. Try a more specific technical term or attach authorized lecture material.');
   }catch(err){add(toUserFriendlyError(err));}
   finally{running.current=false;if(alive.current){setBusy(false);setProcessing([]);field.current?.focus();}}
  }
