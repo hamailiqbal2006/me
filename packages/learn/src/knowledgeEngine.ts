@@ -3,7 +3,7 @@
 // not supplemented with invented definitions, examples or external assertions.
 export interface KnowledgeEvidence {text:string;startSec:number;endSec:number;sourceVideoId:string}
 export type KnowledgeRelation='definition'|'purpose'|'requirement'|'composition'|'capability'|'mechanism'|'limitation';
-export interface KnowledgeClaim {id:string;subject:string;relation:KnowledgeRelation;object:string;negative:boolean;evidence:KnowledgeEvidence;verb?:string}
+export interface KnowledgeClaim {id:string;subject:string;relation:KnowledgeRelation;object:string;negative:boolean;evidence:KnowledgeEvidence}
 export interface KnowledgeTopic {id:string;title:string;claims:KnowledgeClaim[];conflicts:KnowledgeClaim[];relatedIds:string[]}
 export interface KnowledgeGraph {version:1;topics:KnowledgeTopic[];unparsedSentences:number;totalSentences:number}
 const norm=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+#*]+/gu,' ').trim();
@@ -120,4 +120,39 @@ export function revisionTopics(records:readonly RevisionRecord[]):string[]{
 }
 export function buildRevisionQuiz(graph:KnowledgeGraph,records:readonly RevisionRecord[],seed=1):KnowledgeQuestion[]{
  return revisionTopics(records).flatMap((id,i)=>buildKnowledgeQuiz(graph,id,seed+i)).slice(0,30);
+}
+
+// Reference HTML is treated as untrusted text, not executable markup. A match
+// is exact proposition overlap, NOT an independent proof of correctness.
+export function extractReferenceGraph(html:string,sourceId:string):KnowledgeGraph{
+ const clean=html.slice(0,2097152).replace(/<(script|style|noscript|nav|footer|header)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ');
+ const paragraphs=Array.from(clean.matchAll(/<(p|li)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi),m=>m[2].replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim()).filter(Boolean).slice(0,1000);
+ return buildKnowledgeGraph(paragraphs.map((text,i)=>({text,startSec:i,endSec:i+1,sourceVideoId:'reference:'+sourceId})));
+}
+export function compareReferenceClaim(claim:KnowledgeClaim,reference:KnowledgeGraph):'matching-claim'|'opposite-claim'|'not-established'{
+ const topic=reference.topics.find(t=>t.id===key(claim.subject));
+ const comparable=[...(topic?.claims??[]),...(topic?.conflicts??[])].filter(c=>c.relation===claim.relation&&key(c.object)===key(claim.object));
+ if(comparable.some(c=>c.negative!==claim.negative))return 'opposite-claim';
+ if(comparable.some(c=>c.negative===claim.negative))return 'matching-claim';
+ return 'not-established';
+}
+export const KNOWLEDGE_REFERENCE_REGISTRY:Readonly<Record<string,string>>={
+ 'cs50-search':'https://cs50.harvard.edu/ai/notes/0/',
+ 'cs50-learning':'https://cs50.harvard.edu/ai/notes/4/',
+ 'cs50-neural':'https://cs50.harvard.edu/ai/notes/5/',
+ 'cs50-accounts':'https://cs50.harvard.edu/cybersecurity/notes/0/',
+ 'python-data':'https://docs.python.org/3/tutorial/datastructures.html',
+ 'mdn-core':'https://developer.mozilla.org/en-US/docs/Learn_web_development/Core'
+};
+export function relevantKnowledgeReferences(courseTitle:string,topic:string):string[]{
+ const combined=courseTitle+' '+topic;
+ if(/cybersecurity|ethical hacking|account security|authentication|passkey/i.test(combined))return ['cs50-accounts'];
+ if(/artificial intelligence|\bai\b|machine learning|neural network|search algorithm/i.test(combined)){
+  if(/neural|activation|backpropagation|convolution/i.test(topic))return ['cs50-neural','cs50-learning'];
+  if(/learning|classification|regression/i.test(topic))return ['cs50-learning','cs50-neural'];
+  return ['cs50-search','cs50-learning','cs50-neural'];
+ }
+ if(/python/i.test(combined))return ['python-data'];
+ if(/html|css|javascript|web development/i.test(combined))return ['mdn-core'];
+ return [];
 }
