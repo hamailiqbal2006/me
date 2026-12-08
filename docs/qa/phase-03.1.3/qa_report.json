@@ -1,0 +1,151 @@
+{
+  "startedAt": "2026-12-08T15:29:47.390Z",
+  "checks": {
+    "backendRejectsSub30m": true,
+    "todayRingConsistency": {
+      "ringLabel": "Daily progress\n2/6\nCompleted",
+      "schedRows": 7
+    },
+    "boundaryRecovery": {
+      "mode": "seek_internal_gap",
+      "resumeTargetSec": 1913,
+      "segmentId": "seg_c_cs50ai_1",
+      "videoId": "5NgNicANyqM",
+      "missingSec": 5,
+      "adaptiveEndSec": 1920,
+      "message": "Resuming at 00:31:53 to cover remaining 5s before completing this session."
+    },
+    "boundaryComplete": {
+      "mode": "eligible_for_content_complete",
+      "resumeTargetSec": 1919,
+      "segmentId": "seg_c_cs50ai_1",
+      "videoId": "5NgNicANyqM",
+      "missingSec": 0,
+      "adaptiveEndSec": 1920,
+      "message": "Session watching goal is complete."
+    },
+    "cs50DiscoveryShown": true
+  },
+  "viewports": [
+    {
+      "name": "1920x1080",
+      "w": 1920,
+      "h": 1080,
+      "dpr": 1,
+      "shot": "15_vp_1920x1080.png",
+      "theme": "carbon",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1440x900",
+      "w": 1440,
+      "h": 900,
+      "dpr": 1,
+      "theme": "carbon",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1360x880_dpi125",
+      "w": 1360,
+      "h": 880,
+      "dpr": 1.25,
+      "theme": "carbon",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1280x720",
+      "w": 1280,
+      "h": 720,
+      "dpr": 1,
+      "theme": "carbon",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1024x768_dpi150",
+      "w": 1024,
+      "h": 768,
+      "dpr": 1.5,
+      "shot": "15_vp_1024x768_dpi150.png",
+      "theme": "carbon",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "960x1040",
+      "w": 960,
+      "h": 1040,
+      "dpr": 1,
+      "theme": "carbon",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "683x768",
+      "w": 683,
+      "h": 768,
+      "dpr": 1,
+      "shot": "15_vp_683x768.png",
+      "theme": "carbon",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "480x520",
+      "w": 480,
+      "h": 520,
+      "dpr": 1,
+      "shot": "15_vp_480x520.png",
+      "theme": "carbon",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1360x880_ivory",
+      "w": 1360,
+      "h": 880,
+      "dpr": 1,
+      "theme": "ivory",
+      "horizontalOverflow": false
+    }
+  ],
+  "llmGenerationReport": {
+    "generatorKind": "local_llm",
+    "modelIdentifier": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "questionCount": 30,
+    "sampleQ1": {
+      "correctOption": "B",
+      "explanation": "The method described is a divide-and-conquer approach. It breaks down larger subproblems into smaller ones until each becomes trivially simple, then combines (i",
+      "groundingScore": 1,
+      "id": "q_1",
+      "options": {
+        "A": "Which algorithm is commonly used to find the shortest path between two points in an unweighted graph",
+        "B": "This method involves dividing a problem into smaller subproblems and solving each of these sub-probl",
+        "C": "It's based on the idea that if you can break down complex problems, they become simpler.",
+        "D": "A technique for searching through all possible solutions to find one with the highest or lowest cost"
+      },
+      "prompt": "Which algorithmic technique involves breaking complex problems into simpler sub-problems and solving them sequentially?",
+      "questionNumber": 1,
+      "sourceEndSec": 129,
+      "sourceExcerpt": "especially in a situation where there might be multiple ways that a computer might solve a problem, but we're looking for a better way or, potentially, the best way",
+      "sourceStartSec": 121,
+      "sourceVideoId": "sv_c_cs50ai",
+      "videoId": "5NgNicANyqM"
+    },
+    "sampleQ2": {
+      "correctOption": "B",
+      "explanation": "The method described is a greedy approach. It involves making locally optimal choices at each stage with the hope of reaching a global optimum.",
+      "groundingScore": 1,
+      "id": "q_2",
+      "options": {
+        "A": "An algorithm for finding the shortest path between two points in an unweighted graph",
+        "B": "This method is used to solve a wide range of optimization problems.",
+        "C": "It's based on the idea that if you can break down complex problems, they become simpler.",
+        "D": "The best way or solution among multiple possible solutions"
+      },
+      "prompt": "Which technique, based on breaking down complex problems into simpler sub-problems and solving them sequentially, can be used to solve optimization problems?",
+      "questionNumber": 2,
+      "sourceEndSec": 129,
+      "sourceExcerpt": "especially in a situation where there might be multiple ways that a computer might solve a problem, but we're looking for a better way or, potentially, the best way",
+      "sourceStartSec": 121,
+      "sourceVideoId": "sv_c_cs50ai",
+      "videoId": "5NgNicANyqM"
+    }
+  },
+  "finishedAt": "2026-12-08T15:31:59.217Z"
+}

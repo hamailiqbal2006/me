@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type {
   LearningCourseAggregate,
   ScheduledLearningSession,
@@ -11,16 +11,23 @@ import {
   formatHumanDuration,
   formatSecondsClock,
   getCourseDisplayTitle,
+  resolveLearningAction,
   sanitizeShortCourseTitle,
   suggestShortCourseTitle,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import {
+  applyLegacyShortPlanUpgrade,
   createLearningId,
+  type Cs50DiscoveryResult,
   deleteCourseAtomic,
   deleteCourseContentRef,
+  discoverOfficialCs50Resources,
   getLocalIanaTimezone,
   getLocalTodayDateString,
+  importCs50LectureSrtWithMapping,
+  type LegacyShortPlanUpgradePreview,
+  previewLegacyShortPlanUpgrade,
   regenerateFutureSessions,
   toUserFriendlyError,
   updateCourseMetaOrStatus,
@@ -40,7 +47,7 @@ const WEEKDAYS: ReadonlyArray<{ readonly day: WeekdayIndex; readonly short: stri
 export interface CourseDetailViewProps {
   readonly course: LearningCourseAggregate;
   readonly onBack: () => void;
-  readonly onOpenSession: (session: ScheduledLearningSession) => void;
+  readonly onOpenSession: (session: ScheduledLearningSession, preferPhase?: 'watch' | 'exam') => void;
   readonly onRequestRepair?: (course: LearningCourseAggregate) => void;
   readonly onCourseChanged: (updated: LearningCourseAggregate) => Promise<void> | void;
   readonly onCourseDeleted: (courseId: string, courseTitle: string) => Promise<void> | void;
@@ -56,12 +63,14 @@ function sessionStatusLabel(state: ScheduledLearningSession['state']): {
       return { label: 'COMPLETED', bg: 'var(--notif-tint-mineral)', color: 'var(--accent-complete)' };
     case 'in_progress':
       return { label: 'IN PROGRESS', bg: 'var(--notif-tint-cobalt)', color: 'var(--accent-learn)' };
+    case 'content_complete':
+      return { label: 'CONTENT COMPLETE', bg: 'var(--notif-tint-mineral)', color: 'var(--accent-complete)' };
     case 'exam_ready':
       return { label: 'EXAM READY', bg: 'var(--notif-tint-mineral)', color: 'var(--accent-complete)' };
     case 'exam_active':
-      return { label: 'EXAM ACTIVE', bg: 'var(--notif-tint-champagne)', color: 'var(--accent-prestige)' };
+      return { label: 'EXAM IN PROGRESS', bg: 'var(--notif-tint-champagne)', color: 'var(--accent-prestige)' };
     case 'ready':
-      return { label: 'READY', bg: 'var(--notif-tint-cobalt)', color: 'var(--accent-learn)' };
+      return { label: 'TODAY', bg: 'var(--notif-tint-cobalt)', color: 'var(--accent-learn)' };
     case 'missed':
       return { label: 'MISSED', bg: 'var(--notif-tint-vermilion)', color: 'var(--me-vermilion)' };
     case 'paused':
@@ -87,10 +96,21 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
-  const [planDailyMin, setPlanDailyMin] = useState(course.dailyTargetMinutes);
+  const [planDailyMin, setPlanDailyMin] = useState(Math.max(30, course.dailyTargetMinutes));
   const [planWeekdays, setPlanWeekdays] = useState<WeekdayIndex[]>([...course.selectedWeekdays]);
   const [planTime, setPlanTime] = useState(course.preferredStartTimeLocal);
-  const [showAllSessions, setShowAllSessions] = useState(false);
+
+  // Clean collapsible secondary panels (Notes closed by default!)
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [fullPlanOpen, setFullPlanOpen] = useState(false);
+  const [fullPlanLimit, setFullPlanLimit] = useState(24);
+  const [materialOpen, setMaterialOpen] = useState(false);
+  const [cs50Catalog, setCs50Catalog] = useState<Cs50DiscoveryResult | null>(null);
+  const [cs50Busy, setCs50Busy] = useState<string | null>(null);
+
+  // Legacy <30m upgrade preview
+  const [upgradePreview, setUpgradePreview] = useState<LegacyShortPlanUpgradePreview | null>(null);
+  const [upgradeTime, setUpgradeTime] = useState(course.preferredStartTimeLocal);
   const [busyAction, setBusyAction] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -101,11 +121,24 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
 
   const needsRepair =
     course.integrityStatus !== 'ok' || course.metadataVerificationState !== 'verified';
+  const isLegacyShortPlan = course.dailyTargetMinutes < 30 && course.status !== 'completed';
+  const resolution = useMemo(() => resolveLearningAction(course), [course]);
 
-  const nextActionableSession =
-    course.sessions.find((s) => s.state === 'exam_active' || s.state === 'exam_ready') ??
-    course.sessions.find((s) => s.state === 'in_progress' || s.state === 'ready') ??
-    course.sessions.find((s) => s.state === 'missed' || s.state === 'upcoming');
+  const upcomingSessions = useMemo(
+    () =>
+      course.sessions.filter(
+        (s) => s.state !== 'completed' && s.id !== resolution.sessionId
+      ),
+    [course.sessions, resolution.sessionId]
+  );
+  const completedSessions = useMemo(
+    () => course.sessions.filter((s) => s.state === 'completed'),
+    [course.sessions]
+  );
+  const currentSessionObj = useMemo(
+    () => course.sessions.find((s) => s.id === resolution.sessionId),
+    [course.sessions, resolution.sessionId]
+  );
 
   const handleRename = async () => {
     if (!draftTitle.trim()) return;
@@ -156,7 +189,9 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
     setBusyAction(true);
     setErrorMsg(null);
     try {
-      const completed = course.sessions.filter((s) => s.state === 'completed');
+      const preserved = course.sessions.filter((s) =>
+        ['completed', 'content_complete', 'exam_ready', 'exam_active'].includes(s.state)
+      );
       const remainingSources = computeRemainingSourceBoundaries(
         course.videos.map((v) => ({
           sourceVideoId: v.id,
@@ -166,15 +201,14 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           durationSec: v.durationSec,
           chapters: v.chapters,
         })),
-        completed
+        preserved
       );
-
       if (remainingSources.length === 0) {
         setEditingPlan(false);
         return;
       }
 
-      const startNumber = completed.length + 1;
+      const startNumber = preserved.length + 1;
       const generated = buildAuthoritativeLearningPlan({
         courseId: course.id,
         planId: createLearningId('plan'),
@@ -187,13 +221,41 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           timezoneId: course.timezoneId || getLocalIanaTimezone(),
           allowPastStartToday: true,
         },
-        dailyMinutes: Math.max(5, planDailyMin),
+        dailyMinutes: Math.max(30, planDailyMin),
         startSessionNumber: startNumber,
         nowLocalDate: getLocalTodayDateString(),
       });
 
       const updated = await regenerateFutureSessions(course.id, generated);
       setEditingPlan(false);
+      await onCourseChanged(updated);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handlePreviewShortPlanUpgrade = async () => {
+    setBusyAction(true);
+    setErrorMsg(null);
+    try {
+      const p = await previewLegacyShortPlanUpgrade(course.id);
+      setUpgradePreview(p);
+      setUpgradeTime(course.preferredStartTimeLocal);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleApplyShortPlanUpgrade = async () => {
+    setBusyAction(true);
+    setErrorMsg(null);
+    try {
+      const updated = await applyLegacyShortPlanUpgrade(course.id, upgradeTime);
+      setUpgradePreview(null);
       await onCourseChanged(updated);
     } catch (err) {
       setErrorMsg(toUserFriendlyError(err));
@@ -212,7 +274,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         : undefined;
       await upsertCourseContentRef({
         courseId: course.id,
-        sessionId: nextActionableSession?.id,
+        sessionId: currentSessionObj?.id,
         sourceKind: 'user_notes',
         title: noteTitle.trim() || 'Study Note',
         contentText: noteBody.trim() || noteTitle.trim(),
@@ -238,45 +300,37 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
     }
   };
 
-  const visibleSessions = showAllSessions ? course.sessions : course.sessions.slice(0, 12);
+  const openCurrentAction = () => {
+    if (!currentSessionObj) return;
+    const isExamDest =
+      resolution.action === 'START_EXAM' ||
+      resolution.action === 'RESUME_EXAM' ||
+      resolution.action === 'PREPARE_EXAM' ||
+      resolution.action === 'ADD_LEARNING_MATERIAL' ||
+      resolution.action === 'VIEW_RESULT';
+    onOpenSession(currentSessionObj, isExamDest ? 'exam' : 'watch');
+  };
+
+  const displayName = getCourseDisplayTitle(course);
+  const fullPlanSlice = course.sessions.slice(0, fullPlanLimit);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Clean Decluttered Top Header */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '960px' }}>
+      {/* Clean Header Bar */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
         <MeButton variant="secondary" size="sm" icon="previous" data-testid="detail-back-btn" onClick={onBack}>
           All Courses
         </MeButton>
 
         <div style={{ position: 'relative', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {needsRepair && onRequestRepair ? (
-            <MeButton
-              variant="primary"
-              size="sm"
-              data-testid="detail-repair-btn"
-              onClick={() => onRequestRepair(course)}
-            >
-              Verify & Repair Course
-            </MeButton>
-          ) : (
-            nextActionableSession && (
-              <MeButton
-                variant="learn"
-                size="sm"
-                icon="play"
-                data-testid="detail-primary-study-btn"
-                onClick={() => onOpenSession(nextActionableSession)}
-              >
-                {nextActionableSession.state === 'exam_active'
-                  ? 'Resume 15m Exam'
-                  : nextActionableSession.state === 'exam_ready'
-                    ? 'Start 15m Exam'
-                    : course.checkpoints[nextActionableSession.id]
-                      ? 'Resume Study'
-                      : 'Start Next Session'}
-              </MeButton>
-            )
-          )}
+          <MeButton
+            variant="secondary"
+            size="sm"
+            data-testid="detail-notes-toggle"
+            onClick={() => setNotesOpen((v) => !v)}
+          >
+            Notes ({course.notes.length})
+          </MeButton>
 
           <MeButton
             variant="secondary"
@@ -294,7 +348,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 position: 'absolute',
                 top: 'calc(100% + 6px)',
                 right: 0,
-                width: 196,
+                width: 210,
                 background: 'var(--surface-elevated)',
                 border: '1px solid var(--border-strong)',
                 borderRadius: '14px',
@@ -303,6 +357,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 flexDirection: 'column',
                 gap: '2px',
                 zIndex: 60,
+                boxShadow: '0 14px 32px rgba(0,0,0,0.24)',
               }}
             >
               {!needsRepair && (
@@ -326,6 +381,30 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                   {editingPlan ? 'Close Schedule Editor' : 'Adjust Schedule'}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setManageOpen(false);
+                  setMaterialOpen((v) => !v);
+                  if (!cs50Catalog) {
+                    void discoverOfficialCs50Resources(course.id)
+                      .then((r) => setCs50Catalog(r))
+                      .catch(() => {});
+                  }
+                }}
+                className="type-caption"
+                style={{
+                  textAlign: 'left',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--ink-primary)',
+                  cursor: 'pointer',
+                }}
+              >
+                Learning Material & Captions
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -428,6 +507,95 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         </div>
       </div>
 
+      {/* Legacy < 30m Short Plan Upgrade Card */}
+      {isLegacyShortPlan && (
+        <div
+          data-testid="legacy-short-plan-banner"
+          style={{
+            padding: '16px 18px',
+            borderRadius: '14px',
+            background: 'var(--notif-tint-champagne)',
+            border: '1px solid rgba(255, 209, 92, 0.45)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div>
+              <div className="type-kicker" style={{ color: 'var(--me-champagne)' }}>
+                LEGACY SHORT PLAN ({course.dailyTargetMinutes}M / DAY · {course.totalSessionsCount} SESSIONS)
+              </div>
+              <div style={{ fontSize: '0.9rem', marginTop: '4px' }}>
+                Ordinary learning plans now use at least 30 minutes per session. Upgrade remaining sessions while preserving 100% of completed work?
+              </div>
+            </div>
+            {!upgradePreview && (
+              <MeButton
+                variant="learn"
+                size="sm"
+                data-testid="preview-short-plan-upgrade-btn"
+                disabled={busyAction}
+                onClick={() => void handlePreviewShortPlanUpgrade()}
+              >
+                Preview 30m Upgrade
+              </MeButton>
+            )}
+          </div>
+
+          {upgradePreview && (
+            <div
+              style={{
+                padding: '14px',
+                borderRadius: '12px',
+                background: 'var(--surface-elevated)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div className="type-caption" style={{ fontSize: '0.86rem' }}>
+                Preserves <strong>{upgradePreview.completedSessionsPreserved}</strong> completed sessions ·{' '}
+                Rebuilds remaining {formatHumanDuration(upgradePreview.remainingSourceSec)} into{' '}
+                <strong>{upgradePreview.estimatedRemainingSessions}</strong> × 30m sessions · Estimated finish{' '}
+                <strong>{formatDisplayDate(upgradePreview.updatedCompletionDateLocal)}</strong>.
+              </div>
+              {upgradePreview.conflictSummary && (
+                <div className="type-caption" style={{ color: 'var(--me-champagne)' }}>
+                  {upgradePreview.conflictSummary} — choose another study time below if needed:
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type="time"
+                  value={upgradeTime}
+                  onChange={(e) => setUpgradeTime(e.target.value)}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-strong)',
+                    background: 'var(--surface-sunken)',
+                    color: 'var(--ink-primary)',
+                  }}
+                />
+                <MeButton
+                  variant="complete"
+                  size="sm"
+                  data-testid="apply-short-plan-upgrade-btn"
+                  disabled={busyAction}
+                  onClick={() => void handleApplyShortPlanUpgrade()}
+                >
+                  Upgrade Remaining Sessions to 30m
+                </MeButton>
+                <MeButton variant="ghost" size="sm" onClick={() => setUpgradePreview(null)}>
+                  Keep Legacy Plan
+                </MeButton>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {needsRepair && (
         <div
           role="alert"
@@ -445,7 +613,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           }}
         >
           <span className="type-caption" style={{ color: 'var(--me-vermilion)', fontWeight: 700 }}>
-            {course.integrityReason ?? 'Course source duration must be verified before tracking completion or XP.'}
+            {course.integrityReason ?? 'Course length must be verified before tracking completion.'}
           </span>
           {onRequestRepair && (
             <MeButton variant="secondary" size="sm" onClick={() => onRequestRepair(course)}>
@@ -507,7 +675,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           }}
         >
           <span style={{ fontSize: '0.88rem' }}>
-            Permanently delete <strong>{course.title}</strong> and all scheduled sessions?
+            Delete <strong>{displayName}</strong> and its scheduled history permanently?
           </span>
           <div style={{ display: 'flex', gap: '8px' }}>
             <MeButton variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
@@ -520,7 +688,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
               disabled={busyAction}
               onClick={() => void handleDelete()}
             >
-              {busyAction ? 'Deleting...' : 'Confirm Delete'}
+              {busyAction ? 'Deleting…' : 'Confirm Delete'}
             </MeButton>
           </div>
         </div>
@@ -530,7 +698,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         <div style={{ color: 'var(--me-vermilion)', fontSize: '0.85rem' }}>{errorMsg}</div>
       )}
 
-      {/* Hero Course Summary Card */}
+      {/* 1. Course Overview Card */}
       <div
         style={{
           padding: '22px',
@@ -547,21 +715,19 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             {course.thumbnailUrl && (
               <img
                 src={course.thumbnailUrl}
-                alt={course.title}
-                style={{ width: 92, height: 52, borderRadius: '10px', objectFit: 'cover', flexShrink: 0 }}
+                alt={displayName}
+                style={{ width: 108, height: 61, borderRadius: '10px', objectFit: 'cover', flexShrink: 0 }}
               />
             )}
             <div style={{ minWidth: 0 }}>
               <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
-                {course.channelName} · {course.dailyTargetMinutes}M + {course.examDurationMinutes ?? 15}M EXAM ({course.dailyTargetMinutes + (course.examDurationMinutes ?? 15)}M TOTAL)
+                {course.channelName} · {course.dailyTargetMinutes}M + {course.examDurationMinutes ?? 15}M EXAM · {course.preferredStartTimeLocal}
               </div>
-              <h2 className="type-title" style={{ margin: '4px 0', fontSize: '1.42rem' }}>
-                {getCourseDisplayTitle(course)}
-              </h2>
+              <h1 className="type-title" style={{ margin: '4px 0', fontSize: '1.45rem' }}>
+                {displayName}
+              </h1>
               <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                {course.shortTitle && course.shortTitle !== course.title
-                  ? `${course.title} · ${formatHumanDuration(course.totalDurationSec)}`
-                  : `${formatHumanDuration(course.totalDurationSec)} total`}
+                {formatHumanDuration(course.totalDurationSec)} total · {course.completedSessionsCount}/{course.totalSessionsCount} sessions complete
               </div>
             </div>
           </div>
@@ -570,8 +736,10 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             <div className="type-title" style={{ fontSize: '1.7rem', color: 'var(--accent-learn)' }}>
               {course.completionPercent}%
             </div>
-            <div className="type-mono" style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
-              {course.completedSessionsCount}/{course.totalSessionsCount} sessions
+            <div className="type-mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+              {course.targetCompletionDateLocal
+                ? `Finish ${formatDisplayDate(course.targetCompletionDateLocal)}`
+                : `Started ${formatDisplayDate(course.startDateLocal)}`}
             </div>
           </div>
         </div>
@@ -594,7 +762,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         </div>
       </div>
 
-      {/* Inline Commitment Rescheduler */}
+      {/* Inline Schedule Editor (Closed unless triggered) */}
       {editingPlan && (
         <div
           style={{
@@ -608,17 +776,17 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           }}
         >
           <div className="type-title" style={{ fontSize: '1rem' }}>
-            Adjust Remaining Study Schedule
+            Adjust Remaining Study Schedule (min 30m/day)
           </div>
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <span className="type-caption">Daily Minutes</span>
               <input
                 type="number"
-                min={5}
+                min={30}
                 max={360}
                 value={planDailyMin}
-                onChange={(e) => setPlanDailyMin(Math.max(5, Number.parseInt(e.target.value || '30', 10) || 30))}
+                onChange={(e) => setPlanDailyMin(Math.max(30, Number.parseInt(e.target.value || '30', 10) || 30))}
                 style={{
                   width: '90px',
                   padding: '8px 10px',
@@ -683,120 +851,93 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
               Cancel
             </MeButton>
             <MeButton variant="learn" size="sm" disabled={busyAction} onClick={() => void handleRegeneratePlan()}>
-              Regenerate Future Sessions
+              Regenerate Remaining Plan
             </MeButton>
           </div>
         </div>
       )}
 
-      {/* Sessions & Study Notes Responsive Split */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
-          gap: '20px',
-          alignItems: 'start',
-        }}
-      >
+      {/* Optional Material & CS50 Drawer */}
+      {materialOpen && cs50Catalog && (
         <div
           style={{
             padding: '18px',
             borderRadius: 'var(--radius-secondary)',
             background: 'var(--surface-elevated)',
-            border: '1px solid var(--border-hairline)',
+            border: '1px solid rgba(66, 99, 235, 0.3)',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <div className="type-title" style={{ fontSize: '1.02rem' }}>
-              Scheduled Sessions ({course.sessions.length})
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="type-title" style={{ fontSize: '1rem' }}>
+              Official CS50 Lecture Transcripts
             </div>
-            {course.sessions.length > 12 && (
-              <button
-                type="button"
-                onClick={() => setShowAllSessions((v) => !v)}
-                className="type-caption"
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--accent-learn)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                {showAllSessions ? 'Show fewer' : `Show all ${course.sessions.length}`}
-              </button>
-            )}
+            <MeButton variant="ghost" size="sm" onClick={() => setMaterialOpen(false)}>
+              Close
+            </MeButton>
           </div>
-
-          {visibleSessions.map((sess) => {
-            const meta = sessionStatusLabel(sess.state);
-            const firstSeg = sess.segments[0];
-            const lastSeg = sess.segments[sess.segments.length - 1];
-            const cp = course.checkpoints[sess.id];
-            return (
-              <div
-                key={sess.id}
-                style={{
-                  padding: '12px',
-                  borderRadius: '12px',
-                  background: 'var(--surface-sunken)',
-                  border: '1px solid var(--border-hairline)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                  flexWrap: 'wrap',
+          {cs50Catalog.lectures.slice(0, 6).map((lec) => (
+            <div
+              key={lec.lectureKey}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                background: 'var(--surface-sunken)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{lec.title}</div>
+                <div className="type-mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                  {formatSecondsClock(lec.suggestedCompilationStartSec)}–
+                  {formatSecondsClock(lec.suggestedCompilationEndSec)} ·{' '}
+                  {lec.alreadyImported ? 'Imported' : 'Ready to import'}
+                </div>
+              </div>
+              <MeButton
+                variant={lec.alreadyImported ? 'secondary' : 'learn'}
+                size="sm"
+                disabled={cs50Busy === lec.lectureKey}
+                onClick={async () => {
+                  const vid = course.videos[0];
+                  if (!vid) return;
+                  setCs50Busy(lec.lectureKey);
+                  try {
+                    await importCs50LectureSrtWithMapping({
+                      courseId: course.id,
+                      sourceVideoId: vid.id,
+                      videoId: vid.videoId,
+                      lectureKey: lec.lectureKey,
+                      lectureTitle: lec.title,
+                      srtUrl: lec.srtUrl,
+                      compilationStartSec: lec.suggestedCompilationStartSec,
+                      compilationEndSec: lec.suggestedCompilationEndSec,
+                      verifiedStatus: 'verified',
+                    });
+                    await onCourseChanged(course);
+                  } catch (e) {
+                    setErrorMsg(toUserFriendlyError(e));
+                  } finally {
+                    setCs50Busy(null);
+                  }
                 }}
               >
-                <div style={{ minWidth: 0, flex: '1 1 190px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span
-                      className="type-mono"
-                      style={{
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        padding: '2px 7px',
-                        borderRadius: '6px',
-                        background: meta.bg,
-                        color: meta.color,
-                      }}
-                    >
-                      {meta.label}
-                    </span>
-                    <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>{sess.title}</span>
-                  </div>
-                  <div className="type-mono" style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
-                    {formatDisplayDate(sess.scheduledDateLocal)} · {formatHumanDuration(sess.totalDurationSec)}
-                    {firstSeg && lastSeg
-                      ? ` · ${formatSecondsClock(firstSeg.startSec)}–${formatSecondsClock(lastSeg.endSec)}`
-                      : ''}
-                    {cp ? ` · Paused at ${formatSecondsClock(cp.positionSec)}` : ''}
-                  </div>
-                </div>
-                <MeButton
-                  variant={sess.state === 'completed' ? 'ghost' : 'learn'}
-                  size="sm"
-                  disabled={needsRepair}
-                  onClick={() => onOpenSession(sess)}
-                >
-                  {sess.state === 'completed'
-                    ? 'Review'
-                    : cp
-                    ? 'Resume'
-                    : sess.state === 'upcoming'
-                    ? 'Study Early'
-                    : 'Open'}
-                </MeButton>
-              </div>
-            );
-          })}
+                {cs50Busy === lec.lectureKey ? 'Importing…' : lec.alreadyImported ? 'Re-sync' : 'Import .SRT'}
+              </MeButton>
+            </div>
+          ))}
         </div>
+      )}
 
-        {/* Course Notes Drawer */}
+      {/* Collapsible Study Notes Drawer (Closed by default!) */}
+      {notesOpen && (
         <div
+          data-testid="detail-notes-drawer"
           style={{
             padding: '18px',
             borderRadius: 'var(--radius-secondary)',
@@ -807,15 +948,21 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             gap: '10px',
           }}
         >
-          <div className="type-title" style={{ fontSize: '1.02rem' }}>
-            Study Notes ({course.notes.length})
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="type-title" style={{ fontSize: '1.02rem' }}>
+              Study Notes ({course.notes.length})
+            </div>
+            <MeButton variant="ghost" size="sm" onClick={() => setNotesOpen(false)}>
+              Hide
+            </MeButton>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <input
               value={noteTitle}
               onChange={(e) => setNoteTitle(e.target.value)}
-              placeholder="Note heading"
+              placeholder="Heading"
               style={{
+                flex: '1 1 180px',
                 padding: '9px 11px',
                 borderRadius: '9px',
                 border: '1px solid var(--border-strong)',
@@ -824,12 +971,14 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 fontSize: '0.85rem',
               }}
             />
-            <textarea
-              rows={3}
-              value={noteBody}
-              onChange={(e) => setNoteBody(e.target.value)}
-              placeholder="Write timestamped study notes..."
+            <input
+              type="number"
+              min={0}
+              value={noteAnchorMin}
+              onChange={(e) => setNoteAnchorMin(e.target.value)}
+              placeholder="Minute"
               style={{
+                width: '100px',
                 padding: '9px 11px',
                 borderRadius: '9px',
                 border: '1px solid var(--border-strong)',
@@ -838,34 +987,31 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
                 fontSize: '0.85rem',
               }}
             />
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              <input
-                type="number"
-                min={0}
-                value={noteAnchorMin}
-                onChange={(e) => setNoteAnchorMin(e.target.value)}
-                placeholder="Minute"
-                style={{
-                  width: '104px',
-                  padding: '7px 9px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-strong)',
-                  background: 'var(--surface-sunken)',
-                  color: 'var(--ink-primary)',
-                  fontSize: '0.8rem',
-                }}
-              />
-              <MeButton
-                variant="secondary"
-                size="sm"
-                disabled={savingNote || (!noteTitle.trim() && !noteBody.trim())}
-                onClick={() => void handleSaveNote()}
-              >
-                {savingNote ? 'Saving...' : 'Add Note'}
-              </MeButton>
-            </div>
           </div>
-
+          <textarea
+            rows={2}
+            value={noteBody}
+            onChange={(e) => setNoteBody(e.target.value)}
+            placeholder="Key takeaways or review notes..."
+            style={{
+              padding: '9px 11px',
+              borderRadius: '9px',
+              border: '1px solid var(--border-strong)',
+              background: 'var(--surface-sunken)',
+              color: 'var(--ink-primary)',
+              fontSize: '0.85rem',
+            }}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <MeButton
+              variant="learn"
+              size="sm"
+              disabled={savingNote || (!noteTitle.trim() && !noteBody.trim())}
+              onClick={() => void handleSaveNote()}
+            >
+              {savingNote ? 'Saving…' : 'Save Note'}
+            </MeButton>
+          </div>
           {course.notes.map((n) => (
             <div
               key={n.id}
@@ -906,7 +1052,211 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             </div>
           ))}
         </div>
+      )}
+
+      {/* 2. Dominant Current Session Card */}
+      {currentSessionObj && (
+        <div
+          style={{
+            padding: '22px',
+            borderRadius: 'var(--radius-major)',
+            background: 'var(--me-cobalt)',
+            color: '#FFFFFF',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '16px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+            <div className="type-kicker" style={{ color: 'rgba(255,255,255,0.82)' }}>
+              CURRENT SESSION · {formatDisplayDate(currentSessionObj.scheduledDateLocal)}
+            </div>
+            <div className="type-title" style={{ margin: '4px 0', fontSize: '1.25rem', color: '#FFFFFF' }}>
+              {currentSessionObj.title}
+            </div>
+            <div className="type-caption" style={{ color: 'rgba(255,255,255,0.88)' }}>
+              {resolution.secondaryLabel}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="detail-primary-study-btn"
+            disabled={needsRepair}
+            onClick={openCurrentAction}
+            style={{
+              padding: '11px 20px',
+              borderRadius: '12px',
+              border: 'none',
+              background: '#FFFFFF',
+              color: '#111111',
+              fontWeight: 800,
+              cursor: needsRepair ? 'not-allowed' : 'pointer',
+            }}
+          >
+            {resolution.primaryLabel}
+          </button>
+        </div>
+      )}
+
+      {/* 3. Next 3 Upcoming Sessions + View Full Learning Plan */}
+      <div
+        style={{
+          padding: '18px',
+          borderRadius: 'var(--radius-secondary)',
+          background: 'var(--surface-elevated)',
+          border: '1px solid var(--border-hairline)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div className="type-title" style={{ fontSize: '1.02rem' }}>
+            {fullPlanOpen
+              ? `Full Learning Plan (${course.sessions.length} sessions)`
+              : 'Up Next'}
+          </div>
+          <button
+            type="button"
+            data-testid="detail-full-plan-toggle"
+            onClick={() => setFullPlanOpen((v) => !v)}
+            className="type-caption"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--accent-learn)',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            {fullPlanOpen ? 'Show Compact View' : `View Full Learning Plan (${course.sessions.length})`}
+          </button>
+        </div>
+
+        {(fullPlanOpen ? fullPlanSlice : upcomingSessions.slice(0, 3)).map((sess) => {
+          const meta = sessionStatusLabel(sess.state);
+          const firstSeg = sess.segments[0];
+          const lastSeg = sess.segments[sess.segments.length - 1];
+          const cp = course.checkpoints[sess.id];
+          const isExamTarget =
+            sess.state === 'exam_active' || sess.state === 'exam_ready' || sess.state === 'content_complete';
+          return (
+            <div
+              key={sess.id}
+              style={{
+                padding: '12px',
+                borderRadius: '12px',
+                background: 'var(--surface-sunken)',
+                border: '1px solid var(--border-hairline)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span
+                    className="type-mono"
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      padding: '2px 7px',
+                      borderRadius: '6px',
+                      background: meta.bg,
+                      color: meta.color,
+                    }}
+                  >
+                    {meta.label}
+                  </span>
+                  <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{sess.title}</span>
+                </div>
+                <div className="type-mono" style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', marginTop: '4px' }}>
+                  {formatDisplayDate(sess.scheduledDateLocal)} · {formatHumanDuration(sess.totalDurationSec)}
+                  {firstSeg && lastSeg
+                    ? ` · ${formatSecondsClock(firstSeg.startSec)}–${formatSecondsClock(lastSeg.endSec)}`
+                    : ''}
+                  {cp ? ` · Paused at ${formatSecondsClock(cp.positionSec)}` : ''}
+                </div>
+              </div>
+              <MeButton
+                variant={sess.state === 'completed' ? 'ghost' : 'learn'}
+                size="sm"
+                disabled={needsRepair}
+                onClick={() => onOpenSession(sess, isExamTarget ? 'exam' : 'watch')}
+              >
+                {sess.state === 'completed'
+                  ? 'Review'
+                  : isExamTarget
+                    ? sess.state === 'exam_ready'
+                      ? 'Start Exam'
+                      : 'Prepare Exam'
+                    : cp
+                      ? 'Resume'
+                      : 'Open'}
+              </MeButton>
+            </div>
+          );
+        })}
+
+        {fullPlanOpen && course.sessions.length > fullPlanLimit && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '6px' }}>
+            <MeButton
+              variant="secondary"
+              size="sm"
+              onClick={() => setFullPlanLimit((n) => n + 40)}
+            >
+              Load 40 more ({course.sessions.length - fullPlanLimit} remaining)
+            </MeButton>
+          </div>
+        )}
       </div>
+
+      {/* 4. Completed History */}
+      {completedSessions.length > 0 && !fullPlanOpen && (
+        <div
+          style={{
+            padding: '18px',
+            borderRadius: 'var(--radius-secondary)',
+            background: 'var(--surface-elevated)',
+            border: '1px solid var(--border-hairline)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+          }}
+        >
+          <div className="type-kicker" style={{ color: 'var(--accent-complete)' }}>
+            COMPLETED HISTORY ({completedSessions.length})
+          </div>
+          {completedSessions.slice(-4).reverse().map((sess) => (
+            <div
+              key={sess.id}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                background: 'var(--surface-sunken)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>{sess.title}</div>
+                <div className="type-mono" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                  {formatDisplayDate(sess.scheduledDateLocal)} · {sess.coveragePercent}% verified · Exam {sess.assessmentStatus}
+                </div>
+              </div>
+              <MeButton variant="ghost" size="sm" onClick={() => onOpenSession(sess, 'exam')}>
+                Result
+              </MeButton>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

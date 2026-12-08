@@ -35,9 +35,18 @@ describe('Phase 03.1.2 — Short display name, adaptive skip allowance, cursor &
   it('derives crisp short display titles while preserving full titles', () => {
     const full = 'Learn AI From Zero in 2027 | Automations, Agents & Full Course [2027]';
     const shortTitle = suggestShortCourseTitle(full);
-    assert.equal(shortTitle, 'Learn AI From Zero in 2027');
-    assert.equal(getCourseDisplayTitle({ title: full, shortTitle }), 'Learn AI From Zero in 2027');
-    assert.equal(getCourseDisplayTitle({ title: full, shortTitle: '   ' }), full);
+    assert.equal(shortTitle, 'AI & Automation');
+    assert.equal(getCourseDisplayTitle({ title: full, shortTitle }), 'AI & Automation');
+    // Blank/NULL short_title must auto-derive clean short title instead of leaking huge YouTube strings
+    assert.equal(getCourseDisplayTitle({ title: full, shortTitle: '   ' }), 'AI & Automation');
+    assert.equal(
+      suggestShortCourseTitle("CS50's Introduction to Artificial Intelligence with Python"),
+      'CS50 — Artificial Intelligence'
+    );
+    assert.equal(
+      suggestShortCourseTitle('CS50 (2026) – Full Computer Science University Course'),
+      'CS50 — Computer Science'
+    );
     assert.equal(sanitizeShortCourseTitle('  AI & Automation  ', full), 'AI & Automation');
   });
 

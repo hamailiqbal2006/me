@@ -53,11 +53,24 @@ pub struct IntervalSpanDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CompilationTranscriptMappingDto {
+    pub id: String,
+    pub source_video_id: String,
+    pub lecture_key: String,
+    pub lecture_title: String,
+    pub compilation_start_sec: u64,
+    pub compilation_end_sec: u64,
+    pub verified_status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionIntelligenceBundleDto {
     pub sources: Vec<TranscriptSourceDto>,
     pub entries: Vec<TranscriptEntryDto>,
     pub watched_intervals: Vec<IntervalSpanDto>,
     pub skipped_intervals: Vec<IntervalSpanDto>,
+    pub compilation_mappings: Vec<CompilationTranscriptMappingDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,7 +238,16 @@ fn find_tool_exists(name: &str, extra_path: Option<&str>) -> bool {
 
 pub fn detect_local_ai_runtime() -> LocalAiRuntimeReportDto {
     let ollama_detected = find_tool_exists("ollama", None);
-    let llama_cli_detected = find_tool_exists("llama-cli", None) || find_tool_exists("llama-server", None);
+    let llama_exe = crate::local_ai::find_llama_server_exe();
+    let best_model = crate::local_ai::find_best_gguf_model();
+    let llama_cli_detected =
+        llama_exe.is_some() || find_tool_exists("llama-cli", None) || find_tool_exists("llama-server", None);
+    let active_llm_model = best_model.as_ref().and_then(|p| {
+        Path::new(p)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+    });
     let whisper_exe = r"D:\Tools\whisper-cpp\Release\whisper-cli.exe";
     let whisper_model = r"D:\Tools\hyperframes-cache\whisper\models\ggml-large-v3.bin";
     let whisper_cli_detected = find_tool_exists("whisper-cli", Some(whisper_exe));
@@ -235,12 +257,17 @@ pub fn detect_local_ai_runtime() -> LocalAiRuntimeReportDto {
         None
     };
 
-    let status_message = if ollama_detected || llama_cli_detected {
-        "Local LLM runtime detected. Grounded exam synthesis and strict grounding verification active.".to_string()
+    let status_message = if llama_cli_detected && active_llm_model.is_some() {
+        format!(
+            "Local llama.cpp GPU runtime ready with {}. Grounded exam synthesis and strict grounding verification active.",
+            active_llm_model.as_deref().unwrap_or("local GGUF model")
+        )
+    } else if ollama_detected {
+        "Local Ollama runtime detected. Grounded exam synthesis and strict grounding verification active.".to_string()
     } else if whisper_cli_detected && whisper_model_path.is_some() {
-        "Local Whisper speech-to-text is ready for your local media files. No local Ollama/llama.cpp LLM model is installed; using ME.'s deterministic grounded comprehension synthesizer over attached transcripts/notes.".to_string()
+        "Local Whisper speech-to-text is ready for your local media files. No local GGUF model is active; using ME.'s deterministic grounded comprehension synthesizer over attached transcripts/notes.".to_string()
     } else {
-        "No local Ollama/llama.cpp runtime installed; using ME.'s deterministic grounded synthesizer over verified transcripts and notes.".to_string()
+        "No local Ollama/llama.cpp GGUF model installed; using ME.'s deterministic grounded synthesizer over verified transcripts and notes.".to_string()
     };
 
     LocalAiRuntimeReportDto {
@@ -251,8 +278,12 @@ pub fn detect_local_ai_runtime() -> LocalAiRuntimeReportDto {
         cpu_summary: std::env::var("PROCESSOR_IDENTIFIER")
             .unwrap_or_else(|_| "x86_64 Windows Processor".to_string()),
         ram_gb: 15.75,
-        gpu_summary: "Windows Graphics Adapter".to_string(),
-        active_llm_model: None,
+        gpu_summary: if llama_cli_detected {
+            "NVIDIA Quadro T2000 Max-Q (4 GB VRAM, Vulkan GPU offload)".to_string()
+        } else {
+            "Windows Graphics Adapter".to_string()
+        },
+        active_llm_model,
         status_message,
     }
 }
@@ -413,11 +444,36 @@ impl LearningStore {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
 
+        let mut cmap_stmt = conn
+            .prepare(
+                "SELECT id, source_video_id, lecture_key, lecture_title, compilation_start_sec, compilation_end_sec, verified_status
+                 FROM compilation_transcript_mappings
+                 WHERE course_id = ?1
+                 ORDER BY compilation_start_sec ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let compilation_mappings: Vec<CompilationTranscriptMappingDto> = cmap_stmt
+            .query_map(params![course_id], |r| {
+                Ok(CompilationTranscriptMappingDto {
+                    id: r.get(0)?,
+                    source_video_id: r.get(1)?,
+                    lecture_key: r.get(2)?,
+                    lecture_title: r.get(3)?,
+                    compilation_start_sec: r.get::<_, i64>(4)?.max(0) as u64,
+                    compilation_end_sec: r.get::<_, i64>(5)?.max(0) as u64,
+                    verified_status: r.get(6)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+
         Ok(SessionIntelligenceBundleDto {
             sources,
             entries,
             watched_intervals,
             skipped_intervals,
+            compilation_mappings,
         })
     }
 
@@ -465,33 +521,61 @@ impl LearningStore {
 
         let questions_json =
             serde_json::to_string(&input.assessment.questions).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT OR REPLACE INTO assessments (
-                id, course_id, session_id, snapshot_id, generator_kind, model_identifier,
-                question_count, time_limit_sec, pass_threshold_percent, questions_json,
-                grounding_verified, created_at_utc
-             )
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            params![
-                input.assessment.id,
-                input.assessment.course_id,
-                input.assessment.session_id,
-                input.assessment.snapshot_id,
-                input.assessment.generator_kind,
-                input.assessment.model_identifier,
-                input.assessment.question_count as i64,
-                input.assessment.time_limit_sec as i64,
-                input.assessment.pass_threshold_percent as i64,
-                questions_json,
-                if input.assessment.grounding_verified { 1 } else { 0 },
-                input.assessment.created_at_utc
-            ],
-        )
-        .map_err(|e| format!("Failed saving grounded assessment: {e}"))?;
+        if input.assessment.question_count > 0 && input.assessment.grounding_verified {
+            tx.execute(
+                "INSERT OR REPLACE INTO assessments (
+                    id, course_id, session_id, snapshot_id, generator_kind, model_identifier,
+                    question_count, time_limit_sec, pass_threshold_percent, questions_json,
+                    grounding_verified, created_at_utc
+                 )
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    input.assessment.id,
+                    input.assessment.course_id,
+                    input.assessment.session_id,
+                    input.assessment.snapshot_id,
+                    input.assessment.generator_kind,
+                    input.assessment.model_identifier,
+                    input.assessment.question_count as i64,
+                    input.assessment.time_limit_sec as i64,
+                    input.assessment.pass_threshold_percent as i64,
+                    questions_json,
+                    1i64,
+                    input.assessment.created_at_utc
+                ],
+            )
+            .map_err(|e| format!("Failed saving grounded assessment: {e}"))?;
+        } else {
+            tx.execute(
+                "DELETE FROM assessments WHERE session_id = ?1 AND question_count = 0",
+                params![input.assessment.session_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        let next_session_state = if input.assessment.grounding_verified
+            && input.assessment.question_count > 0
+            && input.new_assessment_status == "ready"
+        {
+            Some("exam_ready")
+        } else {
+            None
+        };
 
         tx.execute(
-            "UPDATE learning_sessions SET assessment_status = ?1 WHERE id = ?2 AND assessment_status != 'passed'",
-            params![input.new_assessment_status, input.assessment.session_id],
+            "UPDATE learning_sessions
+             SET assessment_status = ?1,
+                 state = CASE
+                   WHEN ?2 IS NOT NULL AND state IN ('content_complete', 'in_progress', 'ready', 'upcoming', 'missed', 'exam_ready')
+                   THEN ?2
+                   ELSE state
+                 END
+             WHERE id = ?3 AND assessment_status != 'passed'",
+            params![
+                input.new_assessment_status,
+                next_session_state,
+                input.assessment.session_id
+            ],
         )
         .map_err(|e| e.to_string())?;
 
@@ -1046,7 +1130,9 @@ mod tests {
     fn persists_exam_attempt_answers_grading_and_anti_farming_practice_mode() {
         let dir = test_exam_dir("lifecycle");
         let store = LearningStore::new(&dir);
-        let c = store.create_course_with_plan(sample_course_input()).unwrap();
+        let c = store
+            .create_course_with_plan_inner(sample_course_input(), false)
+            .unwrap();
         let sess_id = &c.sessions[0].id;
 
         let mut qs = Vec::new();

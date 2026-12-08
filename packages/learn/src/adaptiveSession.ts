@@ -289,3 +289,48 @@ export function computeAuthoritativeResumePoint(course: LearningCourseAggregate)
     remainingInSessionSec: Math.max(0, quotaSec - coveredSec),
   };
 }
+
+/**
+ * Identifies unresolved non-skipped coverage gaps inside a session's segments so a user
+ * stopped near a segment boundary (e.g., 115s / 120s) is routed cleanly back to the exact
+ * earliest unwatched span rather than being trapped at an exhausted upper boundary.
+ */
+export function findSessionUnresolvedGaps(params: {
+  readonly segments: readonly Pick<PlannedSessionSegment, 'sourceVideoId' | 'videoId' | 'startSec' | 'endSec'>[];
+  readonly watchedIntervalsBySourceVideo: Readonly<Record<string, readonly WatchedTimeInterval[]>>;
+  readonly skippedIntervalsBySourceVideo: Readonly<Record<string, readonly WatchedTimeInterval[]>>;
+}): Array<{
+  readonly sourceVideoId: string;
+  readonly videoId: string;
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly durationSec: number;
+}> {
+  const gaps: Array<{
+    readonly sourceVideoId: string;
+    readonly videoId: string;
+    readonly startSec: number;
+    readonly endSec: number;
+    readonly durationSec: number;
+  }> = [];
+
+  for (const seg of params.segments) {
+    const rawW = params.watchedIntervalsBySourceVideo[seg.sourceVideoId] ?? [];
+    const rawSk = params.skippedIntervalsBySourceVideo[seg.sourceVideoId] ?? [];
+    const coveredOrSkipped = mergeWatchedIntervals([...rawW, ...rawSk], seg.startSec, seg.endSec);
+    const missing = subtractIntervals([{ startSec: seg.startSec, endSec: seg.endSec }], coveredOrSkipped);
+    for (const m of missing) {
+      const dur = Math.max(0, m.endSec - m.startSec);
+      if (dur >= 1) {
+        gaps.push({
+          sourceVideoId: seg.sourceVideoId,
+          videoId: seg.videoId,
+          startSec: Math.floor(m.startSec),
+          endSec: Math.ceil(m.endSec),
+          durationSec: Math.round(dur),
+        });
+      }
+    }
+  }
+  return gaps;
+}

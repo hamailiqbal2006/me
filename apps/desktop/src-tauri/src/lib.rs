@@ -1,5 +1,7 @@
+mod cs50_provider;
 mod exam_store;
 mod learn_store;
+mod local_ai;
 mod migrations;
 mod vault_key;
 mod youtube_meta;
@@ -8,6 +10,7 @@ use serde::Serialize;
 use std::sync::Arc;
 use tauri::{Manager, State};
 
+use cs50_provider::Cs50DiscoveryResult;
 use exam_store::{
     detect_local_ai_runtime, AssessmentDefinitionDto, LocalAiRuntimeReportDto,
     SaveAssessmentBundleInput, SaveExamAnswerInput, SaveTranscriptBundleInput,
@@ -15,16 +18,19 @@ use exam_store::{
     SubmitExamAttemptInput, TranscriptSourceDto, ExamResultDto,
 };
 use learn_store::{
-    AcceptIntentionalSkipInput, AcceptIntentionalSkipResult, CompleteSessionInput,
-    CompleteSessionOutcome, CreateCourseInput, DailySkipBudgetDto, LearningContentReferenceDto,
-    LearningCourseAggregateDto, LearningStore, ProgressionOutboxItemDto, RecordWatchTickInput,
+    AcceptIntentionalSkipInput, AcceptIntentionalSkipResult, BoundaryRecoveryResult,
+    CompleteSessionInput, CompleteSessionOutcome, CreateCourseInput, DailySkipBudgetDto,
+    LearningContentReferenceDto, LearningCourseAggregateDto, LearningStore,
+    LegacyShortPlanUpgradePreviewDto, ProgressionOutboxItemDto, RecordWatchTickInput,
     RegenerateFuturePlanInput, RepairCourseInput, SaveCheckpointInput, TodayLearningOverviewDto,
     UpsertNoteInput, WatchTickPersistedSummary,
 };
+use local_ai::{GroundedPassageInput, LocalAiManager, LocalLlmGenerationResult};
 use youtube_meta::{ApiKeyTestResult, YouTubeCaptionProbeResult, YouTubeMetadataResponse};
 
 struct AppLearningState {
     store: Arc<LearningStore>,
+    local_ai: Arc<LocalAiManager>,
 }
 
 #[derive(Serialize)]
@@ -357,6 +363,120 @@ fn get_local_ai_runtime_report() -> LocalAiRuntimeReportDto {
 }
 
 #[tauri::command]
+fn recover_session_boundary_gap(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    session_id: String,
+    now_utc: String,
+) -> Result<BoundaryRecoveryResult, String> {
+    state
+        .store
+        .recover_session_boundary_gap(&course_id, &session_id, &now_utc)
+}
+
+#[tauri::command]
+fn preview_legacy_short_plan_upgrade(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    today_local_date: String,
+) -> Result<LegacyShortPlanUpgradePreviewDto, String> {
+    state
+        .store
+        .preview_legacy_short_plan_upgrade(&course_id, &today_local_date)
+}
+
+#[tauri::command]
+fn apply_legacy_short_plan_upgrade(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    today_local_date: String,
+    preferred_time_local: Option<String>,
+    updated_at_utc: String,
+) -> Result<LearningCourseAggregateDto, String> {
+    state.store.apply_legacy_short_plan_upgrade(
+        &course_id,
+        &today_local_date,
+        preferred_time_local,
+        &updated_at_utc,
+    )
+}
+
+#[tauri::command]
+async fn discover_official_cs50_resources(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    track_hint: Option<String>,
+    now_utc: String,
+) -> Result<Cs50DiscoveryResult, String> {
+    let store = Arc::clone(&state.store);
+    tauri::async_runtime::spawn_blocking(move || {
+        cs50_provider::discover_official_cs50_resources(
+            &store,
+            &course_id,
+            track_hint.as_deref(),
+            &now_utc,
+        )
+    })
+    .await
+    .map_err(|e| format!("CS50 resource discovery task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn import_cs50_lecture_srt_with_mapping(
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    source_video_id: String,
+    video_id: String,
+    lecture_key: String,
+    lecture_title: String,
+    srt_url: String,
+    compilation_start_sec: u64,
+    compilation_end_sec: u64,
+    verified_status: String,
+    now_utc: String,
+) -> Result<TranscriptSourceDto, String> {
+    let store = Arc::clone(&state.store);
+    tauri::async_runtime::spawn_blocking(move || {
+        cs50_provider::import_cs50_lecture_srt_with_mapping(
+            &store,
+            &course_id,
+            &source_video_id,
+            &video_id,
+            &lecture_key,
+            &lecture_title,
+            &srt_url,
+            compilation_start_sec,
+            compilation_end_sec,
+            &verified_status,
+            &now_utc,
+        )
+    })
+    .await
+    .map_err(|e| format!("CS50 lecture transcript import task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn generate_grounded_questions_local_llm(
+    state: State<'_, AppLearningState>,
+    course_title: String,
+    passages: Vec<GroundedPassageInput>,
+    question_count: u32,
+) -> Result<LocalLlmGenerationResult, String> {
+    let ai = Arc::clone(&state.local_ai);
+    tauri::async_runtime::spawn_blocking(move || {
+        ai.generate_grounded_questions(&course_title, &passages, question_count)
+    })
+    .await
+    .map_err(|e| format!("Local LLM question generation task failed: {e}"))
+}
+
+#[tauri::command]
+fn cancel_local_llm_generation(state: State<'_, AppLearningState>) {
+    state.local_ai.cancel_generation();
+    state.local_ai.shutdown_idle_or_all(true);
+}
+
+#[tauri::command]
 async fn probe_youtube_captions(
     state: State<'_, AppLearningState>,
     video_id: String,
@@ -446,7 +566,8 @@ pub fn run() {
             #[cfg(not(debug_assertions))]
             let me_data_dir = base_dir.join("learning_vault");
             let store = Arc::new(LearningStore::new(&me_data_dir));
-            app.manage(AppLearningState { store });
+            let local_ai = Arc::new(LocalAiManager::default());
+            app.manage(AppLearningState { store, local_ai });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -484,6 +605,13 @@ pub fn run() {
             get_session_exam_overview,
             get_local_ai_runtime_report,
             probe_youtube_captions,
+            recover_session_boundary_gap,
+            preview_legacy_short_plan_upgrade,
+            apply_legacy_short_plan_upgrade,
+            discover_official_cs50_resources,
+            import_cs50_lecture_srt_with_mapping,
+            generate_grounded_questions_local_llm,
+            cancel_local_llm_generation,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ME. desktop application");

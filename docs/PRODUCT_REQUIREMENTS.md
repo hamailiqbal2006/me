@@ -153,3 +153,11 @@ ME must **never** become or include:
 - Any visual or architectural derivative of *Awaaz-e-Awam* or *MOMENT*.
 - Mandatory cloud accounts, telemetry tracking, or paid AI API dependencies.
 - Unauthorized YouTube video downloading or DRM/ad-circumvention tooling.
+
+---
+
+## 9. Phase `03.1.3` Hardened Learning Acceptance & UX Principles
+
+- **Substantive Daily Study Floor:** Ordinary schedules require `>= 30` minutes/day (`+15m` exam = `45m` calendar reservation), eliminating micro-fragmented 1–2 minute sessions across hundreds of days while offering safe forward upgrade of legacy short plans.
+- **Deterministic State Truth:** A session cannot enter `exam_ready` without a verified `assessments` record on disk; finished watching enters `content_complete` (`Prepare Exam` / `Add Lecture Material`), and `Today.` deduplicates completed + unstarted same-day sessions for the same course.
+- **Zero Deadlock & Zero Fake Loading:** Player boundary gaps (`115/120`s) seek deterministically back to the missing internal timestamp, and exam preparation runs a single keyed lifecycle with real stage text, cancel support, and deterministic grounded synthesis fallback cleanly distinguished from local LLM attribution.

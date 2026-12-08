@@ -9,6 +9,7 @@ export const EXAM_DISTINCTION_THRESHOLD_PERCENT = 90 as const;
 export type TranscriptSourceKind =
   | 'srt_import'
   | 'vtt_import'
+  | 'official_cs50_srt'
   | 'creator_transcript'
   | 'youtube_captions_api_authorized'
   | 'whisper_local_authorized_media'
@@ -83,6 +84,33 @@ export type ExamLifecycleState =
   | 'EXPIRED'
   | 'INSUFFICIENT_MATERIAL'
   | 'RECOVERY_REQUIRED';
+
+export type AuthoritativeExamLifecycle =
+  | 'LEARNING_INCOMPLETE'
+  | 'CONTENT_COMPLETE'
+  | 'CHECKING_MATERIAL'
+  | 'MATERIAL_REQUIRED'
+  | 'PROVIDER_UNAVAILABLE'
+  | 'GENERATING'
+  | 'VALIDATING'
+  | 'READY'
+  | 'IN_PROGRESS'
+  | 'SUBMITTING'
+  | 'GRADED'
+  | 'GENERATION_FAILED'
+  | 'RECOVERY_REQUIRED';
+
+export interface CompilationOffsetMapping {
+  readonly compilationSourceId: string;
+  readonly lectureKey: string;
+  readonly lectureTitle: string;
+  readonly transcriptId: string;
+  readonly compilationStartSec: number;
+  readonly compilationEndSec: number;
+  readonly transcriptRelativeOffsetSec: number;
+  readonly verifiedStatus: 'verified' | 'unverified_manual' | 'mismatch_excluded';
+  readonly mappingVersion: string;
+}
 
 export type ExamOptionKey = 'A' | 'B' | 'C' | 'D';
 

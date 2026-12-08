@@ -78,7 +78,7 @@ describe('Phase 03.1.1 — 10,500 Generated Property Tests', () => {
       const targetYear = 2027;
       const targetMonth = String(2 + monthOffset).padStart(2, '0');
       const targetEndDate = `${targetYear}-${targetMonth}-${String(day).padStart(2, '0')}`;
-      const fixedMins = 15 + Math.floor(rng() * 105);
+      const fixedMins = 30 + Math.floor(rng() * 105);
 
       const plan = buildAuthoritativeLearningPlan({
         courseId: `c_${i}`,
@@ -103,8 +103,9 @@ describe('Phase 03.1.1 — 10,500 Generated Property Tests', () => {
       if (mode === 'fixed_duration') {
         assert.equal(plan.dailyMinutes, fixedMins);
       } else if (plan.deadlineAnalysis) {
+        const expectedMinFloor = dur >= 1800 ? 30 : 1;
         const expectedPace = Math.max(
-          1,
+          expectedMinFloor,
           Math.ceil(Math.ceil(dur / plan.deadlineAnalysis.eligibleStudyDatesCount) / 60)
         );
         assert.equal(plan.dailyMinutes, expectedPace);

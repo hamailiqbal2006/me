@@ -107,6 +107,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   const [preferChapters, setPreferChapters] = useState(false);
 
   // Stage 3 & Save
+  const [advancedScheduleOpen, setAdvancedScheduleOpen] = useState(false);
+  const [conflictAcknowledged, setConflictAcknowledged] = useState(false);
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -155,6 +157,8 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
       setPreferredTimeLocal('19:30');
       setAllowPastStartToday(false);
       setPreferChapters(false);
+      setAdvancedScheduleOpen(false);
+      setConflictAcknowledged(false);
       setShowAllSessions(false);
       setSubmitError(null);
     }
@@ -1342,11 +1346,11 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 </div>
               </div>
 
-              {/* Mode A: Fixed Daily Duration */}
+              {/* Mode A: Fixed Daily Duration (Minimum 30m ordinary policy) */}
               {schedulingMode === 'fixed_duration' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    {[15, 30, 45, 60, 90, 120].map((m) => (
+                    {[30, 45, 60, 90, 120].map((m) => (
                       <button
                         key={m}
                         type="button"
@@ -1376,7 +1380,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                       <input
                         type="number"
-                        min={5}
+                        min={30}
                         max={720}
                         aria-label="Custom daily minutes"
                         data-testid="pace-custom-input"
@@ -1384,7 +1388,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                         onChange={(e) => {
                           setCustomMinutesText(e.target.value);
                           const n = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(n) && n >= 1 && n <= 720) {
+                          if (Number.isFinite(n) && n >= 30 && n <= 720) {
                             setDailyMinutes(n);
                           }
                         }}
@@ -1398,7 +1402,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           fontFamily: 'var(--font-mono)',
                         }}
                       />
-                      <span className="type-caption">min/day</span>
+                      <span className="type-caption">min/day (min 30m)</span>
                     </div>
                   </div>
 
@@ -1516,86 +1520,125 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                 </div>
               )}
 
-              {/* Study Days, Start Date & Preferred Time */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label className="type-caption" style={{ fontWeight: 700 }}>
-                    Study Days
-                  </label>
-                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                    {WEEKDAYS.map((wd) => {
-                      const active = selectedWeekdays.includes(wd.day);
-                      return (
-                        <button
-                          key={wd.day}
-                          type="button"
-                          onClick={() => {
-                            setSelectedWeekdays((prev) =>
-                              prev.includes(wd.day)
-                                ? prev.filter((d) => d !== wd.day)
-                                : [...prev, wd.day]
-                            );
-                          }}
-                          className="type-caption"
-                          style={{
-                            padding: '6px 9px',
-                            borderRadius: '8px',
-                            border: 'none',
-                            background: active ? 'var(--ink-primary)' : 'var(--surface-sunken)',
-                            color: active ? 'var(--ink-inverse)' : 'var(--ink-secondary)',
-                            fontWeight: 700,
-                            fontSize: '0.74rem',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {wd.short}
-                        </button>
-                      );
-                    })}
-                  </div>
+              {/* Clean Collapsible Advanced Scheduling (Days, Start Date, Study Time, Chapters) */}
+              <div
+                style={{
+                  borderRadius: '12px',
+                  border: '1px solid var(--border-hairline)',
+                  background: 'var(--surface-sunken)',
+                  padding: '10px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                  <span className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+                    Schedule: <strong>{selectedWeekdays.length === 7 ? 'Every day' : `${selectedWeekdays.length} days/wk`}</strong> ·{' '}
+                    <strong>{preferredTimeLocal}</strong> · Starts {formatDisplayDate(startDateLocal)}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="add-course-advanced-schedule-toggle"
+                    onClick={() => setAdvancedScheduleOpen((v) => !v)}
+                    className="type-caption"
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'var(--accent-learn)',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {advancedScheduleOpen ? 'Hide options ▲' : 'Advanced scheduling ▾'}
+                  </button>
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <div style={{ flex: 1 }}>
-                    <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
-                      Start Date
-                    </label>
-                    <input
-                      type="date"
-                      min={todayLocal}
-                      value={startDateLocal}
-                      onChange={(e) => setStartDateLocal(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
-                        borderRadius: '10px',
-                        border: '1px solid var(--border-strong)',
-                        background: 'var(--surface-sunken)',
-                        color: 'var(--ink-primary)',
-                        boxSizing: 'border-box',
-                      }}
-                    />
+                {advancedScheduleOpen && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', paddingTop: '4px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <label className="type-caption" style={{ fontWeight: 700 }}>
+                        Study Days
+                      </label>
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                        {WEEKDAYS.map((wd) => {
+                          const active = selectedWeekdays.includes(wd.day);
+                          return (
+                            <button
+                              key={wd.day}
+                              type="button"
+                              onClick={() => {
+                                setSelectedWeekdays((prev) =>
+                                  prev.includes(wd.day)
+                                    ? prev.filter((d) => d !== wd.day)
+                                    : [...prev, wd.day]
+                                );
+                              }}
+                              className="type-caption"
+                              style={{
+                                padding: '6px 9px',
+                                borderRadius: '8px',
+                                border: 'none',
+                                background: active ? 'var(--ink-primary)' : 'var(--surface-elevated)',
+                                color: active ? 'var(--ink-inverse)' : 'var(--ink-secondary)',
+                                fontWeight: 700,
+                                fontSize: '0.74rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {wd.short}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '10px' }}>
+                      <div style={{ flex: 1 }}>
+                        <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
+                          Start Date
+                        </label>
+                        <input
+                          type="date"
+                          min={todayLocal}
+                          value={startDateLocal}
+                          onChange={(e) => setStartDateLocal(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '8px 10px',
+                            borderRadius: '10px',
+                            border: '1px solid var(--border-strong)',
+                            background: 'var(--surface-elevated)',
+                            color: 'var(--ink-primary)',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
+                          Study Time
+                        </label>
+                        <input
+                          type="time"
+                          value={preferredTimeLocal}
+                          onChange={(e) => {
+                            setPreferredTimeLocal(e.target.value);
+                            setConflictAcknowledged(false);
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '8px 10px',
+                            borderRadius: '10px',
+                            border: '1px solid var(--border-strong)',
+                            background: 'var(--surface-elevated)',
+                            color: 'var(--ink-primary)',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <label className="type-caption" style={{ display: 'block', marginBottom: 4, fontWeight: 700 }}>
-                      Study Time
-                    </label>
-                    <input
-                      type="time"
-                      value={preferredTimeLocal}
-                      onChange={(e) => setPreferredTimeLocal(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
-                        borderRadius: '10px',
-                        border: '1px solid var(--border-strong)',
-                        background: 'var(--surface-sunken)',
-                        color: 'var(--ink-primary)',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-                </div>
+                )}
               </div>
 
               {todayTimeAlreadyPassed && (
@@ -1764,7 +1807,10 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                             <button
                               key={slot}
                               type="button"
-                              onClick={() => setPreferredTimeLocal(slot)}
+                              onClick={() => {
+                                setPreferredTimeLocal(slot);
+                                setConflictAcknowledged(false);
+                              }}
                               style={{
                                 padding: '3px 9px',
                                 borderRadius: '8px',
@@ -1781,6 +1827,17 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
                           ))}
                         </div>
                       )}
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '4px', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          data-testid="add-course-ack-conflict"
+                          checked={conflictAcknowledged}
+                          onChange={(e) => setConflictAcknowledged(e.target.checked)}
+                        />
+                        <span className="type-caption" style={{ fontSize: '0.78rem' }}>
+                          Keep overlapping slot anyway
+                        </span>
+                      </label>
                     </div>
                     <MeButton variant="secondary" size="sm" onClick={() => setStage('commit')}>
                       Adjust Schedule
@@ -1933,7 +1990,11 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
               variant="learn"
               size="md"
               data-testid="add-course-submit-btn"
-              disabled={saving || !authoritativePlanResult.plan}
+              disabled={
+                saving ||
+                !authoritativePlanResult.plan ||
+                (authoritativePlanResult.plan.conflicts.length > 0 && !conflictAcknowledged)
+              }
               onClick={() => void handleCreateCourse()}
             >
               {saving ? 'Saving Plan...' : 'Create Learning Plan'}

@@ -6,6 +6,7 @@ export * from './progressTracker.ts';
 export * from './courseDisplay.ts';
 export * from './skipAllowance.ts';
 export * from './adaptiveSession.ts';
+export * from './actionResolver.ts';
 export * from './transcriptParser.ts';
 export * from './coverageAlignment.ts';
 export * from './assessmentGenerator.ts';

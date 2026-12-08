@@ -63,11 +63,95 @@ export interface AcceptIntentionalSkipResult {
   readonly message: string;
 }
 
+export interface CompilationTranscriptMappingItem {
+  readonly id: string;
+  readonly sourceVideoId: string;
+  readonly lectureKey: string;
+  readonly lectureTitle: string;
+  readonly compilationStartSec: number;
+  readonly compilationEndSec: number;
+  readonly verifiedStatus: 'verified' | 'unverified_manual' | 'mismatch_excluded' | string;
+}
+
 export interface SessionIntelligenceBundle {
   readonly sources: readonly TranscriptSourceRecord[];
   readonly entries: readonly TranscriptEntry[];
   readonly watchedIntervals: readonly { readonly sourceVideoId: string; readonly startSec: number; readonly endSec: number }[];
   readonly skippedIntervals: readonly { readonly sourceVideoId: string; readonly startSec: number; readonly endSec: number }[];
+  readonly compilationMappings?: readonly CompilationTranscriptMappingItem[];
+}
+
+export interface BoundaryRecoveryResult {
+  readonly mode: 'seek_internal_gap' | 'extended_boundary' | 'eligible_for_content_complete' | string;
+  readonly resumeTargetSec: number;
+  readonly segmentId: string;
+  readonly videoId: string;
+  readonly missingSec: number;
+  readonly adaptiveExtendedSec?: number;
+  readonly adaptiveEndSec: number;
+  readonly message: string;
+}
+
+export interface LegacyShortPlanUpgradePreview {
+  readonly courseId: string;
+  readonly courseTitle: string;
+  readonly currentDailyMinutes: number;
+  readonly proposedDailyMinutes: number;
+  readonly remainingSourceSec: number;
+  readonly completedSessionsPreserved: number;
+  readonly estimatedRemainingSessions: number;
+  readonly updatedCompletionDateLocal: string;
+  readonly examDurationMinutes: number;
+  readonly conflictCount: number;
+  readonly conflictSummary?: string;
+}
+
+export interface DiscoveredCs50Lecture {
+  readonly weekNumber: number;
+  readonly lectureKey: string;
+  readonly title: string;
+  readonly srtUrl: string;
+  readonly txtUrl: string;
+  readonly notesUrl: string;
+  readonly estimatedDurationSec: number;
+  readonly suggestedCompilationStartSec: number;
+  readonly suggestedCompilationEndSec: number;
+  readonly alreadyImported: boolean;
+  readonly verifiedMappingStatus: string;
+}
+
+export interface Cs50DiscoveryResult {
+  readonly courseId: string;
+  readonly track: string;
+  readonly trackLabel: string;
+  readonly isCompilationCourse: boolean;
+  readonly lectures: readonly DiscoveredCs50Lecture[];
+  readonly message: string;
+}
+
+export interface LocalLlmGeneratedQuestionItem {
+  readonly prompt: string;
+  readonly optionsA: string;
+  readonly optionsB: string;
+  readonly optionsC: string;
+  readonly optionsD: string;
+  readonly correctOption: 'A' | 'B' | 'C' | 'D';
+  readonly explanation: string;
+  readonly quote: string;
+  readonly sourceVideoId: string;
+  readonly videoId: string;
+  readonly sourceStartSec: number;
+  readonly sourceEndSec: number;
+}
+
+export interface LocalLlmGenerationResult {
+  readonly usedLocalLlm: boolean;
+  readonly modelIdentifier?: string;
+  readonly backendLabel: string;
+  readonly startupMs: number;
+  readonly generationMs: number;
+  readonly questions: readonly LocalLlmGeneratedQuestionItem[];
+  readonly errorReason?: string;
 }
 
 export interface SessionExamOverview {
@@ -646,4 +730,101 @@ export async function getTodayLearningOverview(): Promise<TodayLearningOverview>
     todayLocalDate,
     recent7Dates,
   });
+}
+
+export async function recoverSessionBoundaryGap(
+  courseId: string,
+  sessionId: string
+): Promise<BoundaryRecoveryResult> {
+  assertTauri();
+  return invoke<BoundaryRecoveryResult>('recover_session_boundary_gap', {
+    courseId,
+    sessionId,
+    nowUtc: new Date().toISOString(),
+  });
+}
+
+export async function previewLegacyShortPlanUpgrade(
+  courseId: string
+): Promise<LegacyShortPlanUpgradePreview> {
+  assertTauri();
+  return invoke<LegacyShortPlanUpgradePreview>('preview_legacy_short_plan_upgrade', {
+    courseId,
+    todayLocalDate: getLocalTodayDateString(),
+  });
+}
+
+export async function applyLegacyShortPlanUpgrade(
+  courseId: string,
+  preferredTimeLocal?: string
+): Promise<LearningCourseAggregate> {
+  assertTauri();
+  return invoke<LearningCourseAggregate>('apply_legacy_short_plan_upgrade', {
+    courseId,
+    todayLocalDate: getLocalTodayDateString(),
+    preferredTimeLocal: preferredTimeLocal?.trim() ? preferredTimeLocal.trim() : null,
+    updatedAtUtc: new Date().toISOString(),
+  });
+}
+
+export async function discoverOfficialCs50Resources(
+  courseId: string,
+  trackHint?: 'cs50x' | 'cs50ai'
+): Promise<Cs50DiscoveryResult> {
+  assertTauri();
+  return invoke<Cs50DiscoveryResult>('discover_official_cs50_resources', {
+    courseId,
+    trackHint: trackHint ?? null,
+    nowUtc: new Date().toISOString(),
+  });
+}
+
+export async function importCs50LectureSrtWithMapping(input: {
+  readonly courseId: string;
+  readonly sourceVideoId: string;
+  readonly videoId: string;
+  readonly lectureKey: string;
+  readonly lectureTitle: string;
+  readonly srtUrl: string;
+  readonly compilationStartSec: number;
+  readonly compilationEndSec: number;
+  readonly verifiedStatus: 'verified' | 'unverified_manual' | 'mismatch_excluded';
+}): Promise<TranscriptSourceRecord> {
+  assertTauri();
+  return invoke<TranscriptSourceRecord>('import_cs50_lecture_srt_with_mapping', {
+    courseId: input.courseId,
+    sourceVideoId: input.sourceVideoId,
+    videoId: input.videoId,
+    lectureKey: input.lectureKey,
+    lectureTitle: input.lectureTitle,
+    srtUrl: input.srtUrl,
+    compilationStartSec: input.compilationStartSec,
+    compilationEndSec: input.compilationEndSec,
+    verifiedStatus: input.verifiedStatus,
+    nowUtc: new Date().toISOString(),
+  });
+}
+
+export async function generateGroundedQuestionsLocalLlm(input: {
+  readonly courseTitle: string;
+  readonly passages: readonly {
+    readonly sourceVideoId: string;
+    readonly videoId: string;
+    readonly startSec: number;
+    readonly endSec: number;
+    readonly text: string;
+  }[];
+  readonly questionCount: number;
+}): Promise<LocalLlmGenerationResult> {
+  assertTauri();
+  return invoke<LocalLlmGenerationResult>('generate_grounded_questions_local_llm', {
+    courseTitle: input.courseTitle,
+    passages: input.passages,
+    questionCount: input.questionCount,
+  });
+}
+
+export async function cancelLocalLlmGeneration(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke('cancel_local_llm_generation');
 }

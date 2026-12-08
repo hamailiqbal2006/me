@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import type { CalendarEvent, ExamResultRecord, LevelState, PrayerRecord, Task, TodayLearningOverview } from '@me/contracts';
-import { formatSecondsClock } from '@me/learn';
-import { LearnWorkspace } from '../learn/LearnWorkspace';
+import { formatSecondsClock, resolveOverviewLearningAction } from '@me/learn';
+import { LearnWorkspace, type LearnNavigationRequest } from '../learn/LearnWorkspace';
 import {
   clearYouTubeApiKey,
   getLearningStorageStatus,
@@ -114,10 +114,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const [sessionExpanded, setSessionExpanded] = useState(false);
   const [learningOverview, setLearningOverview] = useState<TodayLearningOverview | null>(null);
   const [learningLoaded, setLearningLoaded] = useState(false);
-  const [learnDeepLink, setLearnDeepLink] = useState<{
-    courseId: string;
-    sessionId?: string;
-  } | null>(null);
+  const [learnNavRequest, setLearnNavRequest] = useState<LearnNavigationRequest | null>(null);
 
   // Quick Task Creation disclosure
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -173,22 +170,27 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     }
 
     if (learningOverview?.hasActiveCourses && learningOverview.nextCourseTitle) {
-      const remSec = learningOverview.remainingDurationSec ?? 0;
-      const remMin = Math.max(1, Math.ceil(remSec / 60));
-      const isExamWaiting =
-        learningOverview.nextAssessmentStatus === 'ready' ||
-        learningOverview.nextAssessmentStatus === 'in_progress';
+      const actionRes = resolveOverviewLearningAction(learningOverview);
+      const isExamMode =
+        actionRes.action === 'START_EXAM' ||
+        actionRes.action === 'RESUME_EXAM' ||
+        actionRes.action === 'PREPARE_EXAM' ||
+        actionRes.action === 'ADD_LEARNING_MATERIAL';
       return {
         isLive: true,
         hasCourse: true,
-        courseId: learningOverview.nextCourseId,
-        sessionId: learningOverview.nextSessionId,
-        courseTitle: learningOverview.nextCourseShortTitle ?? learningOverview.nextCourseTitle,
-        upNextTimeLabel: isExamWaiting
-          ? `Exam ready · ${learningOverview.scheduledTimeLabel ?? 'Today'}`
-          : `Up next · ${learningOverview.scheduledTimeLabel ?? 'Today'}`,
+        courseId: actionRes.courseId ?? learningOverview.nextCourseId,
+        sessionId: actionRes.sessionId ?? learningOverview.nextSessionId,
+        preferView: (isExamMode ? 'exam' : 'player') as 'player' | 'exam',
+        actionLabel: actionRes.primaryLabel,
+        actionKind: actionRes.action,
+        courseTitle: actionRes.displayTitle,
+        upNextTimeLabel:
+          actionRes.action === 'START_EXAM' || actionRes.action === 'RESUME_EXAM'
+            ? `Exam ready · ${learningOverview.scheduledTimeLabel ?? 'Today'}`
+            : `Up next · ${learningOverview.scheduledTimeLabel ?? 'Today'}`,
         sessionProgressLabel: `Session ${String(learningOverview.nextSessionNumber ?? 1).padStart(2, '0')} of ${String(learningOverview.totalSessions ?? 1).padStart(2, '0')}`,
-        remainingLabel: isExamWaiting ? '30Q exam · 15 min limit' : `${remMin} min remaining`,
+        remainingLabel: actionRes.secondaryLabel,
         progressPercent: learningOverview.courseProgressPercent ?? 0,
         resumePositionLabel:
           learningOverview.resumePositionSec !== undefined
@@ -203,7 +205,16 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       hasCourse: false,
       courseId: undefined as string | undefined,
       sessionId: undefined as string | undefined,
-      courseTitle: learningOverview && learningOverview.repairRequiredCount > 0 ? 'Course Needs Repair.' : 'Start a Course.',
+      preferView: 'course' as const,
+      actionLabel:
+        learningOverview && learningOverview.repairRequiredCount > 0
+          ? 'Verify Course'
+          : 'Add YouTube Course',
+      actionKind: 'NO_ACTION_AVAILABLE' as const,
+      courseTitle:
+        learningOverview && learningOverview.repairRequiredCount > 0
+          ? 'Course Needs Repair.'
+          : 'Start a Course.',
       upNextTimeLabel:
         learningOverview && learningOverview.repairRequiredCount > 0
           ? `${learningOverview.repairRequiredCount} course waiting for verification`
@@ -338,8 +349,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
             durationMs: 6000,
             actionLabel: 'Open',
             onAction: () => {
-              setLearnDeepLink({ courseId: s.courseId, sessionId: s.sessionId });
-              setActiveRoute('learn');
+              openCourseOrLearn(s.courseId, s.sessionId);
             },
           }
         );
@@ -392,8 +402,22 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [centreOpen, settingsOpen, quickAddOpen]);
 
-  const totalCount = tasks.length;
-  const completedCount = tasks.filter((t) => t.status === 'completed').length;
+  const visibleTasks = useMemo(
+    () =>
+      tasks.filter(
+        (t) => !(featured.isLive && t.id === '0193f8a0-1004-7000-8000-000000000004')
+      ),
+    [tasks, featured.isLive]
+  );
+
+  // Daily progress matches EVERY visible commitment in Today's schedule cleanly (tasks + live learning blocks)
+  const todayLearningTotalCount = learningOverview?.todaySessions?.length ?? 0;
+  const todayLearningCompletedCount = (learningOverview?.todaySessions ?? []).filter(
+    (s) => s.state === 'completed'
+  ).length;
+  const totalCount = visibleTasks.length + todayLearningTotalCount;
+  const completedCount =
+    visibleTasks.filter((t) => t.status === 'completed').length + todayLearningCompletedCount;
   const completionRatio = totalCount > 0 ? completedCount / totalCount : 0;
   const allCompleted = totalCount > 0 && completedCount === totalCount;
 
@@ -590,17 +614,25 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     [pushNotification, soundEnabled, refreshLearningOverview]
   );
 
-  const openCourseOrLearn = useCallback((courseId?: string, sessionId?: string) => {
-    if (courseId) {
-      setLearnDeepLink({ courseId, sessionId });
-    }
-    setActiveRoute('learn');
-  }, []);
+  const openCourseOrLearn = useCallback(
+    (courseId?: string, sessionId?: string, preferView?: 'player' | 'exam' | 'course') => {
+      if (courseId) {
+        setLearnNavRequest({
+          requestId: `nav_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          courseId,
+          sessionId,
+          preferView,
+        });
+      }
+      setActiveRoute('learn');
+    },
+    []
+  );
 
   const handleSelectRail = (route: RailRouteId) => {
     if (IMPLEMENTED_RAIL_ROUTES.has(route)) {
       if (route === 'learn') {
-        setLearnDeepLink(null);
+        setLearnNavRequest(null);
         if (activeRoute === 'learn') {
           setLearnHomeResetNonce((n) => n + 1);
         }
@@ -652,10 +684,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
       <main ref={workspaceRef} className="me-today-canvas">
         {activeRoute === 'learn' ? (
           <LearnWorkspace
-            requestedCourseId={learnDeepLink?.courseId ?? null}
-            requestedSessionId={learnDeepLink?.sessionId ?? null}
+            navigationRequest={learnNavRequest}
             resetHomeNonce={learnHomeResetNonce}
-            onConsumeNavigationRequest={() => setLearnDeepLink(null)}
+            onConsumeNavigationRequest={() => setLearnNavRequest(null)}
+            onFinishForToday={() => {
+              setActiveRoute('today');
+              void refreshLearningOverview();
+            }}
             onAwardLearningXp={handleAwardLearningXp}
             onOverviewRefreshed={(ov) => setLearningOverview(ov)}
             onPlayingStateChange={(playing) => setLearningPlaying(playing)}
@@ -851,17 +886,22 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       </div>
                     </div>
 
-                    {/* Prominent Circular Play/Pause Button */}
-                    <MeTooltip text={featured.hasCourse ? 'Open learning player' : 'Add YouTube course'}>
+                    {/* Authoritative Dynamic Action Button (Matches Start Exam / Resume / Add Material / Play) */}
+                    <MeTooltip text={featured.hasCourse ? (featured as { actionLabel?: string }).actionLabel ?? 'Open session' : 'Add YouTube course'}>
                       <m.button
                         type="button"
-                        aria-label={featured.hasCourse ? 'Open learning session player' : 'Add YouTube course'}
+                        data-testid="today-hero-action-btn"
+                        aria-label={featured.hasCourse ? (featured as { actionLabel?: string }).actionLabel ?? 'Open session' : 'Add YouTube course'}
                         whileHover={reducedMotion ? undefined : { scale: 1.04 }}
                         whileTap={reducedMotion ? undefined : { scale: 0.94 }}
                         transition={ME_TRANSITION.snap}
                         onClick={() => {
                           if (featured.isLive) {
-                            openCourseOrLearn(featured.courseId, featured.sessionId);
+                            openCourseOrLearn(
+                              featured.courseId,
+                              featured.sessionId,
+                              (featured as { preferView?: 'player' | 'exam' | 'course' }).preferView
+                            );
                             return;
                           }
                           const next = !learningPlaying;
@@ -947,7 +987,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => openCourseOrLearn(featured.courseId, featured.sessionId)}
+                        onClick={() =>
+                          openCourseOrLearn(
+                            featured.courseId,
+                            featured.sessionId,
+                            (featured as { preferView?: 'player' | 'exam' | 'course' }).preferView
+                          )
+                        }
                         style={{
                           background: '#FFFFFF',
                           color: '#111111',
@@ -959,7 +1005,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                           cursor: 'pointer',
                         }}
                       >
-                        {featured.hasCourse ? 'Open session' : 'Go to Learn'}
+                        {featured.hasCourse ? (featured as { actionLabel?: string }).actionLabel ?? 'Open session' : 'Go to Learn'}
                       </button>
                     </div>
                   </CollapsibleSurface>
@@ -1136,9 +1182,6 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                           ls,
                         });
                       }
-                      const visibleTasks = tasks.filter(
-                        (t) => !(featured.isLive && t.id === '0193f8a0-1004-7000-8000-000000000004')
-                      );
                       visibleTasks.forEach((task, idx) => {
                         const ev = events[idx];
                         const timeLabel = ev ? formatClock(ev.startUtc) : 'Today';
@@ -1160,11 +1203,29 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                           const titleLabel = ls.courseShortTitle ?? ls.courseTitle;
                           const isExamWaiting =
                             ls.state === 'exam_ready' || ls.state === 'exam_active' || ls.assessmentStatus === 'ready';
+                          const isMaterialNeeded =
+                            ls.state === 'content_complete' && ls.assessmentStatus === 'insufficient_material';
+                          const preferDest =
+                            isExamWaiting || isMaterialNeeded || ls.state === 'content_complete'
+                              ? 'exam'
+                              : 'player';
+                          const rowSubLabel =
+                            ls.state === 'completed'
+                              ? 'Completed'
+                              : ls.state === 'exam_active'
+                                ? 'Resume Exam'
+                                : isExamWaiting
+                                  ? 'Start Exam'
+                                  : isMaterialNeeded
+                                    ? 'Add Material'
+                                    : ls.state === 'content_complete'
+                                      ? 'Prepare Exam'
+                                      : `Session ${String(ls.sessionNumber).padStart(2, '0')}`;
                           return (
                             <button
                               key={entry.key}
                               type="button"
-                              onClick={() => openCourseOrLearn(ls.courseId, ls.sessionId)}
+                              onClick={() => openCourseOrLearn(ls.courseId, ls.sessionId, preferDest)}
                               style={{
                                 display: 'grid',
                                 gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
@@ -1197,7 +1258,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                               </span>
                               <span style={{ minWidth: 0 }}>
                                 <span style={{ display: 'block', fontWeight: 600, fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {titleLabel} · {isExamWaiting ? 'Exam ready' : `Session ${String(ls.sessionNumber).padStart(2, '0')}`}
+                                  {titleLabel} · {rowSubLabel}
                                 </span>
                               </span>
                               <span className="type-mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>

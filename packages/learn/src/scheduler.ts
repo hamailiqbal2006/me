@@ -1,5 +1,6 @@
 import {
   LEARNING_POLICY_VERSION,
+  MIN_ORDINARY_DAILY_MINUTES,
   type DeadlineAnalysis,
   type GeneratedLearningPlan,
   type IanaTimezone,
@@ -501,9 +502,22 @@ export function buildAuthoritativeLearningPlan(params: {
     }
     effectiveDailySec = deadlineAnalysis.requiredDailySeconds;
     effectiveDailyMin = deadlineAnalysis.requiredDailyMinutes;
+    if (
+      !config.allowQaFixtureDuration &&
+      totalRemainingSec >= MIN_ORDINARY_DAILY_MINUTES * 60 &&
+      effectiveDailyMin < MIN_ORDINARY_DAILY_MINUTES
+    ) {
+      effectiveDailyMin = MIN_ORDINARY_DAILY_MINUTES;
+      effectiveDailySec = MIN_ORDINARY_DAILY_MINUTES * 60;
+    }
   } else {
-    if (!Number.isFinite(params.dailyMinutes) || params.dailyMinutes < 1) {
-      throw new RangeError('Daily study duration must be at least 1 minute.');
+    const minMinutes = config.allowQaFixtureDuration ? 1 : MIN_ORDINARY_DAILY_MINUTES;
+    if (!Number.isFinite(params.dailyMinutes) || params.dailyMinutes < minMinutes) {
+      throw new RangeError(
+        config.allowQaFixtureDuration
+          ? 'Daily study duration must be at least 1 minute.'
+          : `Daily learning commitment must be at least ${MIN_ORDINARY_DAILY_MINUTES} minutes.`
+      );
     }
     effectiveDailyMin = Math.round(params.dailyMinutes);
     effectiveDailySec = effectiveDailyMin * 60;

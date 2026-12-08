@@ -29,6 +29,13 @@ function hashSnapshotPayload(payload: string): string {
   return `snap_${(h >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+export interface CompilationMappingWindow {
+  readonly sourceVideoId: string;
+  readonly compilationStartSec: number;
+  readonly compilationEndSec: number;
+  readonly verifiedStatus: 'verified' | 'unverified_manual' | 'mismatch_excluded' | string;
+}
+
 /**
  * Aligns exact verified watched video intervals (excluding any intentionally skipped spans
  * and strictly excluding future unwatched course intervals) against available transcripts
@@ -44,6 +51,7 @@ export function alignWatchedCoverageWithTranscript(params: {
   readonly watchedLinearIntervals: readonly WatchedTimeInterval[];
   readonly skippedLinearIntervals: readonly WatchedTimeInterval[];
   readonly transcriptEntries: readonly TranscriptEntry[];
+  readonly compilationMappings?: readonly CompilationMappingWindow[];
   readonly notes?: readonly LearningContentReference[];
   readonly nowUtcIso?: string;
 }): CoverageAlignmentResult {
@@ -72,11 +80,35 @@ export function alignWatchedCoverageWithTranscript(params: {
 
   // Map transcript entries to linear offsets and filter STRICTLY inside netWatched (never skipped/future)
   const extentBySourceId = new Map(extents.map((e) => [e.sourceVideoId, e]));
+  const mappingsBySource = new Map<string, CompilationMappingWindow[]>();
+  for (const m of params.compilationMappings ?? []) {
+    const arr = mappingsBySource.get(m.sourceVideoId) ?? [];
+    arr.push(m);
+    mappingsBySource.set(m.sourceVideoId, arr);
+  }
+
   const excerpts: WatchedTranscriptExcerpt[] = [];
+  let rejectedByCompilationMapping = 0;
 
   for (const entry of params.transcriptEntries) {
     const ext = extentBySourceId.get(entry.sourceVideoId);
     if (!ext) continue;
+
+    // For compilation courses with explicit mapping records, strictly admit ONLY 'verified' offset windows
+    const svMappings = mappingsBySource.get(entry.sourceVideoId);
+    if (svMappings && svMappings.length > 0) {
+      const inVerifiedWindow = svMappings.some(
+        (m) =>
+          m.verifiedStatus === 'verified' &&
+          entry.endSec > m.compilationStartSec &&
+          entry.startSec < m.compilationEndSec
+      );
+      if (!inVerifiedWindow) {
+        rejectedByCompilationMapping += 1;
+        continue;
+      }
+    }
+
     const linStart = ext.linearStartSec + entry.startSec;
     const linEnd = ext.linearStartSec + entry.endSec;
 
@@ -164,6 +196,8 @@ export function alignWatchedCoverageWithTranscript(params: {
       sufficiencyReason =
         params.transcriptEntries.length === 0
           ? 'No transcript or caption file is attached for the watched portion of this course yet. Attach an .srt, .vtt, creator transcript, or detailed notes before generating a grounded 30-question exam.'
+          : rejectedByCompilationMapping > 0 && excerpts.length === 0
+          ? 'Transcript cues exist for this compilation video, but none fall inside a verified timestamp mapping for your watched segment yet.'
           : `Only ${combinedWords} words across ${combined.length} excerpts matched your non-skipped watched segment (minimum ${MIN_GROUNDED_WORDS_FOR_30Q_EXAM} words across ${MIN_GROUNDED_EXCERPTS_FOR_30Q_EXAM} segments needed for a non-repetitive 30-question exam).`;
     }
   }

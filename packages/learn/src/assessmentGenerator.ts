@@ -19,12 +19,31 @@ const STOPWORDS = new Set([
   'would', 'could', 'should', 'being', 'been', 'only', 'also', 'more', 'most', 'some',
   'such', 'than', 'then', 'your', 'you', 'our', 'very', 'just', 'like', 'make', 'made',
   'using', 'used', 'does', 'doing', 'done', 'each', 'many', 'much', 'here', 'even',
+  'potentially', 'actually', 'basically', 'literally', 'probably', 'certainly', 'really',
+  'simply', 'always', 'never', 'often', 'sometimes', 'maybe', 'almost', 'rather', 'quite',
+  'especially', 'effectively', 'generally', 'typically', 'usually', 'largely', 'mainly',
+  'mostly', 'nearly', 'merely', 'otherwise', 'therefore', 'however', 'moreover', 'meanwhile',
+  'initially', 'finally', 'secondly', 'firstly', 'exactly', 'clearly', 'essentially',
+  'attention', 'situation', 'example', 'things', 'something', 'anything', 'everything',
+  'everyone', 'someone', 'anyone', 'nothing', 'another', 'other', 'multiple', 'different',
+  'looking', 'trying', 'going', 'coming', 'talking', 'saying', 'calling', 'taking',
+  'giving', 'getting', 'want', 'need', 'know', 'think', 'look', 'turn', 'start', 'call',
 ]);
 
 export interface IAssessmentModelAdapter {
   readonly kind: 'local_llm' | 'deterministic_grounded';
   readonly modelIdentifier?: string;
   generateQuestionsJson(prompt: string): Promise<string>;
+  generateFromPassages?(params: {
+    readonly courseTitle: string;
+    readonly passages: readonly WatchedTranscriptExcerpt[];
+    readonly questionCount: number;
+  }): Promise<{
+    readonly usedLocalLlm: boolean;
+    readonly modelIdentifier?: string;
+    readonly questions: readonly GroundedAssessmentQuestion[];
+    readonly errorReason?: string;
+  }>;
 }
 
 /**
@@ -199,7 +218,12 @@ function extractClauseConcept(sentence: string): {
   const defMatch = sentence.match(
     /^([A-Za-z0-9 \-_/]{3,48}?)\s+(is|are|refers to|means|enables|prevents|converts|uses|determines|produces|ensures)\s+(.{18,200})$/i
   );
-  if (defMatch) {
+  if (
+    defMatch &&
+    !/^(this|that|it|they|there|these|those|we|you|he|she|here|one|some|many|all|everyone|everything|something|anything|what|which|who)$/i.test(
+      defMatch[1].trim()
+    )
+  ) {
     return {
       prompt: `Based on the watched segment, what role or property accurately describes ${defMatch[1].trim()}?`,
       answerClaim: `${defMatch[1].trim()} ${defMatch[2]} ${defMatch[3].trim()}`,
@@ -213,7 +237,7 @@ function extractClauseConcept(sentence: string): {
   const masked = sentence.replace(new RegExp(`\\b${escaped}\\b`, 'i'), '_____');
   if (masked !== sentence) {
     return {
-      prompt: `At ${pivotTerm ? 'this point in' : ''} the lecture, which concept completes this statement accurately: "${masked}"`,
+      prompt: `At this point in the lecture, which concept completes this statement accurately: "${masked}"`,
       answerClaim: pivotTerm,
       targetTerm: pivotTerm,
     };
@@ -472,35 +496,81 @@ export async function generateGroundedAssessment(params: {
   if (params.adapter && params.adapter.kind === 'local_llm') {
     try {
       const passages = buildCoherentLecturePassages(params.excerpts);
-      const prompt = buildGroundedAssessmentPrompt({
-        courseTitle: params.courseTitle,
-        passages,
-        questionCount: targetCount,
-      });
-      const rawJson = await params.adapter.generateQuestionsJson(prompt);
-      const parsed = JSON.parse(rawJson) as { questions?: GroundedAssessmentQuestion[] };
-      if (Array.isArray(parsed.questions)) {
-        const mapped = parsed.questions.slice(0, targetCount).map((q, idx) => ({
+      let candidateQuestions: GroundedAssessmentQuestion[] = [];
+      let reportedModel = params.adapter.modelIdentifier ?? 'local-llm';
+
+      if (params.adapter.generateFromPassages) {
+        const res = await params.adapter.generateFromPassages({
+          courseTitle: params.courseTitle,
+          passages,
+          questionCount: targetCount,
+        });
+        if (res.usedLocalLlm && Array.isArray(res.questions)) {
+          reportedModel = res.modelIdentifier ?? reportedModel;
+          candidateQuestions = res.questions.map((q, idx) => ({
+            ...q,
+            id: `q_${idx + 1}`,
+            questionNumber: idx + 1,
+            groundingScore: 1,
+          }));
+        }
+      } else {
+        const prompt = buildGroundedAssessmentPrompt({
+          courseTitle: params.courseTitle,
+          passages,
+          questionCount: targetCount,
+        });
+        const rawJson = await params.adapter.generateQuestionsJson(prompt);
+        const parsed = JSON.parse(rawJson) as { questions?: GroundedAssessmentQuestion[] };
+        if (Array.isArray(parsed.questions)) {
+          candidateQuestions = parsed.questions.map((q, idx) => ({
+            ...q,
+            id: `q_${idx + 1}`,
+            questionNumber: idx + 1,
+            groundingScore: 1,
+          }));
+        }
+      }
+
+      // Deduplicate & reject malformed / repeated-option LLM candidates cleanly before verification
+      const filtered: GroundedAssessmentQuestion[] = [];
+      for (const q of candidateQuestions) {
+        if (filtered.length >= targetCount) break;
+        const opts = [q.options?.A, q.options?.B, q.options?.C, q.options?.D].map((s) =>
+          (s ?? '').trim().toLowerCase()
+        );
+        if (opts.some((o) => !o) || new Set(opts).size !== 4) continue;
+        if (
+          filtered.some(
+            (existing) =>
+              existing.prompt === q.prompt || stemSimilarity(existing.prompt, q.prompt) >= 0.72
+          )
+        ) {
+          continue;
+        }
+        filtered.push({
           ...q,
-          id: `q_${idx + 1}`,
-          questionNumber: idx + 1,
-          groundingScore: 1,
-        }));
+          id: `q_${filtered.length + 1}`,
+          questionNumber: filtered.length + 1,
+        });
+      }
+
+      if (filtered.length >= targetCount) {
         const report = verifyGroundedAssessment({
-          questions: mapped,
+          questions: filtered,
           watchedLinearIntervals: params.watchedLinearIntervals,
           skippedLinearIntervals: params.skippedLinearIntervals,
           videoLinearStartBySourceId: params.videoLinearStartBySourceId,
           expectedQuestionCount: targetCount,
         });
         if (report.valid) {
-          questions = mapped;
+          questions = filtered;
           generatorKind = 'local_llm';
-          modelIdentifier = params.adapter.modelIdentifier ?? 'local-llm';
+          modelIdentifier = reportedModel;
         }
       }
     } catch {
-      // Fall through cleanly to deterministic grounded synthesis if local model output fails validation
+      // Fall through cleanly to deterministic grounded synthesis ONLY with honest generatorKind attribution
     }
   }
 

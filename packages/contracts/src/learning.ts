@@ -57,6 +57,7 @@ export type LearningSessionStatus =
   | 'upcoming'
   | 'ready'
   | 'in_progress'
+  | 'content_complete'
   | 'exam_ready'
   | 'exam_active'
   | 'completed'
@@ -74,8 +75,39 @@ export type MetadataProviderKind =
   | 'youtube_oembed'
   | 'manual';
 
-export const LEARNING_POLICY_VERSION = '2026.03.1.2' as const;
+export const LEARNING_POLICY_VERSION = '2026.03.1.3' as const;
+export const MIN_ORDINARY_DAILY_MINUTES = 30 as const;
+export const MIN_ORDINARY_DAILY_SECONDS = MIN_ORDINARY_DAILY_MINUTES * 60;
 export const DAILY_INTENTIONAL_SKIP_LIMIT_SEC = 600 as const;
+
+export type LearningActionType =
+  | 'START_LEARNING'
+  | 'RESUME_LEARNING'
+  | 'PREPARE_EXAM'
+  | 'START_EXAM'
+  | 'RESUME_EXAM'
+  | 'ADD_LEARNING_MATERIAL'
+  | 'RETRY_EXAM_PREPARATION'
+  | 'VIEW_RESULT'
+  | 'REPAIR_COURSE'
+  | 'NO_ACTION_AVAILABLE';
+
+export type CourseMaterialStatus =
+  | 'available'
+  | 'partial'
+  | 'required'
+  | 'unavailable';
+
+export interface StructuredDiagnosticEntry {
+  readonly operationId: string;
+  readonly courseId?: string;
+  readonly sessionId?: string;
+  readonly attemptId?: string;
+  readonly stage: string;
+  readonly category: 'network' | 'persistence' | 'validation' | 'provider' | 'navigation' | 'playback';
+  readonly timestampUtc: string;
+  readonly message: string;
+}
 
 export type CourseDisplayTitle = string;
 
@@ -252,6 +284,8 @@ export interface LearningScheduleConfig {
   readonly timezoneId: IanaTimezone;
   readonly targetCompletionDateLocal?: LocalDateString;
   readonly allowPastStartToday?: boolean;
+  /** Internal isolated test/fixture override; never exposed in ordinary UI or production IPC. */
+  readonly allowQaFixtureDuration?: boolean;
 }
 
 export interface DeadlineAnalysis {
@@ -424,4 +458,40 @@ export interface TodayLearningOverview {
     readonly completedCoursesCount: number;
     readonly weeklyActivityMinutes: readonly { readonly dateLocal: LocalDateString; readonly minutes: number }[];
   };
+}
+
+export interface AuthoritativeLearningResolution {
+  readonly action: LearningActionType;
+  readonly courseId?: UuidV7;
+  readonly sessionId?: UuidV7;
+  readonly planVersion?: number;
+  readonly courseLifecycle?: CourseStatus;
+  readonly sessionState?: LearningSessionStatus;
+  readonly contentState?: IntegrityStatus;
+  readonly assessmentStatus?: ScheduledLearningSession['assessmentStatus'];
+  readonly displayTitle: string;
+  readonly videoId?: string;
+  readonly positionSec: number;
+  readonly boundaryGapRecoverySec?: number;
+  readonly uniqueCoveredSec: number;
+  readonly targetQuotaSec: number;
+  readonly remainingLearningSec: number;
+  readonly examDurationSec: number;
+  readonly scheduledTimeLabel?: string;
+  readonly primaryLabel: string;
+  readonly secondaryLabel: string;
+  readonly reason?: string;
+}
+
+export interface LegacyShortPlanUpgradePreview {
+  readonly courseId: UuidV7;
+  readonly currentDailyMinutes: number;
+  readonly proposedDailyMinutes: number;
+  readonly remainingSourceSec: number;
+  readonly completedSessionsPreserved: number;
+  readonly estimatedRemainingSessions: number;
+  readonly updatedCompletionDateLocal: LocalDateString;
+  readonly examDurationMinutes: number;
+  readonly conflictCount: number;
+  readonly conflictSummary?: string;
 }
