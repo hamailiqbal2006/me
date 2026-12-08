@@ -7,6 +7,13 @@ import {
   courseDashboardSlot,
   orderDashboardCourses,
   buildSessionStudyMaterial,
+  classifyTutorIntent,
+  overviewScope,
+  buildLectureOverview,
+  normalizeTutorTopic,
+  resolveExactTutorTopic,
+  buildKnowledgeGraph,
+  relevantKnowledgeReferences,
   identifySessionConcepts,
   findTeachingTopic,
   makeTopicQuiz,
@@ -450,3 +457,48 @@ describe('ME original symbolic tutor',()=>{
 });
 
  describe('tutor command routing',()=>{it('requires a unique course and existing session',()=>{const courses=[{id:'ai',title:'CS50 Artificial Intelligence',sessions:[{id:'s1',sessionNumber:1}]},{id:'cyber',title:'CS50 Cybersecurity',sessions:[{id:'s2',sessionNumber:1}]}];assert.deepEqual(resolveTutorSessionCommand(courses,'Explain CS50 Artificial Intelligence + Session 1'),{courseId:'ai',sessionId:'s1'});assert.equal(resolveTutorSessionCommand(courses,'CS50 + Session 1'),undefined);assert.equal(resolveTutorSessionCommand(courses,'CS50 Cybersecurity + Session 99'),undefined);});});
+
+describe('Context-aware Ask ME intent and lecture overview',()=>{
+ it('recognizes the reported natural video question and common paraphrases',()=>{
+  assert.equal(classifyTutorIntent('What we will learn in this video and what this video is about ?'),'overview');
+  assert.equal(classifyTutorIntent('Explain this lecture'),'overview');
+  assert.equal(classifyTutorIntent('Summarize this session'),'overview');
+  assert.equal(classifyTutorIntent('Test me on this session'),'quiz');
+  assert.equal(classifyTutorIntent('What is a Python list?'),'topic');
+  assert.equal(classifyTutorIntent('Explain it simply'),'followup');
+  assert.equal(classifyTutorIntent('Hi'),'greeting');
+  assert.equal(overviewScope('What we will learn in this video?'),'video');
+  assert.equal(overviewScope('Summarize the entire course'),'course');
+ });
+ it('gives an honest metadata-only outline when no lecture material is available',()=>{
+  const c=makeCourseFixture();
+  const overview=buildLectureOverview(c,c.sessions[0],[],'video');
+  assert.equal(overview.hasEvidence,false);
+  assert.ok(overview.text.includes(c.videos[0].title));
+  assert.ok(overview.text.includes('cannot establish'));
+  assert.equal(overview.points.length,0);
+  assert.ok(overview.source.includes('title and duration only'));
+ });
+ it('restricts chapter outlines to selected session bounds and distinguishes evidence from metadata',()=>{
+  const base=makeCourseFixture();
+  const c=makeCourseFixture({videos:[{...base.videos[0],chapters:[{title:'Search',startSec:0,endSec:1800},{title:'Later topic',startSec:1800,endSec:3600}]}]});
+  const session=c.sessions[0];
+  const overview=buildLectureOverview(c,session,[],'session');
+  assert.ok(overview.points.join(' ').includes('Search'));
+  assert.ok(!overview.points.join(' ').includes('Later topic'));
+  const e={text:'Breadth-first search is an algorithm that explores nodes in layers.',startSec:30,endSec:40,sourceVideoId:'sv_1'};
+  const material=[{sourceVideoId:'sv_1',videoId:c.videos[0].videoId,title:c.videos[0].title,sourceAvailable:true,evidence:[e],summary:[],topics:[],formulas:[],shortcuts:[]}];
+  const partial=buildLectureOverview(c,session,material,'video');
+  assert.equal(partial.hasEvidence,true);
+  assert.ok(partial.text.includes('not a summary of the entire'));
+  assert.ok(partial.source.includes('partial session lecture evidence'));
+ });
+ it('matches complete normalized topic names and independently routes common terms to references',()=>{
+  const graph=buildKnowledgeGraph([{text:'A namespace is a mapping from names to objects.',sourceVideoId:'x',startSec:0,endSec:10}]);
+  assert.equal(normalizeTutorTopic('a namespace from this lecture'),'namespace');
+  assert.equal(resolveExactTutorTopic(graph,'a namespace from this lecture')?.id,'namespace');
+  assert.equal(resolveExactTutorTopic(graph,'the history of namespace'),undefined);
+  assert.deepEqual(relevantKnowledgeReferences('','namespace'),['python-classes']);
+  assert.deepEqual(relevantKnowledgeReferences('','Bayes theorem'),['cs50-uncertainty']);
+ });
+});
