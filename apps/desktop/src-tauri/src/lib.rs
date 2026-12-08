@@ -461,6 +461,11 @@ async fn import_cs50_lecture_srt_with_mapping(
 }
 
 #[tauri::command]
+async fn fetch_teaching_reference(source_id: String) -> Result<String,String> {
+    tauri::async_runtime::spawn_blocking(move || cs50_provider::fetch_teaching_reference(&source_id)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn generate_grounded_questions_local_llm(
     state: State<'_, AppLearningState>,
     course_title: String,
@@ -615,7 +620,7 @@ pub fn run() {
             apply_legacy_short_plan_upgrade,
             discover_official_cs50_resources,
             import_cs50_lecture_srt_with_mapping,
-            generate_grounded_questions_local_llm,
+            fetch_teaching_reference,
             cancel_local_llm_generation,
         ])
         .run(tauri::generate_context!())
