@@ -1451,6 +1451,8 @@ mod tests {
             })
             .unwrap();
         assert_eq!(practice.active_attempt.as_ref().unwrap().mode, "practice");
+        // Quality recovery must never invalidate a passed exam or its XP.
+        assert!(store.replace_legacy_exam(sess_id, "as_1").is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }
