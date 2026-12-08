@@ -235,13 +235,16 @@ impl LocalAiManager {
 
         let gen_start = Instant::now();
         let target_total = question_count.clamp(3, 30) as usize;
-        let batch_target = 3usize;
-        let max_attempts = 20usize;
+        // Tiny passages rarely support three distinct, high-quality questions.
+        // Ask for fewer per passage and size the bounded budget to the request.
+        let batch_target = 2usize;
+        let max_attempts = (target_total * 2).clamp(8, 48);
+        let budget = Duration::from_secs((20 + target_total as u64 * 4).clamp(40, 140));
         let mut out: Vec<LocalLlmGeneratedQuestionDto> = Vec::new();
         let mut errors: Vec<String> = Vec::new();
 
         for b_idx in 0..max_attempts {
-            if out.len() >= target_total || gen_start.elapsed() > Duration::from_secs(75) {
+            if out.len() >= target_total || gen_start.elapsed() >= budget {
                 break;
             }
             if self.cancelled.load(Ordering::SeqCst) {
@@ -257,8 +260,8 @@ impl LocalAiManager {
             }
 
             // Spread samples evenly across ALL covered transcript passages instead of clustering at index 0
-            let planned_batches = (target_total + batch_target - 1) / batch_target;
-            let passage_idx = (((b_idx % planned_batches) * passages.len()) / planned_batches + b_idx / planned_batches).min(passages.len() - 1);
+            let planned_batches = target_total.min(passages.len()).max(1);
+            let passage_idx = (((b_idx % planned_batches) * passages.len()) / planned_batches + b_idx / planned_batches) % passages.len();
             let passage = &passages[passage_idx];
             let excerpt: String = passage
                 .text
@@ -266,7 +269,7 @@ impl LocalAiManager {
                 .filter(|c| !c.is_control() || *c == ' ')
                 .take(950)
                 .collect();
-            let ask_n = (target_total.saturating_sub(out.len())).min(batch_target);
+            let ask_n = (target_total.saturating_sub(out.len())).min(if excerpt.split_whitespace().count() < 45 { 1 } else { batch_target });
             if ask_n == 0 {
                 break;
             }
@@ -355,6 +358,9 @@ impl LocalAiManager {
             }
         }
 
+        if out.len() < target_total {
+            errors.push(format!("Local AI produced {} of {} requested evidence-valid candidates within its preparation budget.", out.len(), target_total));
+        }
         LocalLlmGenerationResult {
             used_local_llm: !out.is_empty(),
             model_identifier: Some(model_id),
@@ -369,7 +375,7 @@ impl LocalAiManager {
             error_reason: if errors.is_empty() {
                 None
             } else {
-                Some(errors.join(" | "))
+                Some(errors.join(" | ").chars().take(900).collect())
             },
         }
     }
