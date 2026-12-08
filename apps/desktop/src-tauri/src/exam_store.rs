@@ -589,7 +589,7 @@ impl LearningStore {
         if input.new_assessment_status == "ready" {
             if !input.assessment.grounding_verified || input.assessment.time_limit_sec != 900
                 || input.assessment.pass_threshold_percent != 70
-                || !matches!(input.assessment.generator_kind.as_str(), "local_llm" | "deterministic_grounded")
+                || input.assessment.generator_kind != "deterministic_grounded"
                 || !matches!(input.snapshot.availability_status.as_str(), "verified_transcript_available" | "notes_only_sufficient") {
                 return Err("Assessment fails the examination policy.".to_string());
             }
