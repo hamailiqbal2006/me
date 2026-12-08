@@ -1,4 +1,3 @@
-import React from 'react';
 import { formatStudyTime12h } from '@me/learn';
 import './learnStudio.css';
 
