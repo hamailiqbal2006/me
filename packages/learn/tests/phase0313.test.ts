@@ -4,6 +4,9 @@ import {
   buildAuthoritativeLearningPlan,
   detectScheduleConflicts,
   formatStudyTime12h,
+  courseDashboardSlot,
+  orderDashboardCourses,
+  buildSessionStudyMaterial,
   suggestConflictFreeTimeSlots,
   resolveLocalDateTimeToUtcIso,
   resolveLearningAction,
@@ -390,4 +393,32 @@ describe('12-hour study clock display', () => {
     assert.equal(formatStudyTime12h('23:59'),'11:59 PM');
     assert.equal(formatStudyTime12h('invalid'),'invalid');
   });
+});
+
+describe('Learn dashboard chronological selection and study material',()=>{
+ it('rotates at the reservation end without dropping overdue courses',()=>{
+  const a=makeCourseFixture();
+  const b=makeCourseFixture({id:'b',sessions:[{...a.sessions[0],id:'b1',courseId:'b',scheduledStartUtc:'2026-12-08T20:15:00Z',scheduledEndUtc:'2026-12-08T20:45:00Z',reservedEndUtc:'2026-12-08T21:00:00Z'}]});
+  assert.equal(orderDashboardCourses([b,a],Date.parse('2026-12-08T19:00:00Z'))[0].id,a.id);
+  assert.equal(orderDashboardCourses([b,a],Date.parse('2026-12-08T20:14:59Z'))[0].id,a.id);
+  assert.deepEqual(orderDashboardCourses([a,b],Date.parse('2026-12-08T20:15:00Z')).map(c=>c.id),['b',a.id]);
+  assert.equal(courseDashboardSlot(a,Date.parse('2026-12-08T20:15:00Z')).rank,3);
+  const done=makeCourseFixture({sessions:[{...a.sessions[0],state:'completed'}]});
+  assert.equal(courseDashboardSlot(done,Date.parse('2026-12-08T20:00:00Z')).completedToday,true);
+  assert.equal(courseDashboardSlot(done,Date.parse('2026-12-09T20:00:00Z')).completedToday,false);
+ });
+ it('extracts only matching in-range source material and distinguishes absence',()=>{
+  const session=makeCourseFixture().sessions[0];
+  const entry=(id:string,startSec:number,endSec:number,text:string,videoId='5NgNicANyqM')=>({id,courseId:'c_1',sourceId:'tr',sourceVideoId:'sv_1',videoId,startSec,endSec,text});
+  const cues=[entry('a',10,20,'Binary search requires a sorted sequence of values.'),entry('b',30,40,'The equation for the result is y = x.'),entry('c',50,60,'Press Ctrl + S to save your current document.'),entry('wrong',70,80,'A wrong video requires a special algorithm.','wrong'),entry('future',1900,1910,'Future topic requires a new method.')];
+  const material=buildSessionStudyMaterial(session,cues)[0];
+  assert.equal(material.sourceAvailable,true);
+  assert.ok(material.topics.some(x=>x.text.includes('Binary search')));
+  assert.ok(material.formulas.some(x=>x.text.includes('y = x')));
+  assert.ok(material.shortcuts.some(x=>x.text.includes('Ctrl + S')));
+  assert.ok(!JSON.stringify(material).includes('Future topic'));
+  assert.ok(!JSON.stringify(material).includes('wrong video'));
+  assert.equal(buildSessionStudyMaterial(session,[])[0].sourceAvailable,false);
+  assert.equal(buildSessionStudyMaterial(session,cues,[{sourceVideoId:'sv_1',compilationStartSec:0,compilationEndSec:1800,verifiedStatus:'unverified_manual'}])[0].sourceAvailable,false);
+ });
 });
