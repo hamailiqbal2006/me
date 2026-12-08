@@ -316,8 +316,8 @@ export const ExamSessionView: React.FC<ExamSessionViewProps> = ({
               new Promise<never>((_, reject) => {
                 timeoutId = window.setTimeout(() => {
                   void cancelLocalLlmGeneration().catch(() => {});
-                  reject(new Error('Local AI exceeded the 90-second preparation budget.'));
-                }, 90_000);
+                  reject(new Error('Local AI exceeded its bounded preparation budget.'));
+                }, Math.min(200_000, 70_000 + questionCount * 4_000));
               }),
             ]).finally(() => window.clearTimeout(timeoutId));
             if (reqNonce !== prepNonceRef.current) throw new Error('Preparation cancelled.');
