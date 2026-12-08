@@ -290,12 +290,16 @@ impl LocalAiManager {
                             continue;
                         }
                         // Rotate options deterministically so correctOption isn't clustered on 'A'
+                        let correct = item.correct_option.trim().to_ascii_uppercase();
+                        if !matches!(correct.as_str(), "A" | "B" | "C" | "D") {
+                            continue;
+                        }
                         let (ra, rb, rc, rd, r_corr) = rotate_options(
                             a,
                             b,
                             c,
                             d,
-                            &normalize_opt(&item.correct_option),
+                            &correct,
                             out.len(),
                         );
                         out.push(LocalLlmGeneratedQuestionDto {
@@ -446,15 +450,6 @@ fn rotate_options(
     )
 }
 
-fn normalize_opt(s: &str) -> String {
-    match s.trim().to_ascii_uppercase().as_str() {
-        "B" => "B".to_string(),
-        "C" => "C".to_string(),
-        "D" => "D".to_string(),
-        _ => "A".to_string(),
-    }
-}
-
 struct RawBatchItem {
     prompt: String,
     options_a: String,
@@ -547,7 +542,7 @@ fn request_mcq_batch(
             options_b: q["B"].as_str().unwrap_or_default().to_string(),
             options_c: q["C"].as_str().unwrap_or_default().to_string(),
             options_d: q["D"].as_str().unwrap_or_default().to_string(),
-            correct_option: q["correctOption"].as_str().unwrap_or("A").to_string(),
+            correct_option: q["correctOption"].as_str().unwrap_or_default().to_string(),
             explanation: q["explanation"].as_str().unwrap_or_default().to_string(),
             quote: q["quote"].as_str().unwrap_or_default().to_string(),
         });
