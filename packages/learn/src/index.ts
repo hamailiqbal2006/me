@@ -17,3 +17,5 @@ export * from './examPracticeFixtures.ts';
 export * from './dashboardSchedule.ts';
 
 export * from './studyMaterial.ts';
+
+export * from './teachingEngine.ts';
