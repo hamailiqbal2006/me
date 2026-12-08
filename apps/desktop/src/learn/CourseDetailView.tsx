@@ -328,7 +328,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         </MeButton>
 
         <div style={{ position: 'relative', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <MeButton variant="secondary" size="sm" onClick={()=>setStudyMaterialSession(currentSessionObj?.id??course.sessions[0]?.id??null)}>Study Material</MeButton>
+          <MeButton variant="learn" size="md" onClick={()=>setStudyMaterialSession(currentSessionObj?.id??course.sessions[0]?.id??null)}>Study Material & Tutor</MeButton>
           <MeButton
             variant="secondary"
             size="sm"
