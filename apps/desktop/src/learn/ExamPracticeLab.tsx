@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { AssessmentDefinition, ExamAttemptRecord, ExamOptionKey, ExamResultRecord } from '@me/contracts';
-import { EXAM_PRACTICE_LESSONS, buildExamPracticeFixture, createExamAttempt, evaluateExamClock, generateGroundedAssessment, gradeExamAttempt, saveAnswerInAttempt, type ExamPracticeLessonId, type IAssessmentModelAdapter } from '@me/learn';
+import type { AssessmentDefinition, ExamAttemptRecord, ExamOptionKey, ExamResultRecord, LearningCourseAggregate } from '@me/contracts';
+import { EXAM_PRACTICE_LESSONS, buildExamPracticeFixture, alignWatchedCoverageWithTranscript, buildLinearVideoExtents, videoPositionToLinearOffset, getCourseDisplayTitle, createExamAttempt, evaluateExamClock, generateGroundedAssessment, gradeExamAttempt, saveAnswerInAttempt, type ExamPracticeLessonId, type IAssessmentModelAdapter } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
-import { cancelLocalLlmGeneration, generateGroundedQuestionsLocalLlm, getLocalAiRuntimeReport, toUserFriendlyError } from './learningApi';
+import { cancelLocalLlmGeneration, generateGroundedQuestionsLocalLlm, getLocalAiRuntimeReport, getSessionIntelligenceBundle, toUserFriendlyError } from './learningApi';
 
 const OPTIONS: readonly ExamOptionKey[] = ['A','B','C','D'];
 
-export const ExamPracticeLab: React.FC<{onClose: () => void}> = ({onClose}) => {
-  const [lessonId, setLessonId] = useState<ExamPracticeLessonId>('search');
+export const ExamPracticeLab: React.FC<{onClose: () => void; courses: readonly LearningCourseAggregate[]}> = ({onClose,courses}) => {
+  const [lessonId, setLessonId] = useState<string>('search');
+  const [selectedCourseId,setSelectedCourseId]=useState('');
+  const [selectedSessionId,setSelectedSessionId]=useState('');
+  const selectedCourse=courses.find(c=>c.id===selectedCourseId);
+  const selectedSession=selectedCourse?.sessions.find(s=>s.id===selectedSessionId) ?? selectedCourse?.sessions[0];
   const [useModel, setUseModel] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
@@ -32,15 +36,25 @@ export const ExamPracticeLab: React.FC<{onClose: () => void}> = ({onClose}) => {
     return () => window.clearInterval(timer);
   }, [attempt, assessment, result]);
 
-  async function conduct(id: ExamPracticeLessonId) {
+  async function conduct(id: ExamPracticeLessonId | 'existing') {
     if (busy.current) return;
     busy.current = true;
     const requestId = ++generation.current;
     setLessonId(id); setLoading(true); setMessage('Generating from the original practice lesson material…');
     setAssessment(null); setAttempt(null); setResult(null); setIndex(0); setRemaining(900);
-    const fixture = buildExamPracticeFixture(id);
     let adapter: IAssessmentModelAdapter | undefined;
     try {
+      const fixture = id === 'existing' ? await (async () => {
+        if (!selectedCourse || !selectedSession) throw new Error('Select a course and a session.');
+        const bundle=await getSessionIntelligenceBundle(selectedCourse.id,selectedSession.id);
+        const videos=selectedCourse.videos.map(v=>({sourceVideoId:v.id,videoId:v.videoId,videoTitle:v.title,orderIndex:v.orderIndex,durationSec:v.durationSec}));
+        const {extents}=buildLinearVideoExtents(videos);
+        const watchedLinearIntervals=selectedSession.segments.map(s=>({startSec:videoPositionToLinearOffset(extents,s.sourceVideoId,s.startSec),endSec:videoPositionToLinearOffset(extents,s.sourceVideoId,s.endSec)}));
+        const alignment=alignWatchedCoverageWithTranscript({snapshotId:'qa-existing-'+crypto.randomUUID(),courseId:selectedCourse.id,sessionId:selectedSession.id,civilDateLocal:new Date().toISOString().slice(0,10),videos,sessionStartLinearSec:selectedSession.cursorStartSec??0,watchedLinearIntervals,skippedLinearIntervals:[],transcriptEntries:bundle.entries,compilationMappings:bundle.compilationMappings});
+        if (!alignment.excerpts.length) throw new Error('This session has no usable imported transcript. Import an authorized transcript in the course, or select one of the offline QA lessons.');
+        return {lesson:{title:getCourseDisplayTitle(selectedCourse)+' — Session '+selectedSession.sessionNumber},snapshot:alignment.snapshot,excerpts:alignment.excerpts,watchedLinearIntervals,skippedLinearIntervals:[],videoLinearStartBySourceId:new Map(extents.map(e=>[e.sourceVideoId,e.linearStartSec]))};
+      })() : buildExamPracticeFixture(id);
+      if (requestId !== generation.current) return;
       if (useModel) {
         const runtime = await getLocalAiRuntimeReport();
         if (requestId !== generation.current) return;
@@ -83,9 +97,13 @@ export const ExamPracticeLab: React.FC<{onClose: () => void}> = ({onClose}) => {
       <div><div className="type-kicker" style={{color:'var(--accent-learn)'}}>DEV ONLY · NO XP · NO REAL PROGRESS</div><h1 className="type-wordmark" style={{margin:'6px 0'}}>EXAM LAB.</h1></div>
       <MeButton variant="secondary" onClick={onClose}>Back to Learn</MeButton>
     </div>
-    <p style={{margin:0,color:'var(--ink-secondary)'}}>Two simulated completed 30-minute lessons with original teaching material. No YouTube request, no playback requirement, no database changes. The production question generator creates each exam from scratch.</p>
+    <p style={{margin:0,color:'var(--ink-secondary)'}}>Two simulated completed 30-minute lessons with original teaching material, or a practice exam from an existing course transcript. No YouTube request, no playback requirement, no database changes. The production question generator creates each exam from scratch.</p>
     {(!attempt||result)&&<><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" checked={useModel} disabled={loading} onChange={e=>setUseModel(e.target.checked)}/> Test local Qwen as well (optional)</label>
-    {EXAM_PRACTICE_LESSONS.map(lesson=><div key={lesson.id} style={{padding:18,borderRadius:16,background:'var(--surface-elevated)',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div><div className="type-kicker" style={{color:'var(--accent-complete)'}}>SIMULATED WATCH COMPLETE · 30:00</div><strong>{lesson.title}</strong></div><MeButton variant="learn" disabled={loading} onClick={()=>void conduct(lesson.id)}>{loading&&lessonId===lesson.id?'Generating…':'Conduct Exam'}</MeButton></div>)}</>}
+    {EXAM_PRACTICE_LESSONS.map(lesson=><div key={lesson.id} style={{padding:18,borderRadius:16,background:'var(--surface-elevated)',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div><div className="type-kicker" style={{color:'var(--accent-complete)'}}>SIMULATED WATCH COMPLETE · 30:00</div><strong>{lesson.title}</strong></div><MeButton variant="learn" disabled={loading} onClick={()=>void conduct(lesson.id)}>{loading&&lessonId===lesson.id?'Generating…':'Conduct Exam'}</MeButton></div>)}
+    <div style={{padding:18,borderRadius:16,background:'var(--surface-elevated)',display:'grid',gap:12}}><div className="type-kicker" style={{color:'var(--accent-learn)'}}>EXISTING COURSE · SIMULATED COVERAGE</div><p style={{margin:0}}>Use a real course's already imported material; practice only, no actual watch credit.</p>
+      <label>Course <select value={selectedCourseId} disabled={loading} onChange={e=>{setSelectedCourseId(e.target.value);setSelectedSessionId('');}}><option value="">Choose a course</option>{courses.filter(c=>c.sessions.length>0).map(c=><option key={c.id} value={c.id}>{getCourseDisplayTitle(c)}</option>)}</select></label>
+      {selectedCourse&&<label>Session <select value={selectedSession?.id??''} disabled={loading} onChange={e=>setSelectedSessionId(e.target.value)}>{selectedCourse.sessions.map(s=><option key={s.id} value={s.id}>Session {s.sessionNumber} — {s.title}</option>)}</select></label>}
+      <MeButton variant="learn" disabled={loading||!selectedSession} onClick={()=>void conduct('existing')}>{loading&&lessonId==='existing'?'Generating…':'Conduct Course Practice Exam'}</MeButton></div></>}
     {message&&<div role="status" style={{color:'var(--ink-secondary)',overflowWrap:'anywhere'}}>{message}</div>}
     {assessment&&attempt&&!result&&question&&<><div style={{display:'flex',justifyContent:'space-between',gap:12}}><strong>Question {index+1} of {assessment.questionCount}</strong><strong className="type-mono">{clock}</strong><MeButton variant="secondary" onClick={finish}>Submit ({answered}/{assessment.questionCount})</MeButton></div>
       <div style={{display:'flex',flexWrap:'wrap',gap:5}}>{assessment.questions.map((q,i)=><button type="button" key={q.id} onClick={()=>setIndex(i)} style={{padding:'7px 10px',borderRadius:8,border:'1px solid var(--border-hairline)',background:i===index?'var(--me-cobalt)':attempt.answers[q.id]?.selectedOption?'var(--notif-tint-mineral)':'var(--surface-elevated)',color:i===index?'white':'var(--ink-primary)'}}>{i+1}</button>)}</div>
