@@ -145,3 +145,23 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
 .me-chat-thoughts li {padding:3px 0;}
 .me-chat-pulse {display:inline-block;width:6px;height:6px;margin-right:5px;background:var(--accent-learn);border-radius:50%;}
 @media(max-width:480px){.me-chat-tools{gap:4px}.me-chat-mode,.me-chat-thought-toggle{font-size:.72rem;padding:5px 6px}}
+
+/* Conversation refinements: clean reading width and restrained controls. */
+.me-ask-workspace {max-width:1120px; height:calc(100dvh - 76px);}
+.me-ask-thread {padding:28px max(10px,calc((100% - 840px)/2));gap:26px;}
+.me-ask-footer {width:min(840px,100%);padding-bottom:12px;}
+.me-ask-message-body {font-size:1rem;line-height:1.7;}
+.me-ask-message-body h2 {font-size:1.25rem;}
+.me-ask-message.user .me-ask-message-body {max-width:min(85%,680px);padding:12px 16px;border-radius:14px 14px 4px 14px;}
+.me-ask-avatar {background:var(--accent-learn);border-radius:9px;}
+.me-ask-composer {border:1px solid var(--border-hairline);border-radius:18px;box-shadow:none;}
+.me-ask-composer textarea {min-height:40px;}
+.me-chat-tools {flex:1;min-width:0;}
+.me-ask-context-toggle {max-width:min(420px,100%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.me-chat-mode {flex:none;}
+.me-ask-context {max-height:220px;overflow:auto;}
+.me-chat-thoughts ol {list-style:none;padding-left:13px;}
+.me-chat-thoughts li {position:relative;}
+.me-chat-thoughts li:before {content:'';position:absolute;left:-17px;top:12px;width:6px;height:6px;border-radius:50%;background:var(--accent-learn);}
+.me-ask-message-body .me-chat-thoughts {margin-bottom:12px;}
+@media(max-width:600px){.me-ask-workspace{height:calc(100dvh - 76px)}.me-ask-thread{padding:16px 0}.me-ask-context-toggle{max-width:200px}.me-ask-message-body{font-size:.91rem}}
