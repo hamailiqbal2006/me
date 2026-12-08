@@ -23,3 +23,5 @@ export * from './teachingEngine.ts';
 export * from './knowledgeEngine.ts';
 
 export * from './tutorIntent.ts';
+
+export * from './tutorDialogue.ts';
