@@ -4,6 +4,7 @@ export type MeIconName =
   // Required Workspace Glyphs
   | 'today'
   | 'learn'
+  | 'links'
   | 'plan'
   | 'focus'
   | 'faith'
@@ -52,7 +53,10 @@ export type MeIconName =
   | 'alert'
   | 'reducedMotion'
   | 'youtube'
-  | 'database';
+  | 'database'
+  | 'external'
+  | 'edit'
+  | 'trash';
 
 export interface MeIconProps {
   name: MeIconName;
@@ -68,6 +72,7 @@ export interface MeIconProps {
 const DEFAULT_LABELS: Record<MeIconName, string> = {
   today: 'Today',
   learn: 'Learn',
+  links: 'Links',
   plan: 'Plan',
   focus: 'Focus',
   faith: 'Faith',
@@ -115,6 +120,9 @@ const DEFAULT_LABELS: Record<MeIconName, string> = {
   reducedMotion: 'Reduced motion',
   youtube: 'YouTube',
   database: 'Encrypted database',
+  external: 'Open external link',
+  edit: 'Edit',
+  trash: 'Delete',
 };
 
 /**
@@ -492,6 +500,49 @@ function renderGlyph(name: MeIconName): React.ReactNode {
           <path d="M4.5 8.5v3.25c0 1.52 3.36 2.75 7.5 2.75s7.5-1.23 7.5-2.75V8.5c-1.7 1.18-4.55 1.75-7.5 1.75s-5.8-.57-7.5-1.75Z" />
           <path d="M4.5 14.25v3.5c0 1.52 3.36 2.75 7.5 2.75s7.5-1.23 7.5-2.75v-3.5c-1.7 1.18-4.55 1.75-7.5 1.75s-5.8-.57-7.5-1.75Z" />
         </g>
+      );
+
+    /* Links — interlocking bold geometric chain silhouette */
+    case 'links':
+      return (
+        <g fill="currentColor">
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M10.4 13.6a3.5 3.5 0 0 1 0-4.95l2.8-2.8a3.5 3.5 0 0 1 4.95 4.95l-1.45 1.45a1.25 1.25 0 1 1-1.77-1.77l1.45-1.45a1 1 0 1 0-1.41-1.41l-2.8 2.8a1 1 0 0 0 0 1.41 1.25 1.25 0 1 1-1.77 1.77Z"
+          />
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M13.6 10.4a3.5 3.5 0 0 1 0 4.95l-2.8 2.8a3.5 3.5 0 0 1-4.95-4.95l1.45-1.45a1.25 1.25 0 0 1 1.77 1.77L7.62 15a1 1 0 1 0 1.41 1.41l2.8-2.8a1 1 0 0 0 0-1.41 1.25 1.25 0 0 1 1.77-1.77Z"
+          />
+        </g>
+      );
+
+    case 'external':
+      return (
+        <path
+          fill="currentColor"
+          d="M14 4.25a1.25 1.25 0 0 1 1.25-1.25h4.5A1.25 1.25 0 0 1 21 4.25v4.5a1.25 1.25 0 1 1-2.5 0V7.27l-5.87 5.86a1.25 1.25 0 0 1-1.76-1.76l5.86-5.87h-1.48A1.25 1.25 0 0 1 14 4.25ZM5.5 6.5A2.5 2.5 0 0 0 3 9v9.5A2.5 2.5 0 0 0 5.5 21H15a2.5 2.5 0 0 0 2.5-2.5V14a1.25 1.25 0 1 0-2.5 0v4.5H5.5V9H10a1.25 1.25 0 1 0 0-2.5H5.5Z"
+        />
+      );
+
+    case 'edit':
+      return (
+        <path
+          fill="currentColor"
+          d="M15.85 3.9a1.85 1.85 0 0 1 2.62 0l1.63 1.63a1.85 1.85 0 0 1 0 2.62l-9.9 9.9a1.5 1.5 0 0 1-.73.4l-4.25.95a.85.85 0 0 1-1.02-1.02l.95-4.25a1.5 1.5 0 0 1 .4-.73l10.3-9.5Z"
+        />
+      );
+
+    case 'trash':
+      return (
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M9.25 3.25A1.25 1.25 0 0 1 10.5 2h3a1.25 1.25 0 0 1 1.25 1.25V4.5H19a1.25 1.25 0 1 1 0 2.5h-.6l-.8 12.1A2.5 2.5 0 0 1 15.1 21.5H8.9a2.5 2.5 0 0 1-2.5-2.4L5.6 7H5a1.25 1.25 0 1 1 0-2.5h4.25V3.25ZM8.1 7l.75 11.9a.15.15 0 0 0 .05.1h6.2a.15.15 0 0 0 .05-.1L15.9 7H8.1Z"
+        />
       );
   }
 }

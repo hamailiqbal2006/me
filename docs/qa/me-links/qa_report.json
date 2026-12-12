@@ -1,0 +1,114 @@
+{
+  "startedAt": "2026-12-12T16:25:24.385Z",
+  "scenarios": {
+    "initialCategories": [
+      "Entertainment",
+      "Work",
+      "Professional",
+      "Learning",
+      "Personal"
+    ],
+    "emptyCategoryCreatedAndDeleted": true,
+    "invalidUrlError": "Enter a valid URL starting with https:// or http://.",
+    "savedViaEnterAndClosedModal": true,
+    "duplicateUrlError": "This website is already saved as \"GitHub\" in Dev Tools.",
+    "customCategoryId": "cat_9d0e5ef633afe377",
+    "unsafeExternalUrlRejected": true,
+    "preRestartCounts": {
+      "categories": 5,
+      "links": 5,
+      "readyIcons": 5,
+      "linkDetails": [
+        {
+          "name": "CS50 AI",
+          "domain": "cs50.harvard.edu",
+          "categoryId": "cat_learning",
+          "iconStatus": "ready",
+          "iconMime": "image/x-icon",
+          "hasDataUrl": true
+        },
+        {
+          "name": "GitHub",
+          "domain": "github.com",
+          "categoryId": "cat_work",
+          "iconStatus": "ready",
+          "iconMime": "image/png",
+          "hasDataUrl": true
+        },
+        {
+          "name": "MDN Web Docs",
+          "domain": "developer.mozilla.org",
+          "categoryId": "cat_work",
+          "iconStatus": "ready",
+          "iconMime": "image/png",
+          "hasDataUrl": true
+        },
+        {
+          "name": "Python Docs",
+          "domain": "docs.python.org",
+          "categoryId": "cat_work",
+          "iconStatus": "ready",
+          "iconMime": "image/svg+xml",
+          "hasDataUrl": true
+        },
+        {
+          "name": "YouTube",
+          "domain": "youtube.com",
+          "categoryId": "cat_entertainment",
+          "iconStatus": "ready",
+          "iconMime": "image/png",
+          "hasDataUrl": true
+        }
+      ]
+    },
+    "persistedAcrossRestart": true
+  },
+  "viewports": [
+    {
+      "name": "1920x1080",
+      "w": 1920,
+      "h": 1080,
+      "dpr": 1,
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1360x880",
+      "w": 1360,
+      "h": 880,
+      "dpr": 1,
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1024x768_dpi150",
+      "w": 1024,
+      "h": 768,
+      "dpr": 1.5,
+      "shot": "07_vp_1024x768.png",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "683x768",
+      "w": 683,
+      "h": 768,
+      "dpr": 1,
+      "shot": "08_vp_683x768.png",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "480x520",
+      "w": 480,
+      "h": 520,
+      "dpr": 1,
+      "shot": "09_vp_480x520.png",
+      "horizontalOverflow": false
+    }
+  ],
+  "iconFilesOnDisk": [
+    "cs50_harvard_edu_58eae8434c7a3dde.ico",
+    "developer_mozilla_org_a923eea0b8ea28e3.png",
+    "docs_python_org_1c613e8ec7a5aca6.svg",
+    "github_com_6b1bf3dbc7755d59.png",
+    "youtube_com_062a93911cf634ad.png"
+  ],
+  "finishedAt": "2026-12-12T16:26:00.321Z"
+}

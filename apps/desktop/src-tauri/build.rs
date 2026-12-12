@@ -55,6 +55,7 @@ fn build_sqlcipher_libtomcrypt() {
         println!("cargo:rustc-link-lib=crypt32");
         println!("cargo:rustc-link-lib=bcrypt");
         println!("cargo:rustc-link-lib=winhttp");
+        println!("cargo:rustc-link-lib=shell32");
     }
 }
 

@@ -3,6 +3,7 @@ import { AnimatePresence, m } from 'motion/react';
 import type { CalendarEvent, ExamResultRecord, LevelState, PrayerRecord, Task, TodayLearningOverview } from '@me/contracts';
 import { formatSecondsClock, resolveOverviewLearningAction } from '@me/learn';
 import { LearnWorkspace, type LearnNavigationRequest } from '../learn/LearnWorkspace';
+import { LinksWorkspace } from '../links/LinksWorkspace';
 import {
   clearYouTubeApiKey,
   getLearningStorageStatus,
@@ -55,6 +56,7 @@ export interface TodayWorkspaceProps {
 const RAIL_LABELS: Record<RailRouteId, string> = {
   today: 'Today',
   learn: 'Learn',
+  links: 'Links',
   plan: 'Plan',
   focus: 'Focus',
   faith: 'Faith',
@@ -716,6 +718,20 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                 recordInCentre: opts?.recordInCentre ?? true,
                 actionLabel: opts?.actionLabel,
                 onAction: opts?.onAction,
+              });
+            }}
+          />
+        ) : activeRoute === 'links' ? (
+          <LinksWorkspace
+            theme={theme}
+            reducedMotion={reducedMotion}
+            onNotify={(variant, title, detail, opts) => {
+              const mappedVariant =
+                variant === 'learning' ? 'learning_reminder' : variant;
+              pushNotification(mappedVariant, title, detail, {
+                dedupeKey: opts?.dedupeKey,
+                durationMs: opts?.durationMs,
+                recordInCentre: opts?.recordInCentre ?? false,
               });
             }}
           />

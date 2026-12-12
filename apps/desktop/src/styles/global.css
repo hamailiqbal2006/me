@@ -173,3 +173,7 @@ textarea {
   display: block;
   border: 0;
 }
+
+.me-link-tile-actions:focus-within {
+  opacity: 1 !important;
+}

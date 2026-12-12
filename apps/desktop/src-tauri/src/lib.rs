@@ -1,6 +1,7 @@
 mod cs50_provider;
 mod exam_store;
 mod learn_store;
+mod links_store;
 mod local_ai;
 mod migrations;
 mod vault_key;
@@ -24,6 +25,10 @@ use learn_store::{
     LegacyShortPlanUpgradePreviewDto, ProgressionOutboxItemDto, RecordWatchTickInput,
     RegenerateFuturePlanInput, RepairCourseInput, SaveCheckpointInput, TodayLearningOverviewDto,
     UpsertNoteInput, WatchTickPersistedSummary,
+};
+use links_store::{
+    AddSavedLinkInput, CreateLinkCategoryInput, DeleteLinkCategoryInput, LinkCategoryDto,
+    LinksWorkspaceDto, RenameLinkCategoryInput, SavedLinkDto, UpdateSavedLinkInput,
 };
 use local_ai::{GroundedPassageInput, LocalAiManager, LocalLlmGenerationResult};
 use youtube_meta::{ApiKeyTestResult, YouTubeCaptionProbeResult, YouTubeMetadataResponse};
@@ -508,6 +513,76 @@ async fn probe_youtube_captions(
     .map_err(|e| format!("Caption metadata probe failed: {e}"))
 }
 
+#[tauri::command]
+fn list_links_workspace(state: State<'_, AppLearningState>) -> Result<LinksWorkspaceDto, String> {
+    links_store::list_links_workspace(&state.store)
+}
+
+#[tauri::command]
+fn create_link_category(
+    state: State<'_, AppLearningState>,
+    input: CreateLinkCategoryInput,
+) -> Result<LinkCategoryDto, String> {
+    links_store::create_link_category(&state.store, input)
+}
+
+#[tauri::command]
+fn rename_link_category(
+    state: State<'_, AppLearningState>,
+    input: RenameLinkCategoryInput,
+) -> Result<LinkCategoryDto, String> {
+    links_store::rename_link_category(&state.store, input)
+}
+
+#[tauri::command]
+fn delete_link_category(
+    state: State<'_, AppLearningState>,
+    input: DeleteLinkCategoryInput,
+) -> Result<(), String> {
+    links_store::delete_link_category(&state.store, input)
+}
+
+#[tauri::command]
+fn add_saved_link(
+    state: State<'_, AppLearningState>,
+    input: AddSavedLinkInput,
+) -> Result<SavedLinkDto, String> {
+    links_store::add_saved_link(&state.store, input)
+}
+
+#[tauri::command]
+fn update_saved_link(
+    state: State<'_, AppLearningState>,
+    input: UpdateSavedLinkInput,
+) -> Result<SavedLinkDto, String> {
+    links_store::update_saved_link(&state.store, input)
+}
+
+#[tauri::command]
+fn delete_saved_link(state: State<'_, AppLearningState>, link_id: String) -> Result<(), String> {
+    links_store::delete_saved_link(&state.store, &link_id)
+}
+
+#[tauri::command]
+async fn refresh_link_icon(
+    state: State<'_, AppLearningState>,
+    link_id: String,
+    force: Option<bool>,
+) -> Result<SavedLinkDto, String> {
+    let store = state.store.clone();
+    let force_flag = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        links_store::refresh_link_icon(&store, &link_id, force_flag)
+    })
+    .await
+    .map_err(|e| format!("Website icon retrieval task failed: {e}"))?
+}
+
+#[tauri::command]
+fn open_external_link(url: String) -> Result<(), String> {
+    links_store::open_external_link(&url)
+}
+
 #[cfg(test)]
 mod s01_sqlcipher_tests {
     use rusqlite::Connection;
@@ -633,6 +708,15 @@ pub fn run() {
             import_cs50_lecture_srt_with_mapping,
             fetch_teaching_reference,
             cancel_local_llm_generation,
+            list_links_workspace,
+            create_link_category,
+            rename_link_category,
+            delete_link_category,
+            add_saved_link,
+            update_saved_link,
+            delete_saved_link,
+            refresh_link_icon,
+            open_external_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ME. desktop application");

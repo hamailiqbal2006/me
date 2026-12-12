@@ -7,6 +7,7 @@ import { MeTooltip } from '../primitives/FeedbackAndOverlays';
 export type RailRouteId =
   | 'today'
   | 'learn'
+  | 'links'
   | 'plan'
   | 'focus'
   | 'faith'
@@ -15,7 +16,7 @@ export type RailRouteId =
   | 'growth'
   | 'hallOfFame';
 
-export const IMPLEMENTED_RAIL_ROUTES: ReadonlySet<RailRouteId> = new Set(['today', 'learn']);
+export const IMPLEMENTED_RAIL_ROUTES: ReadonlySet<RailRouteId> = new Set(['today', 'learn', 'links']);
 
 interface RailDestination {
   id: RailRouteId;
@@ -26,6 +27,7 @@ interface RailDestination {
 const RAIL_DESTINATIONS: RailDestination[] = [
   { id: 'today', label: 'Today', icon: 'today' },
   { id: 'learn', label: 'Learn', icon: 'learn' },
+  { id: 'links', label: 'Links', icon: 'links' },
   { id: 'plan', label: 'Plan', icon: 'plan' },
   { id: 'focus', label: 'Focus', icon: 'focus' },
   { id: 'faith', label: 'Faith', icon: 'faith' },
