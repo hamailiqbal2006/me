@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import { MeIcon } from '../icons/MeIcon';
 import { isTauriRuntime, toUserFriendlyError } from '../learn/learningApi';
@@ -49,7 +49,6 @@ export function PlanWorkspace({initialAdd,onOpenLearning,onChanged}:{initialAdd:
   const [confirmDelete,setConfirmDelete]=useState<PlanItem|null>(null);
   const [now,setNow]=useState(Date.now());
   const [expandedDays,setExpandedDays]=useState<Set<string>>(()=>new Set([dateKey(new Date())]));
-  const editorRef=useRef<HTMLElement>(null);
   const requestRef=useRef(0);
   const [from,to]=useMemo(()=>rangeFor(date,view),[date,view]);
   const load=useCallback(async()=>{
@@ -64,10 +63,6 @@ export function PlanWorkspace({initialAdd,onOpenLearning,onChanged}:{initialAdd:
   },[from,to]);
   useEffect(()=>{void load();return()=>{requestRef.current++;};},[load]);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),60000);return()=>window.clearInterval(timer);},[]);
-  const formOpen=Boolean(form);
-  useEffect(()=>{
-    if(formOpen)editorRef.current?.focus();
-  },[formOpen]);
   const days=useMemo(()=>Array.from({length:view==='day'?1:view==='week'?7:42},(_,i)=>addDays(from,i)),[from,view]);
   const groupsByDay=useMemo(()=>{
     const result=new Map<string,EventGroup[]>();
@@ -222,7 +217,7 @@ export function PlanWorkspace({initialAdd,onOpenLearning,onChanged}:{initialAdd:
           </div>}
     </main>
     {form&&<div className="me-plan-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setForm(null);}}>
-      <section ref={editorRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="me-plan-form-title" className="me-plan-editor">
+      <section role="dialog" aria-modal="true" aria-labelledby="me-plan-form-title" className="me-plan-editor">
         <div className="me-plan-editor-heading"><div><p className="me-plan-eyebrow">MAKE TIME FOR WHAT MATTERS</p><h2 id="me-plan-form-title" className="type-workspace">{form.id?'Edit activity':'New activity'}</h2></div><MeButton variant="ghost" size="sm" onClick={()=>setForm(null)} disabled={busy}>Close</MeButton></div>
         <form onSubmit={save}>
           <label>Activity<input autoFocus required maxLength={160} value={form.title} onChange={e=>change({title:e.target.value})} placeholder="What are you planning?"/></label>
