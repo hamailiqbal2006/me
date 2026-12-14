@@ -35,7 +35,6 @@ const statusOf=(item:PlanItem,now:number)=>{
   return item.endSec*1000<now?'Overdue':'Scheduled';
 };
 const isExamReserved=(item:PlanItem)=>Boolean(item.lectureEndSec&&item.endSec>item.lectureEndSec);
-const categoryColor=(item:PlanItem)=>item.courseId?'var(--accent-learn)':item.category.toLowerCase()==='health'?'var(--accent-complete)':'var(--ink-secondary)';
 
 export function PlanWorkspace({initialAdd,onOpenLearning,onChanged}:{initialAdd:boolean;onOpenLearning:(courseId:string,sessionId:string,state?:string|null)=>void;onChanged:()=>void}){
   const [date,setDate]=useState(()=>new Date());
@@ -65,9 +64,10 @@ export function PlanWorkspace({initialAdd,onOpenLearning,onChanged}:{initialAdd:
   },[from,to]);
   useEffect(()=>{void load();return()=>{requestRef.current++;};},[load]);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),60000);return()=>window.clearInterval(timer);},[]);
+  const formOpen=Boolean(form);
   useEffect(()=>{
-    if(form)editorRef.current?.focus();
-  },[form]);
+    if(formOpen)editorRef.current?.focus();
+  },[formOpen]);
   const days=useMemo(()=>Array.from({length:view==='day'?1:view==='week'?7:42},(_,i)=>addDays(from,i)),[from,view]);
   const groupsByDay=useMemo(()=>{
     const result=new Map<string,EventGroup[]>();
