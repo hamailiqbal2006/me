@@ -3,134 +3,125 @@ import { MeButton } from '../components/primitives/BrandAndButtons';
 import { MeIcon } from '../icons/MeIcon';
 import { isTauriRuntime, toUserFriendlyError } from '../learn/learningApi';
 import {
-  addDays, clockValue, dateKey, dayBounds, deletePlanBlock, intersects, listPlanWindow,
+  addDays, clockValue, dateKey, deletePlanBlock, intersects, listPlanWindow,
   localDate, savePlanBlocks, setPlanCompleted, startAt, suggestions, timeLabel, weekStart,
   type PlanBlock, type PlanItem,
 } from './planApi';
-import {
-  loadPlanCalendarEvents, PLAN_EVENT_SOURCES,
-  type HijriDay, type PlanCalendarEvent, type PlanEventCategory, type PlanEventSnapshot,
-} from './planEvents';
+import { analyzeRoutine, planItemStatus, type RoutineIntelligence } from './planIntelligence';
+import { loadPlanCalendarEvents, type PlanCalendarEvent, type PlanEventSnapshot } from './planEvents';
 import './planWorkspace.css';
 
-type View = 'month' | 'week' | 'day' | 'year' | 'events';
-type Form = { id?: string; seriesId?: string | null; title: string; category: string; date: string; time: string; duration: number; repeat: 'none' | 'daily' | 'weekly'; count: number };
-type EventGroup = { startSec: number; endSec: number; items: PlanItem[] };
-type FilterKey = 'personal' | 'learning' | PlanEventCategory;
-
-const FILTERS: Array<{ key: FilterKey; label: string }> = [
-  { key: 'personal', label: 'Personal' },
-  { key: 'learning', label: 'Learning' },
-  { key: 'pakistan', label: 'Pakistan' },
-  { key: 'islamic', label: 'Islamic' },
-  { key: 'global', label: 'Global' },
-];
-
+type Form = {
+  id?: string;
+  seriesId?: string | null;
+  title: string;
+  category: string;
+  date: string;
+  time: string;
+  duration: number;
+  repeat: 'none' | 'daily' | 'weekly';
+  count: number;
+};
 
 const EMPTY_EVENTS: PlanEventSnapshot = { events: [], hijriByDate: {}, lastSyncedAt: null, stale: true, warnings: [] };
-const defaults = (d: Date): Form => ({ title: '', category: 'Personal', date: dateKey(d), time: '09:00', duration: 30, repeat: 'none', count: 4 });
-const fullDate = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-const shortDate = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-const hijriDateLabel = (d: Date) => {
-  try {
-    return new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
-  } catch {
-    return 'Hijri date unavailable';
-  }
-};
-
-const rangeFor = (d: Date, view: View): [Date, Date] => {
-  if (view === 'day') return [new Date(d.getFullYear(), d.getMonth(), d.getDate()), addDays(d, 1)];
-  if (view === 'week') {
-    const start = weekStart(d);
-    return [start, addDays(start, 7)];
-  }
-  if (view === 'year') return [new Date(d.getFullYear(), 0, 1), new Date(d.getFullYear() + 1, 0, 1)];
-  const first = new Date(d.getFullYear(), d.getMonth(), 1);
-  const start = addDays(first, -first.getDay());
-  const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  const weekCount = Math.ceil((first.getDay() + daysInMonth) / 7);
-  return [start, addDays(start, weekCount * 7)];
-};
-
-function groupOverlaps(items: PlanItem[]): EventGroup[] {
-  const sorted = [...items].sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
-  const groups: EventGroup[] = [];
-  for (const item of sorted) {
-    const current = groups[groups.length - 1];
-    if (current && item.startSec < current.endSec) {
-      current.items.push(item);
-      current.endSec = Math.max(current.endSec, item.endSec);
-    } else groups.push({ startSec: item.startSec, endSec: item.endSec, items: [item] });
-  }
-  return groups;
-}
-
-const statusOf = (item: PlanItem, now: number) => {
-  if (item.completed || item.state === 'completed') return 'Completed';
-  if (item.state === 'missed') return 'Missed';
-  if (item.state === 'in_progress') return 'In progress';
-  if (item.state === 'exam_ready' || item.state === 'exam_active' || item.state === 'content_complete') return 'Exam ready';
-  return item.endSec * 1000 < now ? 'Missed' : 'Scheduled';
-};
+const defaults = (day: Date, time = '09:00', category = 'Personal'): Form => ({
+  title: '', category, date: dateKey(day), time, duration: 30, repeat: 'none', count: 4,
+});
+const fullDate = (day: Date) => day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+const shortDate = (day: Date) => day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const isExamReserved = (item: PlanItem) => Boolean(item.lectureEndSec && item.endSec > item.lectureEndSec);
-const eventConfidenceLabel = (event: PlanCalendarEvent) => event.confidence === 'estimated' ? 'Estimated' : event.confidence === 'community' ? 'Dataset' : 'Observance';
+const statusLabel = (status: ReturnType<typeof planItemStatus>) => {
+  if (status === 'in-progress') return 'In progress';
+  if (status === 'exam-ready') return 'Exam ready';
+  if (status === 'scheduled') return 'Upcoming';
+  return status.charAt(0).toUpperCase() + status.slice(1);
+};
+const durationLabel = (item: PlanItem) => {
+  const minutes = Math.max(1, Math.round((item.endSec - item.startSec) / 60));
+  if (minutes >= 60 && minutes % 60 === 0) return (minutes / 60) + 'h';
+  if (minutes >= 60) return Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm';
+  return minutes + 'm';
+};
 
-export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initialAdd: boolean; onOpenLearning: (courseId: string, sessionId: string, state?: string | null) => void; onChanged: () => void }) {
-  const [date, setDate] = useState(() => new Date());
-  const [view, setView] = useState<View>(initialAdd ? 'day' : 'month');
+export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
+  initialAdd: boolean;
+  onOpenLearning: (courseId: string, sessionId: string, state?: string | null) => void;
+  onChanged: () => void;
+}) {
+  const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [items, setItems] = useState<PlanItem[]>([]);
+  const [historyItems, setHistoryItems] = useState<PlanItem[]>([]);
   const [form, setForm] = useState<Form | null>(() => initialAdd ? defaults(new Date()) : null);
+  const [confirmDelete, setConfirmDelete] = useState<PlanItem | null>(null);
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
   const [alternatives, setAlternatives] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [eventLoading, setEventLoading] = useState(false);
-  const [eventsSnapshot, setEventsSnapshot] = useState<PlanEventSnapshot>(EMPTY_EVENTS);
-  const [confirmDelete, setConfirmDelete] = useState<PlanItem | null>(null);
   const [now, setNow] = useState(Date.now());
-  const [filters, setFilters] = useState<Set<FilterKey>>(() => new Set(FILTERS.map((filter) => filter.key)));
-  const [selectedDayOpen, setSelectedDayOpen] = useState(false);
+  const [eventsSnapshot, setEventsSnapshot] = useState<PlanEventSnapshot>(EMPTY_EVENTS);
+  const [eventLoading, setEventLoading] = useState(false);
   const requestRef = useRef(0);
   const eventRequestRef = useRef(0);
-  const selectedDayPanelRef = useRef<HTMLElement | null>(null);
-  const [from, to] = useMemo(() => rangeFor(date, view), [date, view]);
 
-  const load = useCallback(async () => {
+  const weekFirst = useMemo(() => weekStart(selectedDate), [selectedDate]);
+  const weekDays = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(weekFirst, index)), [weekFirst]);
+  const weekEnd = useMemo(() => addDays(weekFirst, 7), [weekFirst]);
+  const today = useMemo(() => new Date(now), [now]);
+  const todayKey = dateKey(today);
+  const selectedKey = dateKey(selectedDate);
+  const selectedIsToday = selectedKey === todayKey;
+
+  const loadSchedule = useCallback(async () => {
     const request = ++requestRef.current;
     setLoading(true);
     setError('');
     try {
       if (!isTauriRuntime()) throw new Error('Plan requires the ME desktop application.');
-      const next = await listPlanWindow(Math.floor(from.getTime() / 1000), Math.floor(to.getTime() / 1000));
-      if (request === requestRef.current) setItems(next);
-    } catch (e) {
-      if (request === requestRef.current) setError(toUserFriendlyError(e));
+      const visibleStart = Math.floor(weekFirst.getTime() / 1000);
+      const visibleEnd = Math.floor(addDays(weekFirst, 35).getTime() / 1000);
+      const historyEnd = Math.floor(Date.now() / 1000) + 1;
+      const historyStart = historyEnd - 60 * 86400;
+      const [nextItems, recentItems] = await Promise.all([
+        listPlanWindow(visibleStart, visibleEnd),
+        listPlanWindow(historyStart, historyEnd),
+      ]);
+      if (request === requestRef.current) {
+        setItems(nextItems);
+        setHistoryItems(recentItems);
+      }
+    } catch (reason) {
+      if (request === requestRef.current) setError(toUserFriendlyError(reason));
     } finally {
       if (request === requestRef.current) setLoading(false);
     }
-  }, [from, to]);
+  }, [weekFirst]);
 
   const loadEvents = useCallback(async (force = false) => {
     const request = ++eventRequestRef.current;
     setEventLoading(true);
     try {
-      const next = await loadPlanCalendarEvents(from, to, force);
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const selectedEnd = addDays(weekFirst, 35);
+      const currentEnd = addDays(todayStart, 35);
+      const rangeStart = weekFirst < todayStart ? weekFirst : todayStart;
+      const rangeEnd = selectedEnd > currentEnd ? selectedEnd : currentEnd;
+      const next = await loadPlanCalendarEvents(rangeStart, rangeEnd, force);
       if (request === eventRequestRef.current) setEventsSnapshot(next);
     } catch {
       if (request === eventRequestRef.current) {
-        setEventsSnapshot((previous) => ({ ...previous, stale: true, warnings: ['Calendar event feeds are temporarily unavailable.'] }));
+        setEventsSnapshot((previous) => ({ ...previous, stale: true, warnings: ['Public dates are temporarily unavailable.'] }));
       }
     } finally {
       if (request === eventRequestRef.current) setEventLoading(false);
     }
-  }, [from, to]);
+  }, [weekFirst]);
 
   useEffect(() => {
-    void load();
+    void loadSchedule();
     return () => { requestRef.current += 1; };
-  }, [load]);
+  }, [loadSchedule]);
 
   useEffect(() => {
     void loadEvents(false);
@@ -138,94 +129,79 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   }, [loadEvents]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60000);
-    return () => window.clearInterval(timer);
+    const clock = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(clock);
   }, []);
 
   useEffect(() => {
-    if (!selectedDayOpen) return;
-    const timer = window.setTimeout(() => selectedDayPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
-    return () => window.clearTimeout(timer);
-  }, [selectedDayOpen, date]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => { void loadEvents(true); }, 6 * 60 * 60 * 1000);
-    const onFocus = () => {
-      if (document.visibilityState === 'visible' && (!eventsSnapshot.lastSyncedAt || Date.now() - eventsSnapshot.lastSyncedAt > 60 * 60 * 1000)) {
+    const refresh = () => {
+      if (document.visibilityState !== 'hidden') {
+        void loadSchedule();
         void loadEvents(false);
       }
     };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
+    const interval = window.setInterval(refresh, 5 * 60 * 1000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onFocus);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [loadEvents, eventsSnapshot.lastSyncedAt]);
+  }, [loadSchedule, loadEvents]);
 
-  const days = useMemo(() => {
-    const count = view === 'day' ? 1 : view === 'week' ? 7
-      : Math.round((to.getTime() - from.getTime()) / 86400000);
-    return Array.from({ length: count }, (_, index) => addDays(from, index));
-  }, [from, to, view]);
+  const weekItems = useMemo(() => {
+    const start = Math.floor(weekFirst.getTime() / 1000);
+    const end = Math.floor(weekEnd.getTime() / 1000);
+    return items.filter((item) => item.startSec >= start && item.startSec < end);
+  }, [items, weekFirst, weekEnd]);
 
-  const groupsByDay = useMemo(() => {
-    const result = new Map<string, EventGroup[]>();
-    for (const day of days) {
-      const [startSec, endSec] = dayBounds(day);
-      result.set(dateKey(day), groupOverlaps(items.filter((item) => intersects(item, { startSec, endSec }))));
-    }
-    return result;
-  }, [days, items]);
+  const selectedItems = useMemo(() => items
+    .filter((item) => dateKey(new Date(item.startSec * 1000)) === selectedKey)
+    .sort((a, b) => a.startSec - b.startSec), [items, selectedKey]);
 
-  const allGroups = useMemo(() => Array.from(groupsByDay.values()).flat(), [groupsByDay]);
-  const overlappingGroups = allGroups.filter((group) => group.items.length > 1);
-  const overlapIds = useMemo(() => new Set(overlappingGroups.flatMap((group) => group.items.map((item) => item.id))), [overlappingGroups]);
-  const eventsByDate = useMemo(() => {
-    const result = new Map<string, PlanCalendarEvent[]>();
-    for (const event of eventsSnapshot.events) {
-      const current = result.get(event.date) ?? [];
-      current.push(event);
-      result.set(event.date, current);
-    }
-    return result;
-  }, [eventsSnapshot.events]);
+  const upcomingItems = useMemo(() => {
+    const nowSec = Math.floor(now / 1000);
+    return items
+      .filter((item) => item.endSec > nowSec && planItemStatus(item, now) !== 'completed')
+      .sort((a, b) => a.startSec - b.startSec)
+      .slice(0, 5);
+  }, [items, now]);
 
-  const rawItemsForDay = (day: Date) => (groupsByDay.get(dateKey(day)) ?? []).flatMap((group) => group.items);
-  const visibleItemsForDay = (day: Date) => rawItemsForDay(day).filter((item) => filters.has(item.courseId ? 'learning' : 'personal'));
-  const visibleEventsForDay = (day: Date) => (eventsByDate.get(dateKey(day)) ?? []).filter((event) => filters.has(event.category));
-  const groupsForDay = (day: Date) => groupOverlaps(visibleItemsForDay(day));
-  const toggleFilter = (key: FilterKey) => setFilters((previous) => {
-    const next = new Set(previous);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    return next;
-  });
+  const selectedEvents = useMemo(
+    () => eventsSnapshot.events.filter((event) => event.date === selectedKey),
+    [eventsSnapshot.events, selectedKey],
+  );
 
-  const move = (direction: number) => {
-    setSelectedDayOpen(false);
-    setDate((current) => {
-      if (view === 'year') return new Date(current.getFullYear() + direction, current.getMonth(), 1);
-      if (view === 'month' || view === 'events') return new Date(current.getFullYear(), current.getMonth() + direction, 1);
-      if (view === 'week') return addDays(current, direction * 7);
-      return addDays(current, direction);
-    });
-  };
+  const upcomingEvents = useMemo(() => {
+    const endKey = dateKey(addDays(today, 35));
+    return eventsSnapshot.events
+      .filter((event) => event.date >= todayKey && event.date <= endKey)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, 4);
+  }, [eventsSnapshot.events, today, todayKey]);
 
-  const openDay = (day: Date) => {
-    setDate(day);
-    setSelectedDayOpen(true);
-  };
+  const routine: RoutineIntelligence = useMemo(
+    () => analyzeRoutine(historyItems, now),
+    [historyItems, now],
+  );
 
-  const openForm = (day: Date) => {
-    setDate(day);
-    setForm(defaults(day));
+  const weekCompleted = weekItems.filter((item) => planItemStatus(item, now) === 'completed').length;
+  const weekMissed = weekItems.filter((item) => planItemStatus(item, now) === 'missed').length;
+  const weekProgress = weekItems.length ? Math.round((weekCompleted / weekItems.length) * 100) : 0;
+  const selectedCompleted = selectedItems.filter((item) => planItemStatus(item, now) === 'completed').length;
+  const selectedMissed = selectedItems.filter((item) => planItemStatus(item, now) === 'missed').length;
+  const weekLabel = shortDate(weekDays[0]) + ' — ' + shortDate(weekDays[6]);
+
+  const moveWeek = (direction: number) => setSelectedDate((current) => addDays(current, direction * 7));
+  const openForm = (day: Date, time = '09:00', category = 'Personal') => {
+    setForm(defaults(day, time, category));
     setFormError('');
     setAlternatives([]);
   };
 
   const edit = (item: PlanItem) => {
+    setSelectedDate(new Date(item.startSec * 1000));
     setForm({
       id: item.id,
       seriesId: item.seriesId,
@@ -233,7 +209,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
       category: item.category,
       date: dateKey(new Date(item.startSec * 1000)),
       time: clockValue(item.startSec),
-      duration: Math.round((item.endSec - item.startSec) / 60),
+      duration: Math.max(1, Math.round((item.endSec - item.startSec) / 60)),
       repeat: 'none',
       count: 1,
     });
@@ -247,38 +223,50 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
     setAlternatives([]);
   };
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
     if (!form || busy) return;
     setBusy(true);
     setFormError('');
     setAlternatives([]);
     try {
       if (!form.title.trim() || !form.category.trim() || !Number.isInteger(form.duration) || form.duration < 1 || form.duration > 1440) {
-        throw new Error('Enter a title, category and duration from 1 to 1440 minutes.');
+        throw new Error('Enter an activity, category and duration from 1 to 1440 minutes.');
       }
       const count = form.id || form.repeat === 'none' ? 1 : form.count;
-      if (!Number.isInteger(count) || count < 1 || count > 52) throw new Error('Choose 1–52 occurrences.');
+      if (!Number.isInteger(count) || count < 1 || count > 52) throw new Error('Choose between 1 and 52 occurrences.');
       const seriesId = form.seriesId ?? (count > 1 ? crypto.randomUUID() : null);
       const blocks: PlanBlock[] = Array.from({ length: count }, (_, index) => {
         const day = addDays(localDate(form.date), index * (form.repeat === 'weekly' ? 7 : 1));
         const startSec = startAt(dateKey(day), form.time);
-        return { id: form.id ?? crypto.randomUUID(), title: form.title.trim(), category: form.category.trim(), startSec, endSec: startSec + form.duration * 60, seriesId };
+        return {
+          id: form.id ?? crypto.randomUUID(),
+          title: form.title.trim(),
+          category: form.category.trim(),
+          startSec,
+          endSec: startSec + form.duration * 60,
+          seriesId,
+        };
       });
       const existing = await listPlanWindow(blocks[0].startSec - 86400, blocks[blocks.length - 1].endSec + 86400);
-      const collision = blocks.find((block) => existing.some((item) => item.id !== block.id && !(item.courseId && item.completed) && intersects(item, block)));
+      const collision = blocks.find((block) => existing.some((item) =>
+        item.id !== block.id && !(item.courseId && item.completed) && intersects(item, block)));
       if (collision) {
-        const clash = existing.find((item) => item.id !== collision.id && !(item.courseId && item.completed) && intersects(item, collision));
+        const clash = existing.find((item) =>
+          item.id !== collision.id && !(item.courseId && item.completed) && intersects(item, collision));
         setAlternatives(suggestions(form.date, form.duration, existing, form.id));
-        throw new Error('Overlaps ' + (clash?.title ?? 'another activity') + ' on ' + fullDate(new Date(collision.startSec * 1000)) + '. Learning reservations include exam time.');
+        throw new Error('Overlaps ' + (clash?.title ?? 'another commitment') + ' on ' +
+          new Date(collision.startSec * 1000).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) +
+          '. Learning reservations include exam time.');
       }
       await savePlanBlocks(blocks);
+      const savedDate = localDate(form.date);
       setForm(null);
-      setDate(localDate(form.date));
+      setSelectedDate(savedDate);
       onChanged();
-      await load();
-    } catch (err) {
-      setFormError(toUserFriendlyError(err));
+      await loadSchedule();
+    } catch (reason) {
+      setFormError(toUserFriendlyError(reason));
     } finally {
       setBusy(false);
     }
@@ -290,9 +278,9 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
     try {
       await setPlanCompleted(item.id, !item.completed);
       onChanged();
-      await load();
-    } catch (e) {
-      setError(toUserFriendlyError(e));
+      await loadSchedule();
+    } catch (reason) {
+      setError(toUserFriendlyError(reason));
     } finally {
       setBusy(false);
     }
@@ -301,391 +289,295 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   const remove = async () => {
     if (!confirmDelete) return;
     setBusy(true);
+    setError('');
     try {
       await deletePlanBlock(confirmDelete.id);
       setConfirmDelete(null);
       onChanged();
-      await load();
-    } catch (e) {
-      setError(toUserFriendlyError(e));
+      await loadSchedule();
+    } catch (reason) {
+      setError(toUserFriendlyError(reason));
     } finally {
       setBusy(false);
     }
   };
 
-  const heading = view === 'year' ? String(date.getFullYear())
-    : view === 'day' ? fullDate(date)
-    : view === 'week' ? shortDate(from) + ' – ' + fullDate(addDays(to, -1))
-    : date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  const monthPrefix = dateKey(new Date(date.getFullYear(), date.getMonth(), 1)).slice(0, 7);
-  const todayDate = new Date(now);
-  const todayKey = dateKey(todayDate);
-  const todayHijri = eventsSnapshot.hijriByDate[todayKey];
-  const todayHijriLabel = todayHijri?.label ?? hijriDateLabel(todayDate);
-  const selectedItems = visibleItemsForDay(date);
-  const selectedEvents = visibleEventsForDay(date);
-  const selectedCompleted = selectedItems.filter((item) => item.completed || item.state === 'completed').length;
-  const selectedMissed = selectedItems.filter((item) => statusOf(item, now) === 'Missed').length;
-  const syncTime = eventsSnapshot.lastSyncedAt
-    ? new Date(eventsSnapshot.lastSyncedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-    : '';
-
-  const renderEvent = (item: PlanItem, compact = false) => (
-    <div key={item.id} className="me-plan-activity" data-status={statusOf(item, now).toLowerCase().replaceAll(' ', '-')} data-completed={item.completed || item.state === 'completed'} data-conflict={overlapIds.has(item.id)} data-compact={compact}>
-      <div className="me-plan-activity-time"><strong>{timeLabel(item.startSec)}</strong><span>{timeLabel(item.endSec)}</span></div>
-      <div className="me-plan-activity-copy">
-        <div className="me-plan-activity-title">
-          <span className="me-plan-kind" data-kind={item.courseId ? 'learning' : 'personal'}>{item.courseId ? 'LEARN' : item.category.toUpperCase()}</span>
-          <strong>{item.title}</strong>
+  const renderTask = (item: PlanItem) => {
+    const status = planItemStatus(item, now);
+    const learning = Boolean(item.courseId && item.sessionId);
+    return (
+      <article className="me-plan-flow-task" data-status={status} key={item.id}>
+        <div className="me-plan-flow-time">
+          <strong>{timeLabel(item.startSec)}</strong>
+          <span>{timeLabel(item.endSec)}</span>
         </div>
-        <span className="me-plan-activity-subtitle">{item.courseId ? (isExamReserved(item) ? 'Study session · exam time reserved' : 'Learning session') : item.category + ' activity'}</span>
-      </div>
-      <div className="me-plan-activity-actions">
-        <span className="me-plan-activity-status" data-status={statusOf(item, now).toLowerCase().replaceAll(' ', '-')}>{statusOf(item, now)}</span>
-        {item.courseId && item.sessionId
-          ? <button type="button" className="me-plan-text-action" onClick={() => onOpenLearning(item.courseId!, item.sessionId!, item.state)}>Open session <span aria-hidden="true">↗</span></button>
-          : <div className="me-plan-action-set">
-            <button type="button" disabled={busy} onClick={() => void toggle(item)}>{item.completed ? 'Undo' : 'Done'}</button>
-            <button type="button" disabled={busy} onClick={() => edit(item)}>Edit</button>
-            <button type="button" disabled={busy} onClick={() => setConfirmDelete(item)}>Delete</button>
-          </div>}
-      </div>
-    </div>
-  );
-
-  const renderGroups = (day: Date, compact = false) => {
-    const groups = groupsForDay(day);
-    if (!groups.length) return <div className="me-plan-empty-agenda"><MeIcon name="complete" size={16} /><span>Nothing scheduled. Keep this time open or add something intentional.</span></div>;
-    return <div className="me-plan-activity-list" data-compact={compact}>
-      {groups.map((group) => group.items.length > 1
-        ? <section className="me-plan-conflict" key={group.items.map((item) => item.id).join(':')}>
-          <header><MeIcon name="alert" size={14} /><strong>{group.items.length} overlapping commitments</strong><span>{timeLabel(group.startSec)} – {timeLabel(group.endSec)}</span></header>
-          {group.items.map((item) => renderEvent(item, compact))}
-        </section>
-        : <div className="me-plan-activity-slot" key={group.items[0].id}>{renderEvent(group.items[0], compact)}</div>)}
-    </div>;
-  };
-
-  const renderCalendarEvent = (event: PlanCalendarEvent, compact = false) => (
-    <button type="button" className="me-plan-calendar-event" data-category={event.category} data-compact={compact} key={event.id} onClick={() => openDay(localDate(event.date))}>
-      <span className="me-plan-event-mark" />
-      <span className="me-plan-calendar-event-copy"><strong>{event.title}</strong><small>{eventConfidenceLabel(event)} · {event.sourceName}</small></span>
-      <span className="me-plan-calendar-event-date">{new Date(event.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
-    </button>
-  );
-
-  const renderDayPanel = (compact = false) => {
-    const hijri: HijriDay | undefined = eventsSnapshot.hijriByDate[dateKey(date)];
-    return <aside className="me-plan-day-panel" data-compact={compact}>
-      <header className="me-plan-day-panel-header">
-        <div>
-          <p className="me-plan-eyebrow">DAY PLAN</p>
-          <h2>{fullDate(date)}</h2>
-          {hijri && <p className="me-plan-hijri-date">{hijri.label}</p>}
-          <p className="me-plan-day-summary">
-            {selectedItems.length} {selectedItems.length === 1 ? 'task' : 'tasks'}
-            <span>{selectedCompleted} completed</span>
-            {selectedMissed > 0 && <span data-status="missed">{selectedMissed} missed</span>}
-          </p>
-        </div>
-        <div className="me-plan-day-panel-actions">
-          <button type="button" className="me-plan-round-add" aria-label="Add activity on selected date" onClick={() => openForm(date)}><MeIcon name="add" size={16} /></button>
-          <button type="button" className="me-plan-day-close" aria-label="Close day plan" onClick={() => setSelectedDayOpen(false)}><MeIcon name="close" size={16} /></button>
-        </div>
-      </header>
-
-      <div className="me-plan-day-panel-content" data-has-observances={selectedEvents.length > 0}>
-        <section className="me-plan-day-section me-plan-day-schedule">
-          <header><h3>Your tasks</h3><span>{selectedItems.length}</span></header>
-          {renderGroups(date, true)}
-        </section>
-
-        {selectedEvents.length > 0 && <section className="me-plan-day-section me-plan-day-observances">
-          <header><h3>On this date</h3><span>{selectedEvents.length}</span></header>
-          <div className="me-plan-important-list">{selectedEvents.map((event) => (
-            <article className="me-plan-important-event" data-category={event.category} key={event.id}>
-              <div className="me-plan-important-event-top"><span>{event.category === 'pakistan' ? 'PAKISTAN' : event.category === 'islamic' ? 'ISLAMIC' : 'GLOBAL'}</span><small>{eventConfidenceLabel(event)}</small></div>
-              <strong>{event.title}</strong>
-              <p>{event.detail}</p>
-              <a href={event.sourceUrl} target="_blank" rel="noreferrer">{event.sourceName} <span aria-hidden="true">↗</span></a>
-            </article>
-          ))}</div>
-        </section>}
-      </div>
-    </aside>;
-  };
-
-
-  const renderMonthDay = (day: Date) => {
-    const key = dateKey(day);
-    const eventList = visibleEventsForDay(day);
-    const dayItems = [...visibleItemsForDay(day)].sort((a, b) => a.startSec - b.startSec);
-    const conflicts = groupsForDay(day).filter((group) => group.items.length > 1).length;
-    const selected = key === dateKey(date);
-    const outside = day.getMonth() !== date.getMonth();
-    const completed = dayItems.length > 0 && dayItems.every((item) => statusOf(item, now) === 'Completed');
-    const dayMissedCount = dayItems.filter((item) => statusOf(item, now) === 'Missed').length;
-    const missed = dayMissedCount > 0;
-    const dayStatus = missed ? 'missed' : completed ? 'completed' : dayItems.length ? 'active' : 'empty';
-    const previews = [
-      ...dayItems.map((item) => ({ type: 'activity' as const, item })),
-      ...eventList.map((event) => ({ type: 'event' as const, event })),
-    ].slice(0, 2);
-    const hiddenCount = eventList.length + dayItems.length - previews.length;
-    return <div
-      key={key}
-      className="me-plan-month-day"
-      data-outside={outside}
-      data-today={key === todayKey}
-      data-selected={selected}
-      data-day-status={dayStatus}
-      onClick={() => openDay(day)}
-      aria-label={fullDate(day) + ', ' + dayItems.length + ' tasks, ' + dayMissedCount + ' missed, ' + eventList.length + ' notable dates'}
-    >
-      <div className="me-plan-month-day-top">
-        <button type="button" className="me-plan-month-day-date" aria-pressed={selected} aria-current={key === todayKey ? 'date' : undefined} onClick={(event) => { event.stopPropagation(); openDay(day); }}>
-          {day.getDate()}
-        </button>
-        {conflicts > 0 && <span className="me-plan-month-conflict" title={conflicts + ' overlapping time slots'} aria-label={conflicts + ' overlapping time slots'}><MeIcon name="alert" size={11} /></span>}
-        <button type="button" className="me-plan-month-day-add" aria-label={'Add activity on ' + fullDate(day)} onClick={(event) => { event.stopPropagation(); openForm(day); }}>+</button>
-      </div>
-      <div className="me-plan-month-day-content">
-        {previews.map((entry) => entry.type === 'event'
-          ? <button
-            type="button"
-            className="me-plan-month-event"
-            data-category={entry.event.category}
-            key={'event-' + entry.event.id}
-            title={entry.event.title}
-            onClick={(event) => { event.stopPropagation(); openDay(day); }}
-          >
-            <i />
-            <span className="me-plan-month-preview-copy">
-              <span className="me-plan-month-preview-title">{entry.event.title}</span>
-              <small>{entry.event.category === 'pakistan' ? 'PAKISTAN' : entry.event.category === 'islamic' ? 'ISLAMIC' : 'GLOBAL'}</small>
+        <div className="me-plan-flow-rail" aria-hidden="true"><i /></div>
+        <div className="me-plan-flow-copy">
+          <div className="me-plan-flow-meta">
+            <span className="me-plan-flow-category" data-kind={learning ? 'learning' : 'personal'}>
+              {learning ? 'LEARN' : item.category.toUpperCase()}
             </span>
-          </button>
-          : <button
-            type="button"
-            className="me-plan-month-activity"
-            data-kind={entry.item.courseId ? 'learning' : 'personal'}
-            data-status={statusOf(entry.item, now).toLowerCase().replaceAll(' ', '-')}
-            data-completed={entry.item.completed || entry.item.state === 'completed'}
-            key={'activity-' + entry.item.id}
-            title={entry.item.title}
-            onClick={(event) => { event.stopPropagation(); openDay(day); }}
-          >
-            <i />
-            <span className="me-plan-month-preview-copy">
-              <time>{timeLabel(entry.item.startSec)}</time>
-              <span className="me-plan-month-preview-title">{entry.item.title}</span>
-            </span>
-          </button>)}
-        {hiddenCount > 0 && <button type="button" className="me-plan-month-more" onClick={(event) => { event.stopPropagation(); openDay(day); }}>+{hiddenCount} more</button>}
-      </div>
-    </div>;
+            <span className="me-plan-flow-status" data-status={status}>{statusLabel(status)}</span>
+          </div>
+          <strong className="me-plan-flow-title">{item.title}</strong>
+          <span className="me-plan-flow-detail">
+            {durationLabel(item)}
+            {isExamReserved(item) ? ' · Exam time reserved' : learning ? ' · Learning session' : ' · Personal activity'}
+          </span>
+        </div>
+        <div className="me-plan-flow-actions">
+          {learning
+            ? <button type="button" className="me-plan-flow-action primary" onClick={() => onOpenLearning(item.courseId!, item.sessionId!, item.state)}>Open session ↗</button>
+            : <>
+              <button type="button" className="me-plan-flow-action primary" disabled={busy} onClick={() => void toggle(item)}>
+                {item.completed ? 'Undo' : 'Done'}
+              </button>
+              <button type="button" className="me-plan-flow-action" disabled={busy} onClick={() => edit(item)}>Edit</button>
+              <button type="button" className="me-plan-flow-action subtle" disabled={busy} onClick={() => setConfirmDelete(item)}>Remove</button>
+            </>}
+        </div>
+      </article>
+    );
   };
 
   const renderWeekDay = (day: Date) => {
-    const dayItems = visibleItemsForDay(day);
-    const dayEvents = visibleEventsForDay(day);
-    const selected = dateKey(day) === dateKey(date);
-    return <button type="button" className="me-plan-week-day" data-selected={selected} data-today={dateKey(day) === todayKey} key={dateKey(day)} onClick={() => openDay(day)}>
-      <span>{day.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}</span>
-      <strong>{day.getDate()}</strong>
-      <small>{dayItems.length ? dayItems.length + ' planned' : 'Open day'}</small>
-      <i data-events={dayEvents.length > 0} />
-    </button>;
-  };
-
-  const renderYearMonth = (monthIndex: number) => {
-    const year = date.getFullYear();
-    const first = new Date(year, monthIndex, 1);
-    const start = addDays(first, -first.getDay());
-    const miniDays = Array.from({ length: 42 }, (_, index) => addDays(start, index));
-    const monthEvents = eventsSnapshot.events.filter((event) => event.date.slice(0, 7) === dateKey(first).slice(0, 7) && filters.has(event.category));
-    return <section className="me-plan-year-month" key={monthIndex}>
-      <button type="button" className="me-plan-year-month-heading" onClick={() => { setDate(first); setView('month'); }}>
-        <strong>{first.toLocaleDateString('en-US', { month: 'long' })}</strong><span>{monthEvents.length} events ↗</span>
+    const key = dateKey(day);
+    const dayItems = weekItems.filter((item) => dateKey(new Date(item.startSec * 1000)) === key);
+    const completed = dayItems.filter((item) => planItemStatus(item, now) === 'completed').length;
+    const missed = dayItems.filter((item) => planItemStatus(item, now) === 'missed').length;
+    const status = dayItems.length === 0 ? 'empty'
+      : missed > 0 ? 'missed'
+      : completed === dayItems.length ? 'completed'
+      : 'scheduled';
+    return (
+      <button
+        type="button"
+        className="me-plan-flow-day"
+        data-selected={key === selectedKey}
+        data-today={key === todayKey}
+        data-status={status}
+        aria-pressed={key === selectedKey}
+        key={key}
+        onClick={() => setSelectedDate(day)}
+      >
+        <span className="me-plan-flow-weekday">{day.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}</span>
+        <strong>{day.getDate()}</strong>
+        <small>{dayItems.length ? completed + '/' + dayItems.length + ' done' : 'Open'}</small>
+        <i aria-hidden="true"><b style={{ width: dayItems.length ? (completed / dayItems.length * 100) + '%' : '0%' }} /></i>
       </button>
-      <div className="me-plan-year-mini-grid">
-        {miniDays.map((day) => {
-          const inMonth = day.getMonth() === monthIndex;
-          const hasEvent = visibleEventsForDay(day).length > 0;
-          const hasActivity = visibleItemsForDay(day).length > 0;
-          return <button type="button" key={dateKey(day)} data-outside={!inMonth} data-today={dateKey(day) === todayKey} data-has-event={hasEvent} data-has-activity={hasActivity} onClick={() => { setView('month'); openDay(day); }} aria-label={fullDate(day)}>
-            {day.getDate()}
-          </button>;
-        })}
-      </div>
-    </section>;
+    );
   };
 
-  const eventListForView = eventsSnapshot.events.filter((event) => filters.has(event.category) && (view === 'year' || event.date.slice(0, 7) === monthPrefix));
-  const eventFeedByMonth = useMemo(() => {
-    const grouped = new Map<string, PlanCalendarEvent[]>();
-    for (const event of eventListForView) {
-      const key = event.date.slice(0, 7);
-      const current = grouped.get(key) ?? [];
-      current.push(event);
-      grouped.set(key, current);
-    }
-    return [...grouped.entries()];
-  }, [eventListForView]);
-
-  return <div className="me-plan-workspace">
-    <header className="me-plan-page-header">
-      <div>
-        <p className="me-plan-eyebrow">ME. / YOUR TIME</p>
-        <h1 className="me-plan-page-title">Plan<span>.</span></h1>
-        <p className="me-plan-page-subtitle">Your commitments, learning sessions and the dates worth remembering.</p>
+  const renderUpcomingItem = (item: PlanItem) => {
+    const status = planItemStatus(item, now);
+    return (
+      <div className="me-plan-upcoming-row" key={item.id}>
+        <span className="me-plan-upcoming-time">{shortDate(new Date(item.startSec * 1000))}<br />{timeLabel(item.startSec)}</span>
+        <div className="me-plan-upcoming-copy">
+          <strong>{item.title}</strong>
+          <small>{item.courseId ? 'Learning' : item.category} · {durationLabel(item)}</small>
+        </div>
+        {item.courseId && item.sessionId
+          ? <button type="button" onClick={() => onOpenLearning(item.courseId!, item.sessionId!, item.state)}>Open</button>
+          : <button type="button" onClick={() => edit(item)}>Edit</button>}
+        <span className="me-plan-upcoming-status" data-status={status} aria-label={statusLabel(status)} />
       </div>
-      <MeButton icon="add" onClick={() => openForm(date)}>Add activity</MeButton>
-    </header>
+    );
+  };
 
-    <section className="me-plan-date-ribbon" aria-label="Today's date">
-      <div className="me-plan-date-ribbon-gregorian">
-        <div className="me-plan-date-ribbon-day">
-          <span>TODAY · {todayDate.toLocaleDateString('en-US', { weekday: 'long' }).toUpperCase()}</span>
-          <strong>{todayDate.getDate()}</strong>
-        </div>
-        <div className="me-plan-date-ribbon-month">
-          <strong>{todayDate.toLocaleDateString('en-US', { month: 'long' })}</strong>
-          <span>{todayDate.getFullYear()}</span>
-        </div>
-      </div>
-      <div className="me-plan-date-ribbon-hijri">
-        <span>ISLAMIC DATE</span>
-        <strong>{todayHijriLabel}</strong>
-        <small>Calculated · Pakistan moon sighting may vary</small>
-      </div>
-    </section>
+  const renderPublicEvent = (event: PlanCalendarEvent) => (
+    <a className="me-plan-public-event" href={event.sourceUrl} target="_blank" rel="noreferrer" key={event.id} title={event.detail}>
+      <span className="me-plan-public-event-date">{new Date(event.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+      <span className="me-plan-public-event-copy">
+        <strong>{event.title}</strong>
+        <small>{event.category === 'pakistan' ? 'PAKISTAN' : event.category === 'islamic' ? 'ISLAMIC' : 'GLOBAL'} · {eventConfidenceLabel(event)}</small>
+      </span>
+      <span aria-hidden="true">↗</span>
+    </a>
+  );
 
-    <section className="me-plan-stage" aria-label="Calendar workspace">
-      <section className="me-plan-toolbar" aria-label="Calendar controls">
-        <div className="me-plan-period">
-          <div className="me-plan-period-title">
-            <span>{view === 'month' ? 'MONTHLY VIEW' : 'YOUR CALENDAR'}</span>
-            <h2>{heading}</h2>
+  const eventConfidenceLabel = (event: PlanCalendarEvent) =>
+    event.confidence === 'estimated' ? 'Estimated' : event.confidence === 'community' ? 'Dataset' : 'Observance';
+
+  return (
+    <div className="me-plan-workspace me-plan-timeflow">
+      <header className="me-plan-page-header">
+        <div>
+          <p className="me-plan-eyebrow">ME. / TIMEFLOW</p>
+          <h1 className="me-plan-page-title">Plan<span>.</span></h1>
+          <p className="me-plan-page-subtitle">A clear view of your commitments and the time ahead.</p>
+        </div>
+        <MeButton icon="add" onClick={() => openForm(selectedDate)}>Add activity</MeButton>
+      </header>
+
+      <section className="me-plan-flow-weekbar" aria-label="Weekly schedule">
+        <div className="me-plan-flow-weekbar-head">
+          <div>
+            <span className="me-plan-eyebrow">YOUR WEEK</span>
+            <h2>{weekLabel}</h2>
           </div>
-          <div className="me-plan-date-controls">
-            <div className="me-plan-period-arrows">
-              <button type="button" aria-label="Previous period" onClick={() => move(-1)}><MeIcon name="previous" size={16} /></button>
-              <button type="button" aria-label="Next period" onClick={() => move(1)}><MeIcon name="next" size={16} /></button>
-            </div>
-            <button type="button" className="me-plan-today-button" onClick={() => { setSelectedDayOpen(false); setDate(new Date()); }}>Today</button>
+          <div className="me-plan-flow-week-controls">
+            <button type="button" aria-label="Previous week" onClick={() => moveWeek(-1)}><MeIcon name="previous" size={15} /></button>
+            <button type="button" aria-label="Next week" onClick={() => moveWeek(1)}><MeIcon name="next" size={15} /></button>
+            <button type="button" onClick={() => setSelectedDate(new Date())}>Today</button>
           </div>
         </div>
-        <div className="me-plan-toolbar-lower">
-          <div className="me-plan-views" role="group" aria-label="Calendar view">
-            {(['month', 'week', 'day', 'year', 'events'] as const).map((mode) => (
-              <button key={mode} type="button" aria-pressed={view === mode} onClick={() => { setView(mode); setSelectedDayOpen(false); }}>{mode === 'events' ? 'Events' : mode === 'year' ? 'Year' : mode.charAt(0).toUpperCase() + mode.slice(1)}</button>
-            ))}
-          </div>
-          <span className="me-plan-timezone">LOCAL TIME · PKT</span>
-        </div>
+        <div className="me-plan-flow-weekdays">{weekDays.map(renderWeekDay)}</div>
       </section>
 
-      <div className="me-plan-control-row">
-        <div className="me-plan-filters" role="group" aria-label="Show calendar categories">
-          {FILTERS.map((filter) => <button key={filter.key} type="button" data-active={filters.has(filter.key)} aria-pressed={filters.has(filter.key)} onClick={() => toggleFilter(filter.key)}><i data-category={filter.key} />{filter.label}</button>)}
-        </div>
-        <button type="button" className="me-plan-sync" aria-label={eventLoading ? 'Updating calendar dates' : 'Refresh public calendar dates'} onClick={() => void loadEvents(true)} disabled={eventLoading}>
-          <span className="me-plan-sync-indicator" data-stale={eventsSnapshot.stale} data-loading={eventLoading} />
-          {eventLoading ? 'Updating' : syncTime ? 'Synced ' + syncTime : 'Sync dates'}
-          <MeIcon name="replay" size={12} />
-        </button>
+      <div className="me-plan-flow-layout">
+        <main className="me-plan-flow-primary">
+          <section className="me-plan-flow-agenda">
+            <header className="me-plan-flow-day-head">
+              <div>
+                <span className="me-plan-eyebrow">{selectedIsToday ? 'TODAY' : 'DAILY PLAN'}</span>
+                <h2>{fullDate(selectedDate)}</h2>
+                <p>
+                  {selectedItems.length} {selectedItems.length === 1 ? 'commitment' : 'commitments'}
+                  <span>{selectedCompleted} completed</span>
+                  {selectedMissed > 0 && <span data-status="missed">{selectedMissed} missed</span>}
+                </p>
+              </div>
+              <button type="button" className="me-plan-flow-add" onClick={() => openForm(selectedDate)} aria-label="Add activity to selected day">
+                <MeIcon name="add" size={16} />
+              </button>
+            </header>
+
+            {error && <div className="me-plan-flow-error" role="alert">{error}<button type="button" onClick={() => void loadSchedule()}>Retry</button></div>}
+            {loading
+              ? <div className="me-plan-flow-empty" role="status">Loading your day…</div>
+              : selectedItems.length
+                ? <div className="me-plan-flow-timeline">{selectedItems.map(renderTask)}</div>
+                : <div className="me-plan-flow-empty">
+                  <strong>No commitments for this day.</strong>
+                  <span>Keep the space open or add something intentional.</span>
+                  <button type="button" onClick={() => openForm(selectedDate)}>Add an activity</button>
+                </div>}
+
+            {selectedEvents.length > 0 && (
+              <section className="me-plan-flow-day-events">
+                <div className="me-plan-flow-section-head"><span>ON THIS DATE</span><small>{selectedEvents.length}</small></div>
+                {selectedEvents.map(renderPublicEvent)}
+              </section>
+            )}
+          </section>
+        </main>
+
+        <aside className="me-plan-flow-aside">
+          <section className="me-plan-flow-card me-plan-flow-routine" aria-label="Adaptive routine intelligence">
+            <div className="me-plan-flow-card-head">
+              <span className="me-plan-eyebrow">ADAPTIVE ROUTINE</span>
+              <span className="me-plan-flow-live"><i /> {routine.confidence === 'established' ? 'PATTERN FOUND' : routine.confidence === 'emerging' ? 'EMERGING' : 'LEARNING'}</span>
+            </div>
+            <div className="me-plan-flow-routine-score">
+              <strong>{routine.completionRate === null ? '—' : routine.completionRate + '%'}</strong>
+              <span>completion</span>
+            </div>
+            <p className="me-plan-flow-routine-message">{routine.message}</p>
+            {routine.bestWindow && (
+              <div className="me-plan-flow-best-window">
+                <div><span>YOUR MOST RELIABLE WINDOW</span><strong>{routine.bestWindow.label}</strong></div>
+                <b>{routine.bestWindow.completionRate}%</b>
+              </div>
+            )}
+            {routine.bestDay && (
+              <div className="me-plan-flow-best-day">
+                <span>STRONGEST DAY</span><strong>{routine.bestDay.label}</strong>
+              </div>
+            )}
+            {routine.recommendation && (
+              <div className="me-plan-flow-recommendation">
+                <strong>ME noticed</strong>
+                <p>{routine.recommendation}</p>
+                {routine.bestWindow && (
+                  <button type="button" onClick={() => openForm(selectedDate, routine.bestWindow!.startTime, 'Personal')}>
+                    Plan in this window
+                  </button>
+                )}
+              </div>
+            )}
+            <footer>{routine.observations} outcomes · Last 60 days · Plan + Learn</footer>
+          </section>
+
+          <section className="me-plan-flow-card" aria-label="Weekly progress">
+            <div className="me-plan-flow-card-head">
+              <span className="me-plan-eyebrow">THIS WEEK</span>
+              <span className="me-plan-flow-card-period">{weekLabel}</span>
+            </div>
+            <div className="me-plan-flow-week-score">
+              <strong>{weekCompleted}<small>/{weekItems.length}</small></strong>
+              <span>completed</span>
+            </div>
+            <div className="me-plan-flow-progress"><i style={{ width: weekProgress + '%' }} /></div>
+            <div className="me-plan-flow-week-meta">
+              <span data-status="missed">{weekMissed} missed</span>
+              <span>{Math.max(0, weekItems.length - weekCompleted - weekMissed)} remaining</span>
+            </div>
+          </section>
+
+          <section className="me-plan-flow-card" aria-label="Upcoming commitments">
+            <div className="me-plan-flow-card-head">
+              <span className="me-plan-eyebrow">COMING UP</span>
+              <span className="me-plan-flow-card-period">IN THIS VIEW</span>
+            </div>
+            {upcomingItems.length
+              ? <div className="me-plan-upcoming-list">{upcomingItems.map(renderUpcomingItem)}</div>
+              : <div className="me-plan-flow-card-empty">Nothing upcoming. Your time is open.</div>}
+          </section>
+
+          <section className="me-plan-flow-card" aria-label="Public dates">
+            <div className="me-plan-flow-card-head">
+              <span className="me-plan-eyebrow">DATES TO REMEMBER</span>
+              <button type="button" className="me-plan-flow-refresh" onClick={() => void loadEvents(true)} disabled={eventLoading}>
+                {eventLoading ? 'Updating…' : 'Refresh'}
+              </button>
+            </div>
+            {upcomingEvents.length
+              ? <div className="me-plan-public-list">{upcomingEvents.map(renderPublicEvent)}</div>
+              : <div className="me-plan-flow-card-empty">{eventsSnapshot.stale ? 'Public dates will appear when the calendar feed is available.' : 'No notable dates in the next few weeks.'}</div>}
+            {eventsSnapshot.warnings.length > 0 && <p className="me-plan-flow-source-note">Some public sources could not refresh. Saved dates remain available where cached.</p>}
+          </section>
+        </aside>
       </div>
 
-      {(overlappingGroups.length > 0 || eventsSnapshot.warnings.length > 0 || error) && <div className="me-plan-status-row">
-        {overlappingGroups.length > 0 && !loading && <div className="me-plan-overlap-notice"><MeIcon name="alert" size={12} /><strong>{overlappingGroups.length} schedule overlaps</strong></div>}
-        {eventsSnapshot.warnings.length > 0 && <div className="me-plan-feed-warning"><span>Some public dates could not be refreshed.</span><button type="button" onClick={() => void loadEvents(true)}>Retry</button></div>}
-        {error && <div className="me-plan-error" role="alert">{error}<MeButton size="sm" variant="secondary" onClick={() => void load()}>Retry schedule</MeButton></div>}
-      </div>}
-
-      {view === 'month' && <main className="me-plan-calendar-surface" aria-label="Monthly calendar">
-        {loading
-          ? <div className="me-plan-loading" role="status">Loading your schedule…</div>
-          : <div className="me-plan-calendar-scroll">
-            <div className="me-plan-month-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => <span key={label}>{label}</span>)}</div>
-            <div className="me-plan-month-grid">{days.map(renderMonthDay)}</div>
-          </div>}
-      </main>}
-
-      {view === 'week' && <div className="me-plan-week-layout">
-        <section className="me-plan-week-strip" aria-label="Week at a glance">
-          <div className="me-plan-week-strip-heading"><span>THE WEEK</span><strong>Select a date to review its commitments</strong></div>
-          <div className="me-plan-week-strip-days">{days.map(renderWeekDay)}</div>
+      {form && <div className="me-plan-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setForm(null); }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="me-plan-form-title" className="me-plan-editor">
+          <div className="me-plan-editor-heading">
+            <div><p className="me-plan-eyebrow">MAKE TIME FOR WHAT MATTERS</p><h2 id="me-plan-form-title" className="type-workspace">{form.id ? 'Edit activity' : 'New activity'}</h2></div>
+            <button type="button" className="me-plan-modal-close" aria-label="Close activity editor" onClick={() => setForm(null)} disabled={busy}><MeIcon name="close" size={17} /></button>
+          </div>
+          <form onSubmit={save}>
+            <label>Activity<input autoFocus required maxLength={160} value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="What are you planning?" /></label>
+            <label>Category<input required maxLength={64} list="me-plan-categories" value={form.category} onChange={(event) => change({ category: event.target.value })} /><datalist id="me-plan-categories">{['Personal', 'Work', 'Learning', 'Health', 'Faith', 'Routine', 'Entertainment'].map((category) => <option key={category} value={category} />)}</datalist></label>
+            <div className="me-plan-fields">
+              <label>Date<input type="date" required value={form.date} onChange={(event) => change({ date: event.target.value })} /></label>
+              <label>Start time<input type="time" required value={form.time} onChange={(event) => change({ time: event.target.value })} /></label>
+              <label>Duration (minutes)<input type="number" min={1} max={1440} required value={form.duration} onChange={(event) => change({ duration: Number(event.target.value) })} /></label>
+            </div>
+            {!form.id && <div className="me-plan-fields">
+              <label>Repeat<select value={form.repeat} onChange={(event) => change({ repeat: event.target.value as Form['repeat'] })}><option value="none">Does not repeat</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
+              {form.repeat !== 'none' && <label>Number of occurrences<input type="number" min={1} max={52} value={form.count} onChange={(event) => change({ count: Number(event.target.value) })} /></label>}
+            </div>}
+            {form.id && form.seriesId && <p className="me-plan-field-hint">This changes this occurrence only. Other dates in the series stay unchanged.</p>}
+            <p className="me-plan-field-hint">Ends at {(() => { try { return timeLabel(startAt(form.date, form.time) + form.duration * 60); } catch { return '—'; } })()}</p>
+            {formError && <p role="alert" className="me-plan-error">{formError}</p>}
+            {alternatives.length > 0 && <div className="me-plan-suggestions"><span>Available times:</span>{alternatives.map((time) => <button key={time} type="button" onClick={() => change({ time })}>{time}</button>)}</div>}
+            <div className="me-plan-editor-actions"><MeButton type="button" variant="secondary" disabled={busy} onClick={() => setForm(null)}>Cancel</MeButton><MeButton type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save activity'}</MeButton></div>
+          </form>
         </section>
       </div>}
 
-      {view === 'day' && <div className="me-plan-day-view">
-        <div className="me-plan-day-view-heading"><div><span>DAILY AGENDA</span><strong>{fullDate(date)}</strong></div><button type="button" onClick={() => { setView('month'); setSelectedDayOpen(false); }}>Back to month ↗</button></div>
-        {renderGroups(date)}
-      </div>}
-
-      {view === 'year' && <div className="me-plan-year-layout">
-        <main className="me-plan-year-grid" aria-label="Year overview">
-          {Array.from({ length: 12 }, (_, monthIndex) => renderYearMonth(monthIndex))}
-        </main>
-      </div>}
-
-      {view === 'events' && <div className="me-plan-events-layout">
-        <main className="me-plan-events-feed">
-          <header><div><span>EVENTS & OBSERVANCES</span><h2>{date.getFullYear()} · {date.toLocaleDateString('en-US', { month: 'long' })}</h2></div><span>{eventListForView.length} dates</span></header>
-          {eventListForView.length
-            ? eventFeedByMonth.map(([monthKey, monthEvents]) => <section className="me-plan-events-month" key={monthKey}>
-              <h3>{new Date(monthKey + '-01T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h3>
-              {monthEvents.map((event) => renderCalendarEvent(event))}
-            </section>)
-            : <div className="me-plan-empty-agenda"><MeIcon name="calendar" size={18} /><span>No events match the selected filters in this period.</span></div>}
-          <footer className="me-plan-feed-sources">
-            <strong>Event sources</strong>
-            <a href={PLAN_EVENT_SOURCES.cabinet} target="_blank" rel="noreferrer">Pakistan Cabinet Division ↗</a>
-            <a href={PLAN_EVENT_SOURCES.mora} target="_blank" rel="noreferrer">Ministry of Religious Affairs ↗</a>
-            <a href={PLAN_EVENT_SOURCES.aladhan} target="_blank" rel="noreferrer">AlAdhan Hijri calendar ↗</a>
-            <a href={PLAN_EVENT_SOURCES.nager} target="_blank" rel="noreferrer">Nager.Date holiday dataset ↗</a>
-          </footer>
-        </main>
-      </div>}
-
-      {selectedDayOpen && <section ref={selectedDayPanelRef} className="me-plan-selected-day" aria-label="Selected date details">
-        {renderDayPanel(true)}
-      </section>}
-    </section>
-
-    <div className="me-plan-data-footnote">
-      <span>{eventLoading ? 'Refreshing public event feeds…' : eventsSnapshot.lastSyncedAt ? 'Event data checked ' + new Date(eventsSnapshot.lastSyncedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : 'Public event feeds have not synced yet.'}</span>
-      <span>Public-holiday dataset dates are not government notifications. Islamic dates remain tentative until Pakistan’s official moon-sighting announcement.</span>
-    </div>
-
-    {form && <div className="me-plan-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setForm(null); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="me-plan-form-title" className="me-plan-editor">
-        <div className="me-plan-editor-heading">
-          <div><p className="me-plan-eyebrow">MAKE TIME FOR WHAT MATTERS</p><h2 id="me-plan-form-title" className="type-workspace">{form.id ? 'Edit activity' : 'New activity'}</h2></div>
-          <button type="button" className="me-plan-modal-close" aria-label="Close activity editor" onClick={() => setForm(null)} disabled={busy}><MeIcon name="close" size={17} /></button>
-        </div>
-        <form onSubmit={save}>
-          <label>Activity<input autoFocus required maxLength={160} value={form.title} onChange={(e) => change({ title: e.target.value })} placeholder="What are you planning?" /></label>
-          <label>Category<input required maxLength={64} list="me-plan-categories" value={form.category} onChange={(e) => change({ category: e.target.value })} /><datalist id="me-plan-categories">{['Personal', 'Work', 'Learning', 'Health', 'Faith', 'Routine', 'Entertainment'].map((category) => <option key={category} value={category} />)}</datalist></label>
-          <div className="me-plan-fields">
-            <label>Date<input type="date" required value={form.date} onChange={(e) => change({ date: e.target.value })} /></label>
-            <label>Start time<input type="time" required value={form.time} onChange={(e) => change({ time: e.target.value })} /></label>
-            <label>Duration (minutes)<input type="number" min={1} max={1440} required value={form.duration} onChange={(e) => change({ duration: Number(e.target.value) })} /></label>
+      {confirmDelete && <div className="me-plan-modal-backdrop">
+        <section className="me-plan-editor" role="alertdialog" aria-labelledby="me-plan-delete-title" aria-modal="true">
+          <p className="me-plan-eyebrow">REMOVE COMMITMENT</p>
+          <h2 id="me-plan-delete-title" className="type-workspace">Delete {confirmDelete.title}?</h2>
+          <p className="me-plan-field-hint">Only this occurrence will be removed. Other activities remain unchanged.</p>
+          <div className="me-plan-editor-actions">
+            <MeButton variant="secondary" onClick={() => setConfirmDelete(null)} disabled={busy}>Cancel</MeButton>
+            <MeButton onClick={() => void remove()} disabled={busy}>Delete activity</MeButton>
           </div>
-          {!form.id && <div className="me-plan-fields">
-            <label>Repeat<select value={form.repeat} onChange={(e) => change({ repeat: e.target.value as Form['repeat'] })}><option value="none">Does not repeat</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
-            {form.repeat !== 'none' && <label>Number of occurrences<input type="number" min={1} max={52} value={form.count} onChange={(e) => change({ count: Number(e.target.value) })} /></label>}
-          </div>}
-          {form.id && form.seriesId && <p className="me-plan-field-hint">This edits this occurrence only. Other dates in the series stay unchanged.</p>}
-          <p className="me-plan-field-hint">Ends at {(() => { try { return timeLabel(startAt(form.date, form.time) + form.duration * 60); } catch { return '—'; } })()}</p>
-          {formError && <p role="alert" className="me-plan-error">{formError}</p>}
-          {alternatives.length > 0 && <div className="me-plan-suggestions"><span>Available times:</span>{alternatives.map((time) => <button key={time} type="button" onClick={() => change({ time })}>{time}</button>)}</div>}
-          <div className="me-plan-editor-actions"><MeButton type="button" variant="secondary" disabled={busy} onClick={() => setForm(null)}>Cancel</MeButton><MeButton type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save activity'}</MeButton></div>
-        </form>
-      </section>
-    </div>}
-
-    {confirmDelete && <div className="me-plan-modal-backdrop"><section className="me-plan-editor" role="alertdialog" aria-labelledby="me-plan-delete-title" aria-modal="true"><p className="me-plan-eyebrow">REMOVE COMMITMENT</p><h2 id="me-plan-delete-title" className="type-workspace">Delete {confirmDelete.title}?</h2><p className="me-plan-field-hint">Only this occurrence will be removed. Other activities remain unchanged.</p><div className="me-plan-editor-actions"><MeButton variant="secondary" onClick={() => setConfirmDelete(null)} disabled={busy}>Cancel</MeButton><MeButton onClick={() => void remove()} disabled={busy}>Delete activity</MeButton></div></section></div>}
-  </div>;
+        </section>
+      </div>}
+    </div>
+  );
 }
