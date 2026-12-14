@@ -1,4 +1,5 @@
 import { StudyMaterialPanel } from './StudyMaterialPanel';
+import './learnStudio.css';
 import { StudyTimePicker } from './StudyTimePicker';
 import { formatStudyTime12h } from '@me/learn';
 import React, { useMemo, useState } from 'react';
@@ -320,9 +321,9 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
   const fullPlanSlice = course.sessions.slice(0, fullPlanLimit);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '960px' }}>
+    <div className="me-course-detail">
       {/* Clean Header Bar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+      <div className="me-detail-toolbar">
         <MeButton variant="secondary" size="sm" icon="previous" data-testid="detail-back-btn" onClick={onBack}>
           All Courses
         </MeButton>
@@ -693,42 +694,28 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
         <div style={{ color: 'var(--me-vermilion)', fontSize: '0.85rem' }}>{errorMsg}</div>
       )}
 
-      {/* 1. Course Overview Card */}
-      <div
-        style={{
-          padding: '22px',
-          borderRadius: 'var(--radius-major)',
-          background: 'var(--surface-elevated)',
-          border: '1px solid var(--border-hairline)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '14px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ display: 'flex', gap: '14px', alignItems: 'center', minWidth: 0, flex: '1 1 280px' }}>
+      {/* 1. Course overview */}
+      <section className="me-detail-overview" aria-label="Course overview">
+        <div className="me-detail-overview-row">
+          <div className="me-detail-identity">
             {course.thumbnailUrl && (
               <img
                 src={course.thumbnailUrl}
                 alt={displayName}
-                style={{ width: 108, height: 61, borderRadius: '10px', objectFit: 'cover', flexShrink: 0 }}
+                className="me-detail-thumbnail"
               />
             )}
             <div style={{ minWidth: 0 }}>
-              <div className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
-                {course.channelName} · {course.dailyTargetMinutes}M + {course.examDurationMinutes ?? 15}M EXAM · {formatStudyTime12h(course.preferredStartTimeLocal)}
-              </div>
-              <h1 className="type-title" style={{ margin: '4px 0', fontSize: '1.45rem' }}>
-                {displayName}
-              </h1>
-              <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                {formatHumanDuration(course.totalDurationSec)} total · {course.completedSessionsCount}/{course.totalSessionsCount} sessions complete
-              </div>
+              <div className="me-detail-channel">{course.channelName}</div>
+              <h1 className="me-detail-title">{displayName}</h1>
+              <div className="me-detail-meta">{formatHumanDuration(course.totalDurationSec)} total · {course.completedSessionsCount}/{course.totalSessionsCount} sessions complete</div>
+              <div className="me-detail-meta">{course.dailyTargetMinutes}m study · {course.examDurationMinutes ?? 15}m exam · {formatStudyTime12h(course.preferredStartTimeLocal)}</div>
             </div>
           </div>
 
-          <div style={{ textAlign: 'right' }}>
-            <div className="type-title" style={{ fontSize: '1.7rem', color: 'var(--accent-learn)' }}>
+          <div className="me-detail-progress">
+            <span className="type-caption">Course progress</span>
+            <div className="type-metric" style={{ color: 'var(--accent-learn)' }}>
               {course.completionPercent}%
             </div>
             <div className="type-mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
@@ -755,7 +742,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             }}
           />
         </div>
-      </div>
+      </section>
 
       {/* Inline Schedule Editor (Closed unless triggered) */}
       {editingPlan && (
@@ -1041,24 +1028,12 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
       {studyMaterialSession&&<StudyMaterialPanel key={studyMaterialSession} course={course} sessionId={studyMaterialSession} onClose={()=>setStudyMaterialSession(null)} onChanged={()=>onCourseChanged(course)}/>}
       {/* 2. Dominant Current Session Card */}
       {currentSessionObj && (
-        <div
-          style={{
-            padding: '22px',
-            borderRadius: 'var(--radius-major)',
-            background: 'var(--me-cobalt)',
-            color: '#FFFFFF',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '16px',
-            flexWrap: 'wrap',
-          }}
-        >
+        <section className="me-detail-current" aria-label="Current learning session">
           <div style={{ minWidth: 0, flex: '1 1 280px' }}>
             <div className="type-kicker" style={{ color: 'rgba(255,255,255,0.82)' }}>
               CURRENT SESSION · {formatDisplayDate(currentSessionObj.scheduledDateLocal)}
             </div>
-            <div className="type-title" style={{ margin: '4px 0', fontSize: '1.25rem', color: '#FFFFFF' }}>
+            <div className="me-detail-current-title">
               {currentSessionObj.title}
             </div>
             <div className="type-caption" style={{ color: 'rgba(255,255,255,0.88)' }}>
@@ -1082,30 +1057,20 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           >
             {['PREPARE_EXAM','START_EXAM'].includes(resolution.action) ? 'Conduct Exam' : resolution.primaryLabel}
           </button>
-        </div>
+        </section>
       )}
 
       {/* 3. Next 3 Upcoming Sessions + View Full Learning Plan */}
-      <div
-        style={{
-          padding: '18px',
-          borderRadius: 'var(--radius-secondary)',
-          background: 'var(--surface-elevated)',
-          border: '1px solid var(--border-hairline)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <div className="type-title" style={{ fontSize: '1.02rem' }}>
-            {fullPlanOpen
-              ? `Full Learning Plan (${course.sessions.length} sessions)`
-              : 'Up Next'}
+      <section className="me-detail-sessions">
+        <div className="me-detail-sessions-heading">
+          <div>
+            <h2 className="type-workspace" style={{margin:0}}>{fullPlanOpen ? 'Full learning plan' : 'Up next'}</h2>
+            <p className="me-detail-meta">{upcomingSessions.length} remaining beyond the current session · {completedSessions.length} completed</p>
           </div>
           <button
             type="button"
             data-testid="detail-full-plan-toggle"
+            aria-expanded={fullPlanOpen}
             onClick={() => setFullPlanOpen((v) => !v)}
             className="type-caption"
             style={{
@@ -1128,17 +1093,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
           return (
             <div
               key={sess.id}
-              style={{
-                padding: '12px',
-                borderRadius: '12px',
-                background: 'var(--surface-sunken)',
-                border: '1px solid var(--border-hairline)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '10px',
-                flexWrap: 'wrap',
-              }}
+              className="me-detail-session-row"
             >
               <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1194,7 +1149,7 @@ export const CourseDetailView: React.FC<CourseDetailViewProps> = ({
             </MeButton>
           </div>
         )}
-      </div>
+      </section>
 
       {/* 4. Completed History */}
       {completedSessions.length > 0 && !fullPlanOpen && (

@@ -3220,6 +3220,16 @@ fn ensure_learning_slot_available(conn: &Connection, start: &str, end: &str, res
     if let Some((title,date))=conflict {
         return Err(format!("Study time already occupied by {title} on {date}. Choose another time (including the exam)."));
     }
+    let personal_conflict: Option<String> = conn.query_row(
+        "SELECT title FROM plan_blocks
+         WHERE start_sec < MAX(COALESCE(unixepoch(?3),unixepoch(?2)),unixepoch(?2)+?4)
+           AND end_sec > unixepoch(?1) LIMIT 1",
+        params![start,end,reserved,exam_seconds as i64],
+        |r| r.get(0)
+    ).optional().map_err(|e| e.to_string())?;
+    if let Some(title) = personal_conflict {
+        return Err(format!("Study time overlaps a personal activity: {title}. Choose another time (including the exam)."));
+    }
     Ok(())
 }
 
@@ -4412,6 +4422,9 @@ pub(crate) mod tests {
         assert!(check("2026-12-08T19:00:00Z","2026-12-08T19:15:00Z",None,900).is_ok());
         assert!(check("2026-12-09T00:30:00+05:00","2026-12-09T01:00:00+05:00",None,900).is_err());
         assert!(check("invalid","2026-12-08T20:00:00Z",None,900).is_err());
+        conn.execute("INSERT INTO plan_blocks(id,title,category,start_sec,end_sec) VALUES('personal_test','Personal activity','Work',unixepoch('2026-12-08T21:00:00Z'),unixepoch('2026-12-08T21:30:00Z'))",[]).unwrap();
+        assert!(check("2026-12-08T20:30:00Z","2026-12-08T21:00:00Z",None,900).is_err());
+        assert!(check("2026-12-08T21:30:00Z","2026-12-08T22:00:00Z",None,900).is_ok());
         drop(conn);
         let mut second = sample_course_input();
         second.id = "course_conflict".into();
@@ -4941,7 +4954,7 @@ pub(crate) mod tests {
         let max_ver: i64 = verify_conn
             .query_row("SELECT MAX(version) FROM schema_migrations;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(max_ver, 7);
+        assert_eq!(max_ver, 8);
         let cat_count: i64 = verify_conn
             .query_row("SELECT COUNT(*) FROM link_categories;", [], |r| r.get(0))
             .unwrap();

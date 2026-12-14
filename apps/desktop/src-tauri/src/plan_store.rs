@@ -1,0 +1,148 @@
+use crate::learn_store::LearningStore;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanBlock {
+    id: String,
+    title: String,
+    category: String,
+    start_sec: i64,
+    end_sec: i64,
+    series_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanItem {
+    id: String,
+    title: String,
+    category: String,
+    start_sec: i64,
+    end_sec: i64,
+    completed: bool,
+    series_id: Option<String>,
+    course_id: Option<String>,
+    session_id: Option<String>,
+    state: Option<String>,
+    lecture_end_sec: Option<i64>,
+}
+
+fn personal_conflict(conn: &Connection, start: i64, end: i64, id: &str) -> Result<Option<String>, String> {
+    conn.query_row(
+        "SELECT title FROM plan_blocks WHERE id != ?1 AND start_sec < ?3 AND end_sec > ?2 LIMIT 1",
+        params![id, start, end], |r| r.get(0)
+    ).optional().map_err(|e| e.to_string())
+}
+
+fn study_conflict(conn: &Connection, start: i64, end: i64) -> Result<Option<String>, String> {
+    conn.query_row(
+        "SELECT COALESCE(c.short_title,c.title) FROM learning_sessions s JOIN courses c ON c.id=s.course_id
+         WHERE c.status='active' AND s.state!='completed'
+           AND unixepoch(s.scheduled_start_utc) < ?2
+           AND MAX(COALESCE(unixepoch(s.reserved_end_utc),unixepoch(s.scheduled_end_utc)),
+                   unixepoch(s.scheduled_end_utc)+s.exam_duration_sec) > ?1 LIMIT 1",
+        params![start,end], |r| r.get(0)
+    ).optional().map_err(|e| e.to_string())
+}
+
+pub fn list_window(store: &LearningStore, start: i64, end: i64) -> Result<Vec<PlanItem>, String> {
+    if end <= start || start < 0 || end > 253402300799 || end-start > 370*86400 { return Err("Invalid calendar range.".into()); }
+    let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
+    let conn = store.open_conn()?;
+    let mut personal = conn.prepare("SELECT id,title,category,start_sec,end_sec,completed,series_id FROM plan_blocks WHERE start_sec < ?2 AND end_sec > ?1").map_err(|e| e.to_string())?;
+    let mut items = personal.query_map(params![start,end], |r| Ok(PlanItem {
+        id:r.get(0)?, title:r.get(1)?, category:r.get(2)?, start_sec:r.get(3)?, end_sec:r.get(4)?,
+        completed:r.get(5)?, series_id:r.get(6)?, course_id:None, session_id:None, state:None, lecture_end_sec:None
+    })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
+    let mut study = conn.prepare(
+        "SELECT s.id, COALESCE(c.short_title,c.title), unixepoch(s.scheduled_start_utc),
+                MAX(COALESCE(unixepoch(s.reserved_end_utc),unixepoch(s.scheduled_end_utc)),unixepoch(s.scheduled_end_utc)+s.exam_duration_sec),
+                s.state,c.id,unixepoch(s.scheduled_end_utc)
+         FROM learning_sessions s JOIN courses c ON c.id=s.course_id
+         WHERE (c.status='active' OR s.state='completed')
+           AND unixepoch(s.scheduled_start_utc) < ?2
+           AND MAX(COALESCE(unixepoch(s.reserved_end_utc),unixepoch(s.scheduled_end_utc)),unixepoch(s.scheduled_end_utc)+s.exam_duration_sec) > ?1"
+    ).map_err(|e| e.to_string())?;
+    let learning = study.query_map(params![start,end], |r| {
+        let state:String=r.get(4)?;
+        let session:String=r.get(0)?;
+        Ok(PlanItem { id:format!("study:{session}"), title:r.get(1)?, category:"Learning".into(),
+            start_sec:r.get(2)?, end_sec:r.get(3)?, completed:state=="completed", series_id:None,
+            course_id:Some(r.get(5)?), session_id:Some(session), state:Some(state), lecture_end_sec:Some(r.get(6)?) })
+    }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
+    items.extend(learning);
+    items.sort_by_key(|item| (item.start_sec,item.id.clone()));
+    Ok(items)
+}
+
+pub fn save_blocks(store: &LearningStore, blocks: Vec<PlanBlock>) -> Result<(), String> {
+    if blocks.is_empty() || blocks.len()>366 { return Err("Choose between 1 and 366 occurrences.".into()); }
+    let mut seen=HashSet::new();
+    for block in &blocks {
+        if block.id.is_empty() || block.id.len()>120 || !seen.insert(block.id.clone()) ||
+            block.title.trim().is_empty() || block.title.chars().count()>160 ||
+            block.category.trim().is_empty() || block.category.chars().count()>64 ||
+            block.start_sec<0 || block.end_sec>253402300799 || block.end_sec<=block.start_sec ||
+            block.end_sec-block.start_sec>86400 ||
+            block.series_id.as_ref().is_some_and(|s|s.is_empty() || s.len()>120) {
+            return Err("Invalid activity details or duration (maximum 24 hours).".into());
+        }
+    }
+    let _guard=store.lock.lock().map_err(|_| "Storage lock poisoned")?;
+    let mut conn=store.open_conn()?;
+    let tx=conn.transaction().map_err(|e| e.to_string())?;
+    for block in blocks {
+        if let Some(title)=personal_conflict(&tx,block.start_sec,block.end_sec,&block.id)? {
+            return Err(format!("Activity overlaps {title}. Choose another time."));
+        }
+        if let Some(title)=study_conflict(&tx,block.start_sec,block.end_sec)? {
+            return Err(format!("Activity overlaps {title}, including exam time. Choose another time."));
+        }
+        tx.execute("INSERT INTO plan_blocks(id,title,category,start_sec,end_sec,series_id) VALUES(?1,?2,?3,?4,?5,?6)
+            ON CONFLICT(id) DO UPDATE SET title=excluded.title,category=excluded.category,start_sec=excluded.start_sec,end_sec=excluded.end_sec,series_id=excluded.series_id",
+            params![block.id,block.title.trim(),block.category.trim(),block.start_sec,block.end_sec,block.series_id]
+        ).map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+pub fn delete_block(store:&LearningStore,id:&str)->Result<(),String>{
+    let _guard=store.lock.lock().map_err(|_| "Storage lock poisoned")?;
+    let conn=store.open_conn()?;
+    if conn.execute("DELETE FROM plan_blocks WHERE id=?1",params![id]).map_err(|e|e.to_string())?!=1 {return Err("Activity not found.".into());}
+    Ok(())
+}
+
+pub fn set_completed(store:&LearningStore,id:&str,completed:bool)->Result<(),String>{
+    let _guard=store.lock.lock().map_err(|_| "Storage lock poisoned")?;
+    let conn=store.open_conn()?;
+    if conn.execute("UPDATE plan_blocks SET completed=?2 WHERE id=?1",params![id,completed]).map_err(|e|e.to_string())?!=1 {return Err("Activity not found.".into());}
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn activities_persist_reject_overlap_and_rollback_batch() {
+        let dir=std::env::temp_dir().join(format!("me_plan_{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let store=LearningStore::new(&dir);
+        let block=|id:&str,start:i64,end:i64|PlanBlock{id:id.into(),title:id.into(),category:"Work".into(),start_sec:start,end_sec:end,series_id:None};
+        save_blocks(&store,vec![block("a",1800000000,1800001800)]).unwrap();
+        assert!(save_blocks(&store,vec![block("b",1800001800,1800003600),block("c",1800000100,1800000200)]).is_err());
+        assert_eq!(list_window(&store,1799990000,1800010000).unwrap().len(),1);
+        save_blocks(&store,vec![block("b",1800001800,1800003600)]).unwrap();
+        set_completed(&store,"a",true).unwrap();
+        assert!(list_window(&store,1799990000,1800010000).unwrap()[0].completed);
+        drop(store);
+        let store=LearningStore::new(&dir);
+        assert_eq!(list_window(&store,1799990000,1800010000).unwrap().len(),2);
+        delete_block(&store,"b").unwrap();
+        assert_eq!(list_window(&store,1799990000,1800010000).unwrap().len(),1);
+        drop(store);
+        let _=std::fs::remove_dir_all(dir);
+    }
+}

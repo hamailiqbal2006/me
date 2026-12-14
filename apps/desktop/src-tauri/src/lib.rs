@@ -2,6 +2,7 @@ mod cs50_provider;
 mod exam_store;
 mod learn_store;
 mod links_store;
+mod plan_store;
 mod local_ai;
 mod migrations;
 mod vault_key;
@@ -515,6 +516,26 @@ async fn probe_youtube_captions(
 }
 
 #[tauri::command]
+fn list_plan_window(state: State<'_, AppLearningState>, start: i64, end: i64) -> Result<Vec<plan_store::PlanItem>, String> {
+    plan_store::list_window(&state.store, start, end)
+}
+
+#[tauri::command]
+fn save_plan_blocks(state: State<'_, AppLearningState>, blocks: Vec<plan_store::PlanBlock>) -> Result<(), String> {
+    plan_store::save_blocks(&state.store, blocks)
+}
+
+#[tauri::command]
+fn delete_plan_block(state: State<'_, AppLearningState>, id: String) -> Result<(), String> {
+    plan_store::delete_block(&state.store, &id)
+}
+
+#[tauri::command]
+fn set_plan_block_completed(state: State<'_, AppLearningState>, id: String, completed: bool) -> Result<(), String> {
+    plan_store::set_completed(&state.store, &id, completed)
+}
+
+#[tauri::command]
 fn list_links_workspace(state: State<'_, AppLearningState>) -> Result<LinksWorkspaceDto, String> {
     links_store::list_links_workspace(&state.store)
 }
@@ -718,6 +739,10 @@ pub fn run() {
             fetch_teaching_reference,
             cancel_local_llm_generation,
             list_links_workspace,
+            list_plan_window,
+            save_plan_blocks,
+            delete_plan_block,
+            set_plan_block_completed,
             reorder_saved_links,
             create_link_category,
             rename_link_category,

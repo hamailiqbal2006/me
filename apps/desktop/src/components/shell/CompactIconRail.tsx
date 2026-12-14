@@ -16,7 +16,7 @@ export type RailRouteId =
   | 'growth'
   | 'hallOfFame';
 
-export const IMPLEMENTED_RAIL_ROUTES: ReadonlySet<RailRouteId> = new Set(['today', 'learn', 'links']);
+export const IMPLEMENTED_RAIL_ROUTES: ReadonlySet<RailRouteId> = new Set(['today', 'learn', 'links', 'plan']);
 
 interface RailDestination {
   id: RailRouteId;

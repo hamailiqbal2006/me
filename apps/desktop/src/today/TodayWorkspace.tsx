@@ -5,6 +5,8 @@ import { formatSecondsClock, resolveOverviewLearningAction } from '@me/learn';
 import { LearnWorkspace, type LearnNavigationRequest } from '../learn/LearnWorkspace';
 import { LinksWorkspace } from '../links/LinksWorkspace';
 import './todayWorkspace.css';
+import { PlanWorkspace } from '../plan/PlanWorkspace';
+import { listPlanWindow, setPlanCompleted, dayBounds, type PlanItem } from '../plan/planApi';
 import {
   clearYouTubeApiKey,
   getLearningStorageStatus,
@@ -91,6 +93,23 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   onOpenCharacterLab,
 }) => {
   const [activeRoute, setActiveRoute] = useState<RailRouteId>('today');
+  const [personalPlan, setPersonalPlan] = useState<PlanItem[]>([]);
+  const [planQuickAdd, setPlanQuickAdd] = useState(false);
+  const refreshPersonalPlan = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const [start,end] = dayBounds(new Date());
+      setPersonalPlan((await listPlanWindow(start,end)).filter(item => !item.courseId));
+    } catch (err) {
+      console.error('Unable to load personal schedule', err);
+    }
+  }, []);
+  useEffect(() => {
+    if (activeRoute !== 'today') return;
+    void refreshPersonalPlan();
+    const timer = window.setInterval(() => void refreshPersonalPlan(), 60000);
+    return () => window.clearInterval(timer);
+  }, [activeRoute, refreshPersonalPlan]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [prayers, setPrayers] = useState<PrayerRecord[]>([]);
@@ -398,14 +417,17 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         return;
       }
 
-      if ((e.altKey && e.key.toLowerCase() === 't') || (!inEditable && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'n')) {
+      if (activeRoute === 'today' && ((e.altKey && e.key.toLowerCase() === 't') || (!inEditable && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'n'))) {
         e.preventDefault();
-        setQuickAddOpen((o) => !o);
+        if (isTauriRuntime()) {
+          setPlanQuickAdd(true);
+          setActiveRoute('plan');
+        } else setQuickAddOpen((o) => !o);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [centreOpen, settingsOpen, quickAddOpen]);
+  }, [centreOpen, settingsOpen, quickAddOpen, activeRoute]);
 
   const visibleTasks = useMemo(
     () =>
@@ -420,9 +442,9 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const todayLearningCompletedCount = (learningOverview?.todaySessions ?? []).filter(
     (s) => s.state === 'completed'
   ).length;
-  const totalCount = visibleTasks.length + todayLearningTotalCount;
+  const totalCount = visibleTasks.length + todayLearningTotalCount + personalPlan.length;
   const completedCount =
-    visibleTasks.filter((t) => t.status === 'completed').length + todayLearningCompletedCount;
+    visibleTasks.filter((t) => t.status === 'completed').length + todayLearningCompletedCount + personalPlan.filter(item => item.completed).length;
   const completionRatio = totalCount > 0 ? completedCount / totalCount : 0;
   const allCompleted = totalCount > 0 && completedCount === totalCount;
 
@@ -642,6 +664,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
           setLearnHomeResetNonce((n) => n + 1);
         }
       }
+      setPlanQuickAdd(false);
       setActiveRoute(route);
       return;
     }
@@ -735,6 +758,15 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                 recordInCentre: opts?.recordInCentre ?? false,
               });
             }}
+          />
+        ) : activeRoute === 'plan' ? (
+          <PlanWorkspace
+            initialAdd={planQuickAdd}
+            onOpenLearning={(courseId, sessionId, state) => {
+              setPlanQuickAdd(false);
+              openCourseOrLearn(courseId, sessionId, ['exam_ready','exam_active','content_complete','completed'].includes(state ?? '') ? 'exam' : 'player');
+            }}
+            onChanged={() => void refreshPersonalPlan()}
           />
         ) : (
         <>
@@ -1045,7 +1077,12 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                         whileHover={reducedMotion ? undefined : { scale: 1.05 }}
                         whileTap={reducedMotion ? undefined : { scale: 0.93 }}
                         transition={ME_TRANSITION.snap}
-                        onClick={() => setQuickAddOpen((v) => !v)}
+                        onClick={() => {
+                          if (inTauri) {
+                            setPlanQuickAdd(true);
+                            setActiveRoute('plan');
+                          } else setQuickAddOpen((v) => !v);
+                        }}
                         style={{
                           background: quickAddOpen ? 'var(--surface-interactive)' : 'var(--me-vermilion)',
                           color: quickAddOpen ? 'var(--ink-primary)' : '#111111',
@@ -1167,6 +1204,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                         return h * 60 + m;
                       };
                       type MergedItem =
+                        | { kind: 'personal'; sortMin: number; key: string; item: PlanItem }
                         | {
                             kind: 'learn';
                             sortMin: number;
@@ -1181,7 +1219,10 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             timeLabel: string;
                           };
 
-                      const combined: MergedItem[] = [];
+                      const combined: MergedItem[] = personalPlan.map(item => ({
+                        kind: 'personal', sortMin: parseClockMinutes(formatClock(new Date(item.startSec * 1000).toISOString())),
+                        key: item.id, item
+                      }));
                       for (const ls of learningOverview?.todaySessions ?? []) {
                         const clock = formatClock(ls.scheduledStartUtc);
                         combined.push({
@@ -1205,6 +1246,31 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       combined.sort((a, b) => a.sortMin - b.sortMin);
 
                       return combined.map((entry) => {
+                        if (entry.kind === 'personal') {
+                          const item = entry.item;
+                          return (
+                            <button key={entry.key} type="button" className="me-day-row me-day-task-row"
+                              aria-pressed={item.completed} title={item.title}
+                              onClick={async () => {
+                                try {
+                                  await setPlanCompleted(item.id, !item.completed);
+                                  await refreshPersonalPlan();
+                                } catch (err) {
+                                  pushNotification('warning', 'Could not update activity.', toUserFriendlyError(err));
+                                }
+                              }}>
+                              <span className="type-timer me-day-time">{formatClock(new Date(item.startSec * 1000).toISOString())}</span>
+                              <span aria-hidden="true" style={{width:22,height:22,borderRadius:8,display:'grid',placeItems:'center',border:'1px solid var(--border-strong)',background:item.completed?'var(--me-mineral)':'transparent',color:'#111'}}>
+                                {item.completed && <MeIcon name="complete" size={14}/>}
+                              </span>
+                              <span className="me-day-row-copy">
+                                <span className="me-day-row-title" style={{textDecoration:item.completed?'line-through':'none',color:item.completed?'var(--ink-muted)':undefined}}>{item.title}</span>
+                                <span className="me-day-panel-caption">{item.category}</span>
+                              </span>
+                              <span className="me-day-duration">{Math.round((item.endSec-item.startSec)/60)}m</span>
+                            </button>
+                          );
+                        }
                         if (entry.kind === 'learn') {
                           const { ls } = entry;
                           const examMin = ls.examDurationMinutes ?? 15;
