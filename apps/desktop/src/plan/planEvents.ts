@@ -107,7 +107,6 @@ const HIJRI_OBSERVANCES: Record<number, Array<{ day: number; title: string; deta
 };
 
 const GLOBAL_OBSERVANCES: Array<{ month: number; day: number; title: string }> = [
-  { month: 1, day: 1, title: 'New Year’s Day' },
   { month: 2, day: 21, title: 'International Mother Language Day' },
   { month: 3, day: 8, title: 'International Women’s Day' },
   { month: 3, day: 20, title: 'International Day of Happiness' },

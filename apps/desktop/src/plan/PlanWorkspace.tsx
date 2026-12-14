@@ -492,7 +492,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
     return [...grouped.entries()];
   }, [eventListForView]);
 
-  return <div className="me-plan-workspace">
+  return <div className="me-plan-workspace" style={themeStyle}>
     <header className="me-plan-page-header">
       <div>
         <p className="me-plan-eyebrow">YOUR TIME, IN ONE PLACE</p>
@@ -502,7 +502,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
       <MeButton icon="add" onClick={() => openForm(date)}>Add activity</MeButton>
     </header>
 
-    <section className="me-plan-month-hero" data-month={date.getMonth() + 1} data-faith-season={hasIslamicSeason} style={themeStyle}>
+    <section className="me-plan-month-hero" data-month={date.getMonth() + 1} data-faith-season={hasIslamicSeason}>
       <div className="me-plan-month-hero-copy">
         <span>{view === 'year' ? 'YEAR AT A GLANCE' : 'MONTH ' + String(date.getMonth() + 1).padStart(2, '0') + ' / ' + date.getFullYear()}</span>
         <h2>{view === 'year' ? date.getFullYear() : date.toLocaleDateString('en-US', { month: 'long' })}<i>.</i></h2>
