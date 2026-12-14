@@ -394,7 +394,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
         </div>
       </header>
 
-      <div className="me-plan-day-panel-content">
+      <div className="me-plan-day-panel-content" data-has-observances={selectedEvents.length > 0}>
         <section className="me-plan-day-section me-plan-day-schedule">
           <header><h3>Your tasks</h3><span>{selectedItems.length}</span></header>
           {renderGroups(date, true)}

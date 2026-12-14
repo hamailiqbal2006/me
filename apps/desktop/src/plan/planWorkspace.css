@@ -378,7 +378,7 @@
 .me-plan-month-day[data-today=true] .me-plan-month-day-date{background:transparent;color:var(--me-vermilion);box-shadow:none}
 .me-plan-month-day[data-day-status=missed] .me-plan-month-day-date{color:var(--me-vermilion)}
 .me-plan-month-day[data-day-status=completed] .me-plan-month-day-date{color:var(--accent-complete)}
-.me-plan-month-day[data-selected=true] .me-plan-month-day-date{color:var(--me-vermilion)}
+.me-plan-month-day[data-selected=true]:not([data-day-status=completed]):not([data-day-status=missed]) .me-plan-month-day-date{color:var(--me-vermilion)}
 .me-plan-month-day-add{width:22px;height:22px;margin-left:auto;opacity:0}
 .me-plan-month-day:hover .me-plan-month-day-add,.me-plan-month-day-add:focus-visible{opacity:1}
 .me-plan-month-day-content{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0}
@@ -418,6 +418,7 @@
 .me-plan-round-add,.me-plan-day-close{width:30px;height:30px;display:grid;place-items:center;border:1px solid var(--border-hairline);border-radius:50%;background:transparent;color:var(--ink-secondary);cursor:pointer}
 .me-plan-round-add:hover,.me-plan-day-close:hover{background:var(--surface-interactive);color:var(--ink-primary)}
 .me-plan-day-panel-content{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(220px,.8fr);gap:30px;align-items:start}
+.me-plan-day-panel-content:not([data-has-observances=true]) .me-plan-day-schedule{grid-column:1/-1}
 .me-plan-day-section{min-width:0;padding:0;border:0}
 .me-plan-day-section>header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 9px;padding-bottom:8px;border-bottom:1px solid var(--border-hairline)}
 .me-plan-day-section>header h3{margin:0;color:var(--ink-primary);font:650 .86rem/1.2 var(--font-display)}
