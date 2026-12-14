@@ -4,6 +4,7 @@ import type { CalendarEvent, ExamResultRecord, LevelState, PrayerRecord, Task, T
 import { formatSecondsClock, resolveOverviewLearningAction } from '@me/learn';
 import { LearnWorkspace, type LearnNavigationRequest } from '../learn/LearnWorkspace';
 import { LinksWorkspace } from '../links/LinksWorkspace';
+import './todayWorkspace.css';
 import {
   clearYouTubeApiKey,
   getLearningStorageStatus,
@@ -738,7 +739,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         ) : (
         <>
         {/* REFINED HEADER: Live Local Date + TODAY. + Mineral Green XP Pill + Inbox Bell */}
-        <header className="me-today-header">
+        <header className="me-today-header me-day-header">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
               {todayDateLabel} · {featured.isLive ? 'Local library' : 'Sample schedule'}
@@ -830,21 +831,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
 
           {/* BALANCED ASYMMETRIC TWO-COLUMN COMPOSITION */}
           <ProgressiveReveal reduced={reducedMotion}>
-            <div className="me-today-columns">
+            <div className="me-today-columns me-day-layout" data-reduced-motion={reducedMotion}>
               {/* PRIMARY COLUMN: Learning Surface + Today's Schedule */}
               <div className="me-today-primary-col">
                 {/* DOMINANT ELECTRIC COBALT LEARNING SURFACE */}
                 <section
                   aria-label="Next learning session"
-                  style={{
-                    background: 'var(--me-cobalt)',
-                    color: '#FFFFFF',
-                    borderRadius: 'var(--radius-major)',
-                    padding: 'clamp(22px, 2.4vw, 30px)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '20px',
-                  }}
+                  className="me-day-featured"
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
                     <span
@@ -885,21 +878,22 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                     </MeTooltip>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '20px' }}>
+                  <div className="me-day-featured-content">
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <h2
                         className="type-workspace"
                         style={{
                           margin: 0,
                           color: '#FFFFFF',
-                          fontSize: 'clamp(1.75rem, 2.6vw, 2.35rem)',
+                          fontSize: 'clamp(1.85rem, 2.9vw, 2.65rem)',
+                          overflowWrap: 'anywhere',
                         }}
                       >
                         {featured.courseTitle}
                       </h2>
                       <div
                         className="type-body"
-                        style={{ color: 'rgba(255, 255, 255, 0.88)', marginTop: '6px', fontSize: '0.9375rem' }}
+                        style={{ color: 'rgba(255, 255, 255, 0.92)', marginTop: '10px', fontSize: '0.9375rem' }}
                       >
                         {featured.sessionProgressLabel} · {featured.remainingLabel}
                       </div>
@@ -910,6 +904,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       <m.button
                         type="button"
                         data-testid="today-hero-action-btn"
+                        className="me-day-learning-action"
                         aria-label={featured.hasCourse ? (featured as { actionLabel?: string }).actionLabel ?? 'Open session' : 'Add YouTube course'}
                         whileHover={reducedMotion ? undefined : { scale: 1.04 }}
                         whileTap={reducedMotion ? undefined : { scale: 0.94 }}
@@ -936,19 +931,6 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             }
                           );
                         }}
-                        style={{
-                          width: 54,
-                          height: 54,
-                          borderRadius: 'var(--radius-pill)',
-                          background: '#111111',
-                          color: '#FFFFFF',
-                          border: 'none',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          cursor: 'pointer',
-                          flexShrink: 0,
-                        }}
                       >
                         <AnimatePresence mode="wait" initial={false}>
                           <m.span
@@ -967,18 +949,29 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             />
                           </m.span>
                         </AnimatePresence>
+                        <span>{featured.isLive
+                          ? (featured as { actionLabel?: string }).actionLabel ?? 'Open session'
+                          : learningPlaying ? 'Pause' : 'Start session'}</span>
                       </m.button>
                     </MeTooltip>
                   </div>
 
-                  {/* Minimal Rounded Progress Indicator */}
-                  <AnimatedProgressTrack
-                    progress={featured.progressPercent}
-                    accent="#FFFFFF"
-                    trackBackground="rgba(17, 17, 17, 0.24)"
-                    height={6}
-                    reduced={reducedMotion}
-                  />
+                  {/* Course progress, using the existing learning data. */}
+                  <div className="me-day-featured-progress">
+                    {featured.hasCourse && (
+                      <div className="me-day-course-progress">
+                        <span>Course progress</span>
+                        <span>{Math.round(featured.progressPercent)}%</span>
+                      </div>
+                    )}
+                    <AnimatedProgressTrack
+                      progress={featured.progressPercent}
+                      accent="#FFFFFF"
+                      trackBackground="rgba(17, 17, 17, 0.24)"
+                      height={6}
+                      reduced={reducedMotion}
+                    />
+                  </div>
 
                   {/* Clean Secondary Expansion */}
                   <CollapsibleSurface expanded={sessionExpanded} reduced={reducedMotion}>
@@ -1033,43 +1026,33 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                 {/* TODAY'S SCHEDULE — Clean Chronological List + Compact Quick Add */}
                 <section
                   aria-label="Today's schedule"
-                  style={{
-                    background: 'var(--surface-elevated)',
-                    borderRadius: 'var(--radius-major)',
-                    padding: 'clamp(20px, 2.2vw, 26px)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '14px',
-                  }}
+                  className="me-day-schedule"
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h2 className="type-section" style={{ margin: 0 }}>
-                      Today's schedule
-                    </h2>
+                  <div className="me-day-schedule-heading">
+                    <div>
+                      <h2 className="type-workspace" style={{ margin: 0 }}>
+                        Today's schedule
+                      </h2>
+                      <p className="me-day-schedule-summary">{totalCount} {totalCount === 1 ? 'commitment' : 'commitments'} · {todayLearningTotalCount} learning {todayLearningTotalCount === 1 ? 'session' : 'sessions'}</p>
+                    </div>
 
                     <MeTooltip text={quickAddOpen ? 'Close quick add (Esc)' : 'Add task (N)'}>
                       <m.button
                         type="button"
                         aria-label={quickAddOpen ? 'Cancel adding task' : 'Add task'}
+                        className="me-day-add-task"
                         aria-expanded={quickAddOpen}
                         whileHover={reducedMotion ? undefined : { scale: 1.05 }}
                         whileTap={reducedMotion ? undefined : { scale: 0.93 }}
                         transition={ME_TRANSITION.snap}
                         onClick={() => setQuickAddOpen((v) => !v)}
                         style={{
-                          width: 34,
-                          height: 34,
-                          borderRadius: 'var(--radius-pill)',
                           background: quickAddOpen ? 'var(--surface-interactive)' : 'var(--me-vermilion)',
                           color: quickAddOpen ? 'var(--ink-primary)' : '#111111',
-                          border: 'none',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          cursor: 'pointer',
                         }}
                       >
                         <MeIcon name={quickAddOpen ? 'close' : 'add'} size={17} />
+                        <span>{quickAddOpen ? 'Cancel' : 'Add task'}</span>
                       </m.button>
                     </MeTooltip>
                   </div>
@@ -1169,7 +1152,14 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                   </CollapsibleSurface>
 
                   {/* Unboxed Chronological Schedule List (Unified Local Time Sort) */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div className="me-day-schedule-list">
+                    {totalCount > 0 ? (
+                      <div className="me-day-schedule-columns" aria-hidden="true">
+                        <span>Time</span><span /><span>Activity</span><span>Duration</span>
+                      </div>
+                    ) : (
+                      <p className="me-day-schedule-summary">Nothing scheduled for today.</p>
+                    )}
                     {(() => {
                       const parseClockMinutes = (hhmm: string): number => {
                         const [h, m] = hhmm.split(':').map(Number);
@@ -1245,20 +1235,11 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                               key={entry.key}
                               type="button"
                               onClick={() => openCourseOrLearn(ls.courseId, ls.sessionId, preferDest)}
-                              style={{
-                                display: 'grid',
-                                gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
-                                alignItems: 'center',
-                                gap: '12px',
-                                padding: '11px 12px',
-                                borderRadius: 'var(--radius-secondary)',
-                                background: 'var(--notif-tint-cobalt)',
-                                border: '1px solid rgba(66, 99, 235, 0.28)',
-                                textAlign: 'left',
-                                cursor: 'pointer',
-                              }}
+                              className="me-day-row me-day-learning-row"
+                              data-completed={ls.state === 'completed'}
+                              title={`${titleLabel} · ${rowSubLabel}`}
                             >
-                              <span className="type-timer" style={{ fontSize: '0.8rem', color: 'var(--accent-learn)' }}>
+                              <span className="type-timer me-day-time" style={{ color: ls.state === 'completed' ? 'var(--ink-muted)' : 'var(--accent-learn)' }}>
                                 {formatClock(ls.scheduledStartUtc)}
                               </span>
                               <span
@@ -1266,21 +1247,20 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                                   width: 22,
                                   height: 22,
                                   borderRadius: '8px',
-                                  background: ls.state === 'completed' ? 'var(--me-mineral)' : 'var(--me-cobalt)',
-                                  color: '#FFFFFF',
+                                  background: ls.state === 'completed' ? 'var(--surface-wash-complete)' : 'var(--notif-tint-cobalt)',
+                                  color: ls.state === 'completed' ? 'var(--accent-complete)' : 'var(--accent-learn)',
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
                                 }}
                               >
-                                <MeIcon name={ls.state === 'completed' ? 'complete' : 'learn'} size={13} color="#FFFFFF" />
+                                <MeIcon name={ls.state === 'completed' ? 'complete' : 'learn'} size={14} color={ls.state === 'completed' ? 'var(--accent-complete)' : 'var(--accent-learn)'} />
                               </span>
-                              <span style={{ minWidth: 0 }}>
-                                <span style={{ display: 'block', fontWeight: 600, fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {titleLabel} · {rowSubLabel}
-                                </span>
+                              <span className="me-day-row-copy">
+                                <span className="me-day-row-title">{titleLabel}</span>
+                                <span className="me-day-row-detail">{rowSubLabel}</span>
                               </span>
-                              <span className="type-mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+                              <span className="me-day-duration">
                                 {totalMin}m
                               </span>
                             </button>
@@ -1299,21 +1279,15 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             whileTap={!activeEnhanced ? undefined : { scale: 0.988 }}
                             transition={ME_TRANSITION.snap}
                             aria-pressed={done}
+                            className="me-day-row me-day-task-row"
+                            title={task.title}
+                            data-completed={done}
                             style={{
-                              display: 'grid',
-                              gridTemplateColumns: '54px 26px minmax(0, 1fr) auto',
-                              alignItems: 'center',
-                              gap: '12px',
-                              padding: '11px 12px',
-                              borderRadius: 'var(--radius-secondary)',
                               background: isJustCompleted
                                 ? 'var(--surface-wash-complete)'
                                 : isCurrent
                                 ? 'var(--surface-interactive)'
                                 : 'transparent',
-                              border: 'none',
-                              textAlign: 'left',
-                              cursor: 'pointer',
                               transition: !activeEnhanced
                                 ? 'none'
                                 : 'background-color 280ms ease',
@@ -1332,9 +1306,8 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             }}
                           >
                             <span
-                              className="type-timer"
+                              className="type-timer me-day-time"
                               style={{
-                                fontSize: '0.8rem',
                                 color: isCurrent
                                   ? 'var(--accent-action)'
                                   : done
@@ -1424,7 +1397,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                             </m.span>
 
                             <span
-                              className="type-body"
+                              className="type-body me-day-row-title"
                               style={{
                                 color: done ? 'var(--ink-muted)' : 'var(--ink-primary)',
                                 textDecoration: done ? 'line-through' : 'none',
@@ -1438,7 +1411,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                               {task.title}
                             </span>
 
-                            <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
+                            <span className="me-day-duration">
                               {task.estimatedMinutes}m
                             </span>
                           </m.button>
@@ -1454,6 +1427,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                 {/* DAILY PROGRESS — Prominent count, non-duplicated on-demand % tooltip, one-time All done. */}
                 <m.section
                   aria-label="Daily progress"
+                  className="me-day-progress-panel"
                   animate={
                     dailySurfaceFlash && activeEnhanced
                       ? { scale: [1, 1.014, 1] }
@@ -1462,20 +1436,12 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                   transition={{ duration: 0.36, ease: ME_EASING.editorial }}
                   style={{
                     background: dailySurfaceFlash ? 'var(--surface-wash-complete)' : 'var(--surface-elevated)',
-                    borderRadius: 'var(--radius-major)',
-                    padding: '22px 24px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '18px',
                     transition: !activeEnhanced ? 'none' : 'background-color 380ms ease',
                   }}
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    <span className="type-label" style={{ color: 'var(--ink-secondary)' }}>
-                      Daily progress
-                    </span>
-                    <div className="type-metric" style={{ fontSize: '2.45rem', color: 'var(--ink-primary)' }}>
+                    <h2 className="type-section me-day-panel-heading">Daily progress</h2>
+                    <div className="type-metric me-day-progress-count">
                       <AnimatedNumber value={completedCount} reduced={!activeEnhanced} />
                       <span style={{ color: 'var(--ink-muted)', fontWeight: 700 }}>/{totalCount}</span>
                     </div>
@@ -1490,8 +1456,11 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                         fontWeight: allCompleted ? 700 : 500,
                       }}
                     >
-                      {totalCount === 0 ? 'No tasks yet' : allCompleted ? 'All done.' : 'Completed'}
+                      {totalCount === 0 ? 'No tasks yet' : allCompleted ? 'All done.' : 'Completed today'}
                     </m.span>
+                    {totalCount > 0 && !allCompleted && (
+                      <span className="me-day-panel-caption">{totalCount - completedCount} remaining</span>
+                    )}
                   </div>
 
                   {/* Animated Circular Ring (percentage shown on hover/focus without visual duplication) */}
@@ -1588,32 +1557,20 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                 {/* FOCUS — Compact Independent Neutral Surface + Restrained Vermilion Action */}
                 <section
                   aria-label="Focus timer"
-                  style={{
-                    background: 'var(--surface-elevated)',
-                    borderRadius: 'var(--radius-major)',
-                    padding: '22px 24px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '14px',
-                  }}
+                  className="me-day-focus-panel"
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span
-                      className="type-label"
-                      style={{ color: 'var(--ink-secondary)', display: 'inline-flex', alignItems: 'center', gap: '7px' }}
-                    >
-                      <MeIcon name="focus" size={16} color="var(--accent-action)" />
+                    <h2 className="type-section me-day-panel-heading me-day-focus-heading">
+                      <MeIcon name="focus" size={17} color="var(--accent-action)" />
                       Focus
+                    </h2>
+                    <span className="me-day-panel-caption" style={{ color: focusRunning ? 'var(--accent-action)' : undefined }}>
+                      {focusRunning ? 'Active' : focusSeconds === 0 ? 'Finished' : focusModified ? 'Paused' : 'Ready'}
                     </span>
-                    {focusRunning && (
-                      <span className="type-caption" style={{ color: 'var(--accent-action)', fontWeight: 600 }}>
-                        Active
-                      </span>
-                    )}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '14px' }}>
-                    <div className="type-timer" style={{ fontSize: '2.5rem', color: 'var(--ink-primary)' }}>
+                    <div className="type-timer me-day-focus-clock">
                       {focusMins}:{focusSecs}
                     </div>
 
@@ -1690,21 +1647,23 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       </MeTooltip>
                     </div>
                   </div>
+                  <div className="me-day-focus-progress">
+                    <AnimatedProgressTrack
+                      progress={Math.min(100, Math.max(0, (1 - focusSeconds / (25 * 60)) * 100))}
+                      accent="var(--accent-action)"
+                      trackBackground="var(--surface-interactive)"
+                      height={4}
+                      reduced={reducedMotion}
+                    />
+                    <span className="me-day-panel-caption">25-minute focus session</span>
+                  </div>
                 </section>
 
                 {/* NEXT PRAYER — Compact Mineral-Tinted Surface (Non-Punitive, Demo Labeled) */}
                 {nextPrayer && (
                   <section
                     aria-label="Next prayer"
-                    style={{
-                      background: 'var(--surface-faith)',
-                      borderRadius: 'var(--radius-major)',
-                      padding: '20px 24px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '14px',
-                    }}
+                    className="me-day-prayer-panel"
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                       <div
