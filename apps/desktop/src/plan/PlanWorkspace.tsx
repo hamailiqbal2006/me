@@ -416,6 +416,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
     </aside>;
   };
 
+
   const renderMonthDay = (day: Date) => {
     const key = dateKey(day);
     const eventList = visibleEventsForDay(day);
@@ -424,8 +425,11 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
     const hijri = eventsSnapshot.hijriByDate[key];
     const selected = key === dateKey(date);
     const outside = day.getMonth() !== date.getMonth();
-    const visibleCount = Math.min(eventList.length, 2) + Math.min(dayItems.length, 2);
-    const hiddenCount = Math.max(0, eventList.length + dayItems.length - visibleCount);
+    const previews = [
+      ...eventList.map((event) => ({ type: 'event' as const, event })),
+      ...dayItems.map((item) => ({ type: 'activity' as const, item })),
+    ].slice(0, 2);
+    const hiddenCount = eventList.length + dayItems.length - previews.length;
     return <div
       key={key}
       className="me-plan-month-day"
@@ -442,23 +446,24 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
         <button type="button" className="me-plan-month-day-add" aria-label={'Add activity on ' + fullDate(day)} onClick={() => openForm(day)}>+</button>
       </div>
       <div className="me-plan-month-day-content">
-        {eventList.slice(0, 2).map((event) => <button type="button" className="me-plan-month-event" data-category={event.category} key={event.id} onClick={() => setDate(day)}>
-          <i /><span>{event.title}</span>
-        </button>)}
-        {dayItems.slice(0, 2).map((item) => <button
-          type="button"
-          className="me-plan-month-activity"
-          data-kind={item.courseId ? 'learning' : 'personal'}
-          data-completed={item.completed || item.state === 'completed'}
-          key={item.id}
-          onClick={() => item.courseId && item.sessionId ? onOpenLearning(item.courseId, item.sessionId, item.state) : edit(item)}
-        >
-          <i /><span>{timeLabel(item.startSec)} · {item.title}</span>
-        </button>)}
+        {previews.map((entry) => entry.type === 'event'
+          ? <button type="button" className="me-plan-month-event" data-category={entry.event.category} key={'event-' + entry.event.id} onClick={() => setDate(day)}>
+            <i /><span>{entry.event.title}</span>
+          </button>
+          : <button
+            type="button"
+            className="me-plan-month-activity"
+            data-kind={entry.item.courseId ? 'learning' : 'personal'}
+            data-completed={entry.item.completed || entry.item.state === 'completed'}
+            key={'activity-' + entry.item.id}
+            onClick={() => entry.item.courseId && entry.item.sessionId ? onOpenLearning(entry.item.courseId, entry.item.sessionId, entry.item.state) : edit(entry.item)}
+          >
+            <i /><span>{timeLabel(entry.item.startSec)} · {entry.item.title}</span>
+          </button>)}
         {hiddenCount > 0 && <span className="me-plan-month-more">+{hiddenCount} more</span>}
       </div>
-      {(conflicts > 0 || (eventList.length + dayItems.length === 0)) && <div className="me-plan-month-day-foot">
-        {conflicts > 0 ? <span className="me-plan-month-conflict">{conflicts} conflict{conflicts === 1 ? '' : 's'}</span> : <span className="me-plan-month-open">Open</span>}
+      {conflicts > 0 && <div className="me-plan-month-day-foot">
+        <span className="me-plan-month-conflict" title={conflicts + ' overlapping time slots'} aria-label={conflicts + ' overlapping time slots'}><MeIcon name="alert" size={11} /></span>
       </div>}
     </div>;
   };
@@ -520,6 +525,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
       <MeButton icon="add" onClick={() => openForm(date)}>Add activity</MeButton>
     </header>
 
+    <section className="me-plan-stage" aria-label="Calendar workspace">
     <section className="me-plan-toolbar" aria-label="Calendar controls">
       <div className="me-plan-period">
         <div className="me-plan-period-title">
@@ -547,9 +553,12 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
             <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)}>{mode === 'events' ? 'Events' : mode === 'year' ? 'Year' : mode.charAt(0).toUpperCase() + mode.slice(1)}</button>
           ))}
         </div>
-        <div className="me-plan-summary">
-          <span><strong>{items.length}</strong> scheduled <b>·</b> <strong>{learningCourseCount}</strong> learning courses <b>·</b> <strong>{completedCount}</strong> completed <b>·</b> <strong>{rangeEventCount}</strong> public dates</span>
-          <span>PKT · UTC+05</span>
+        <div className="me-plan-summary" aria-label="Schedule summary">
+          <span><strong>{items.length}</strong><small>scheduled</small></span>
+          <span><strong>{learningCourseCount}</strong><small>courses</small></span>
+          <span><strong>{completedCount}</strong><small>completed</small></span>
+          <span><strong>{rangeEventCount}</strong><small>public dates</small></span>
+          <span className="me-plan-timezone">PKT · UTC+05</span>
         </div>
       </div>
     </section>
@@ -565,15 +574,14 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
       </button>
     </div>
 
-    {overlappingGroups.length > 0 && !loading && <div className="me-plan-overlap-notice"><MeIcon name="alert" size={14} /><span><strong>{overlappingGroups.length} overlapping time slots</strong> · {overlapEventCount} commitments are involved. They remain unchanged.</span></div>}
-    {eventsSnapshot.warnings.length > 0 && <div className="me-plan-feed-warning"><span>Some event sources could not refresh. Saved event data is shown where available.</span><button type="button" onClick={() => void loadEvents(true)}>Retry</button></div>}
-    {error && <div className="me-plan-error" role="alert">{error}<MeButton size="sm" variant="secondary" onClick={() => void load()}>Retry schedule</MeButton></div>}
+    {(overlappingGroups.length > 0 || eventsSnapshot.warnings.length > 0 || error) && <div className="me-plan-status-row">
+      {overlappingGroups.length > 0 && !loading && <div className="me-plan-overlap-notice"><MeIcon name="alert" size={13} /><span><strong>{overlappingGroups.length} overlaps</strong><span className="me-plan-status-detail"> · {overlapEventCount} commitments</span></span></div>}
+      {eventsSnapshot.warnings.length > 0 && <div className="me-plan-feed-warning"><span>Some event sources are unavailable</span><button type="button" onClick={() => void loadEvents(true)}>Retry</button></div>}
+      {error && <div className="me-plan-error" role="alert">{error}<MeButton size="sm" variant="secondary" onClick={() => void load()}>Retry schedule</MeButton></div>}
+    </div>}
 
     {view === 'month' && <main className="me-plan-calendar-surface" aria-label="Monthly calendar">
-      <header className="me-plan-calendar-topline">
-        <div><span>MONTH OVERVIEW</span><strong>{date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</strong></div>
-        <div className="me-plan-calendar-context"><span>{monthTheme.label}</span><small>{monthTheme.note}</small></div>
-      </header>
+      <div className="me-plan-calendar-kicker"><span>MONTHLY OVERVIEW</span><span>{monthTheme.note}</span></div>
       <div className="me-plan-month-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => <span key={label}>{label}</span>)}</div>
       {loading ? <div className="me-plan-loading" role="status">Loading your schedule…</div> : <div className="me-plan-month-grid">{days.map(renderMonthDay)}</div>}
       <footer className="me-plan-calendar-legend">
@@ -620,6 +628,8 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
         </footer>
       </main>
     </div>}
+
+    </section>
 
     <section className="me-plan-selected-day" aria-label="Selected date details">
       {renderDayPanel(true)}
