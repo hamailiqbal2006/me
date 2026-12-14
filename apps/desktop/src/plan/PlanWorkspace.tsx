@@ -220,7 +220,6 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
 
   const openForm = (day: Date) => {
     setDate(day);
-    setSelectedDayOpen(true);
     setForm(defaults(day));
     setFormError('');
     setAlternatives([]);
@@ -327,9 +326,6 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   const selectedEvents = visibleEventsForDay(date);
   const selectedCompleted = selectedItems.filter((item) => item.completed || item.state === 'completed').length;
   const selectedMissed = selectedItems.filter((item) => statusOf(item, now) === 'Missed').length;
-  const syncLabel = eventLoading ? 'Updating event feeds' : eventsSnapshot.lastSyncedAt
-    ? (eventsSnapshot.stale ? 'Saved event data' : 'Event feeds synced')
-    : 'Event feeds not synced';
   const syncTime = eventsSnapshot.lastSyncedAt
     ? new Date(eventsSnapshot.lastSyncedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
     : '';
