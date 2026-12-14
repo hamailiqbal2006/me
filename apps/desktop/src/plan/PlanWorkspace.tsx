@@ -101,7 +101,13 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
     const request = ++eventRequestRef.current;
     setEventLoading(true);
     try {
-      const next = await loadPlanCalendarEvents(weekFirst, addDays(weekFirst, 35), force);
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const selectedEnd = addDays(weekFirst, 35);
+      const currentEnd = addDays(todayStart, 35);
+      const rangeStart = weekFirst < todayStart ? weekFirst : todayStart;
+      const rangeEnd = selectedEnd > currentEnd ? selectedEnd : currentEnd;
+      const next = await loadPlanCalendarEvents(rangeStart, rangeEnd, force);
       if (request === eventRequestRef.current) setEventsSnapshot(next);
     } catch {
       if (request === eventRequestRef.current) {
@@ -421,7 +427,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
 
       <div className="me-plan-flow-layout">
         <main className="me-plan-flow-primary">
-          <section className="me-plan-flow-day">
+          <section className="me-plan-flow-agenda">
             <header className="me-plan-flow-day-head">
               <div>
                 <span className="me-plan-eyebrow">{selectedIsToday ? 'TODAY' : 'DAILY PLAN'}</span>
@@ -512,7 +518,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
           <section className="me-plan-flow-card" aria-label="Upcoming commitments">
             <div className="me-plan-flow-card-head">
               <span className="me-plan-eyebrow">COMING UP</span>
-              <span className="me-plan-flow-card-period">NEXT 35 DAYS</span>
+              <span className="me-plan-flow-card-period">IN THIS VIEW</span>
             </div>
             {upcomingItems.length
               ? <div className="me-plan-upcoming-list">{upcomingItems.map(renderUpcomingItem)}</div>
