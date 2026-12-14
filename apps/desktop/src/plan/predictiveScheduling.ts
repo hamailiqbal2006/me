@@ -259,8 +259,17 @@ export function buildPredictiveSchedule(
   for (const candidate of candidateSlots) {
     if (seenDays.has(candidate.dateKey)) continue;
     seenDays.add(candidate.dateKey);
-    const { rankScore: _rankScore, dayIndex: _dayIndex, ...slot } = candidate;
-    slots.push(slot);
+    slots.push({
+      startSec: candidate.startSec,
+      endSec: candidate.endSec,
+      dateKey: candidate.dateKey,
+      dayLabel: candidate.dayLabel,
+      timeLabel: candidate.timeLabel,
+      durationMinutes: candidate.durationMinutes,
+      score: candidate.score,
+      evidence: candidate.evidence,
+      reason: candidate.reason,
+    });
     if (slots.length >= MAX_SUGGESTIONS) break;
   }
 
