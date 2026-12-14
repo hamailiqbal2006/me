@@ -20,6 +20,7 @@ import {
   listLinksWorkspace,
   openExternalLink,
   refreshLinkIcon,
+  reorderSavedLinks,
   renameLinkCategory,
   suggestWebsiteNameFromUrl,
   toUserFriendlyError,
@@ -91,6 +92,9 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
   // Failed image fallback tracking for individual links in runtime
   const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
   const [hoveredLinkId, setHoveredLinkId] = useState<string | null>(null);
+  const [draggedLinkId, setDraggedLinkId] = useState<string | null>(null);
+  const [dropTargetLinkId, setDropTargetLinkId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   const loadWorkspace = useCallback(async (preferredCategoryId?: string) => {
     setLoadError(null);
@@ -135,7 +139,9 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
 
   const categoryLinks = useMemo(() => {
     if (!selectedCategory) return [];
-    return links.filter((l) => l.categoryId === selectedCategory.id);
+    return links
+      .filter((l) => l.categoryId === selectedCategory.id)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
   }, [links, selectedCategory]);
 
   const triggerBackgroundIconFetch = useCallback(
@@ -384,6 +390,90 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
         durationMs: 3600,
         recordInCentre: false,
       });
+    }
+  };
+
+  const handleLinkDragStart = (
+    event: React.DragEvent<HTMLDivElement>,
+    linkId: string
+  ) => {
+    if (reordering) {
+      event.preventDefault();
+      return;
+    }
+    setDraggedLinkId(linkId);
+    setDropTargetLinkId(null);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', linkId);
+  };
+
+  const handleLinkDragOver = (
+    event: React.DragEvent<HTMLDivElement>,
+    targetLinkId: string
+  ) => {
+    if (!draggedLinkId || draggedLinkId === targetLinkId || reordering) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDropTargetLinkId(targetLinkId);
+  };
+
+  const clearLinkDragState = () => {
+    setDraggedLinkId(null);
+    setDropTargetLinkId(null);
+  };
+
+  const handleLinkDrop = async (
+    event: React.DragEvent<HTMLDivElement>,
+    targetLinkId: string
+  ) => {
+    event.preventDefault();
+    const sourceLinkId = draggedLinkId ?? event.dataTransfer.getData('text/plain');
+    const sourceIndex = categoryLinks.findIndex((link) => link.id === sourceLinkId);
+    const targetIndex = categoryLinks.findIndex((link) => link.id === targetLinkId);
+    clearLinkDragState();
+
+    if (
+      !selectedCategory ||
+      !sourceLinkId ||
+      sourceIndex < 0 ||
+      targetIndex < 0 ||
+      sourceIndex === targetIndex ||
+      reordering
+    ) {
+      return;
+    }
+
+    const reordered = [...categoryLinks];
+    const [moved] = reordered.splice(sourceIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    const normalizedOrder = reordered.map((link, index) => ({
+      ...link,
+      sortOrder: (index + 1) * 10,
+    }));
+    const byId = new Map(normalizedOrder.map((link) => [link.id, link]));
+    setLinks((previous) => previous.map((link) => byId.get(link.id) ?? link));
+    setReordering(true);
+
+    try {
+      await reorderSavedLinks(
+        selectedCategory.id,
+        normalizedOrder.map((link) => link.id)
+      );
+    } catch (err) {
+      await loadWorkspace(selectedCategory.id);
+      onNotify?.(
+        'warning',
+        'Could not save website order.',
+        toUserFriendlyError(err),
+        {
+          dedupeKey: 'links:reorder:error',
+          durationMs: 3600,
+          recordInCentre: false,
+        }
+      );
+    } finally {
+      setReordering(false);
+      clearLinkDragState();
     }
   };
 
@@ -651,8 +741,8 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
             data-testid="links-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(156px, 1fr))',
-              gap: '26px 20px',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(124px, 136px))',
+              gap: '28px 8px',
               alignItems: 'start',
             }}
           >
@@ -660,10 +750,19 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
               const showRealIcon = Boolean(link.iconDataUrl) && !brokenImageIds[link.id];
               const badge = getFallbackMonogramBadge(link.domain, link.name);
               const isHovered = hoveredLinkId === link.id;
+              const isDragging = draggedLinkId === link.id;
+              const isDropTarget = dropTargetLinkId === link.id && !isDragging;
               return (
                 <div
                   key={link.id}
                   data-testid={`link-item-${link.id}`}
+                  draggable={!reordering}
+                  title={`Drag to reorder ${link.name}`}
+                  aria-label={`Drag ${link.name} to change its position`}
+                  onDragStart={(event) => handleLinkDragStart(event, link.id)}
+                  onDragOver={(event) => handleLinkDragOver(event, link.id)}
+                  onDrop={(event) => void handleLinkDrop(event, link.id)}
+                  onDragEnd={clearLinkDragState}
                   onMouseEnter={() => setHoveredLinkId(link.id)}
                   onMouseLeave={() => setHoveredLinkId((curr) => (curr === link.id ? null : curr))}
                   style={{
@@ -673,8 +772,14 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                     alignItems: 'flex-start',
                     padding: '8px 6px',
                     borderRadius: '18px',
-                    transition: reducedMotion ? 'none' : 'background-color 140ms ease',
-                    background: isHovered ? 'var(--surface-elevated)' : 'transparent',
+                    cursor: reordering ? 'wait' : isDragging ? 'grabbing' : 'grab',
+                    opacity: isDragging ? 0.46 : 1,
+                    transform: isDropTarget && !reducedMotion ? 'translateY(-2px)' : 'none',
+                    transition: reducedMotion
+                      ? 'none'
+                      : 'background-color 140ms ease, opacity 140ms ease, transform 140ms ease',
+                    background:
+                      isDropTarget || isHovered ? 'var(--surface-elevated)' : 'transparent',
                   }}
                 >
                   {/* Hover / Focus-Visible Action Controls */}
@@ -827,7 +932,7 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
-                          maxWidth: '144px',
+                          maxWidth: '124px',
                         }}
                       >
                         {link.domain}

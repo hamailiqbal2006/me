@@ -24,6 +24,7 @@ export interface SavedLink {
   readonly name: string;
   readonly url: string;
   readonly domain: string;
+  readonly sortOrder: number;
   readonly iconPath: string | null;
   readonly iconMime: string | null;
   readonly iconStatus: LinkIconStatus;
@@ -46,6 +47,19 @@ async function tauriInvoke<T>(command: string, args?: Record<string, unknown>): 
 
 export async function listLinksWorkspace(): Promise<LinksWorkspaceData> {
   return tauriInvoke<LinksWorkspaceData>('list_links_workspace');
+}
+
+export async function reorderSavedLinks(
+  categoryId: string,
+  orderedLinkIds: string[]
+): Promise<void> {
+  return tauriInvoke<void>('reorder_saved_links', {
+    input: {
+      categoryId,
+      orderedLinkIds,
+      nowUtc: new Date().toISOString(),
+    },
+  });
 }
 
 export async function createLinkCategory(name: string): Promise<LinkCategory> {

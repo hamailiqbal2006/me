@@ -28,7 +28,8 @@ use learn_store::{
 };
 use links_store::{
     AddSavedLinkInput, CreateLinkCategoryInput, DeleteLinkCategoryInput, LinkCategoryDto,
-    LinksWorkspaceDto, RenameLinkCategoryInput, SavedLinkDto, UpdateSavedLinkInput,
+    LinksWorkspaceDto, RenameLinkCategoryInput, ReorderSavedLinksInput, SavedLinkDto,
+    UpdateSavedLinkInput,
 };
 use local_ai::{GroundedPassageInput, LocalAiManager, LocalLlmGenerationResult};
 use youtube_meta::{ApiKeyTestResult, YouTubeCaptionProbeResult, YouTubeMetadataResponse};
@@ -519,6 +520,14 @@ fn list_links_workspace(state: State<'_, AppLearningState>) -> Result<LinksWorks
 }
 
 #[tauri::command]
+fn reorder_saved_links(
+    state: State<'_, AppLearningState>,
+    input: ReorderSavedLinksInput,
+) -> Result<(), String> {
+    links_store::reorder_saved_links(&state.store, input)
+}
+
+#[tauri::command]
 fn create_link_category(
     state: State<'_, AppLearningState>,
     input: CreateLinkCategoryInput,
@@ -709,6 +718,7 @@ pub fn run() {
             fetch_teaching_reference,
             cancel_local_llm_generation,
             list_links_workspace,
+            reorder_saved_links,
             create_link_category,
             rename_link_category,
             delete_link_category,

@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - fix/phase-03.1.4-learning-integrity
+      - feat/me-links
   pull_request:
     branches: [main]
   workflow_dispatch:

@@ -36,6 +36,7 @@ pub struct SavedLinkDto {
     pub name: String,
     pub url: String,
     pub domain: String,
+    pub sort_order: i64,
     pub icon_path: Option<String>,
     pub icon_mime: Option<String>,
     pub icon_status: String,
@@ -90,6 +91,14 @@ pub struct UpdateSavedLinkInput {
     pub category_id: String,
     pub name: String,
     pub url: String,
+    pub now_utc: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderSavedLinksInput {
+    pub category_id: String,
+    pub ordered_link_ids: Vec<String>,
     pub now_utc: Option<String>,
 }
 
@@ -1284,9 +1293,9 @@ fn link_from_row(
     r: &rusqlite::Row<'_>,
     icon_dir: &Path,
 ) -> rusqlite::Result<SavedLinkDto> {
-    let icon_path: Option<String> = r.get(5)?;
-    let icon_mime: Option<String> = r.get(6)?;
-    let icon_status: String = r.get(7)?;
+    let icon_path: Option<String> = r.get(6)?;
+    let icon_mime: Option<String> = r.get(7)?;
+    let icon_status: String = r.get(8)?;
     let icon_data_url = read_icon_data_url(icon_dir, icon_path.as_deref(), icon_mime.as_deref());
     Ok(SavedLinkDto {
         id: r.get(0)?,
@@ -1294,12 +1303,13 @@ fn link_from_row(
         name: r.get(2)?,
         url: r.get(3)?,
         domain: r.get(4)?,
+        sort_order: r.get(5)?,
         icon_path,
         icon_mime,
         icon_status,
         icon_data_url,
-        created_at_utc: r.get(8)?,
-        updated_at_utc: r.get(9)?,
+        created_at_utc: r.get(9)?,
+        updated_at_utc: r.get(10)?,
     })
 }
 
@@ -1309,7 +1319,7 @@ fn get_link_by_id_inner(
     link_id: &str,
 ) -> Result<SavedLinkDto, String> {
     conn.query_row(
-        "SELECT id, category_id, name, url, domain, icon_path, icon_mime, icon_status, created_at_utc, updated_at_utc
+        "SELECT id, category_id, name, url, domain, sort_order, icon_path, icon_mime, icon_status, created_at_utc, updated_at_utc
          FROM saved_links
          WHERE id = ?1;",
         params![link_id],
@@ -1325,9 +1335,9 @@ pub fn list_links_workspace(store: &LearningStore) -> Result<LinksWorkspaceDto, 
     let categories = list_categories_inner(&conn)?;
     let mut stmt = conn
         .prepare(
-            "SELECT id, category_id, name, url, domain, icon_path, icon_mime, icon_status, created_at_utc, updated_at_utc
+            "SELECT id, category_id, name, url, domain, sort_order, icon_path, icon_mime, icon_status, created_at_utc, updated_at_utc
              FROM saved_links
-             ORDER BY LOWER(name) ASC, created_at_utc DESC;",
+             ORDER BY category_id ASC, sort_order ASC, LOWER(name) ASC, created_at_utc DESC;",
         )
         .map_err(|e| format!("Failed preparing saved links query: {e}"))?;
     let rows = stmt
@@ -1338,6 +1348,70 @@ pub fn list_links_workspace(store: &LearningStore) -> Result<LinksWorkspaceDto, 
         links.push(r.map_err(|e| format!("Failed reading saved link row: {e}"))?);
     }
     Ok(LinksWorkspaceDto { categories, links })
+}
+
+pub fn reorder_saved_links(
+    store: &LearningStore,
+    input: ReorderSavedLinksInput,
+) -> Result<(), String> {
+    let _guard = store.lock.lock().map_err(|_| "LearningStore lock poisoned")?;
+    let now = now_utc_iso(input.now_utc.as_deref());
+    let mut conn = store.open_conn()?;
+
+    let category_exists: Option<String> = conn
+        .query_row(
+            "SELECT id FROM link_categories WHERE id = ?1;",
+            params![input.category_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("Failed checking link category: {e}"))?;
+    if category_exists.is_none() {
+        return Err("Selected category does not exist.".to_string());
+    }
+
+    let existing_ids = {
+        let mut stmt = conn
+            .prepare("SELECT id FROM saved_links WHERE category_id = ?1;")
+            .map_err(|e| format!("Failed preparing category link order: {e}"))?;
+        let rows = stmt
+            .query_map(params![input.category_id], |r| r.get::<_, String>(0))
+            .map_err(|e| format!("Failed reading category link order: {e}"))?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row.map_err(|e| format!("Failed reading saved link ID: {e}"))?);
+        }
+        ids
+    };
+
+    let expected: HashSet<String> = existing_ids.into_iter().collect();
+    let received: HashSet<String> = input.ordered_link_ids.iter().cloned().collect();
+    if expected != received || received.len() != input.ordered_link_ids.len() {
+        return Err(
+            "The reorder request must contain every saved link in this category exactly once."
+                .to_string(),
+        );
+    }
+
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed starting link reorder transaction: {e}"))?;
+    for (index, link_id) in input.ordered_link_ids.iter().enumerate() {
+        let sort_order = ((index as i64) + 1) * 10;
+        let changed = tx
+            .execute(
+                "UPDATE saved_links SET sort_order = ?1, updated_at_utc = ?2
+                 WHERE id = ?3 AND category_id = ?4;",
+                params![sort_order, now, link_id, input.category_id],
+            )
+            .map_err(|e| format!("Failed updating saved link order: {e}"))?;
+        if changed != 1 {
+            return Err("A saved link changed while its order was being updated.".to_string());
+        }
+    }
+    tx.commit()
+        .map_err(|e| format!("Failed committing link order: {e}"))?;
+    Ok(())
 }
 
 pub fn create_link_category(
@@ -1569,12 +1643,20 @@ pub fn add_saved_link(
         _ => (None, None, None, "pending".to_string()),
     };
 
+    let next_sort_order: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), 0) + 10 FROM saved_links WHERE category_id = ?1;",
+            params![input.category_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("Failed determining saved link position: {e}"))?;
+
     let id = generate_id("lnk", &parsed.normalized_url);
     conn.execute(
         "INSERT INTO saved_links (
-            id, category_id, name, url, normalized_url, domain,
+            id, category_id, name, url, normalized_url, domain, sort_order,
             icon_path, icon_mime, icon_source_url, icon_status, created_at_utc, updated_at_utc
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12);",
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13);",
         params![
             id,
             input.category_id,
@@ -1582,6 +1664,7 @@ pub fn add_saved_link(
             parsed.canonical_url,
             parsed.normalized_url,
             parsed.display_domain,
+            next_sort_order,
             icon_path,
             icon_mime,
             icon_source_url,
@@ -1606,11 +1689,11 @@ pub fn update_saved_link(
     let conn = store.open_conn()?;
     let icon_dir = links_icon_dir(store);
 
-    let prev_domain: String = conn
+    let (prev_domain, prev_category_id, prev_sort_order): (String, String, i64) = conn
         .query_row(
-            "SELECT domain FROM saved_links WHERE id = ?1;",
+            "SELECT domain, category_id, sort_order FROM saved_links WHERE id = ?1;",
             params![input.link_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(|_| "Saved link not found.".to_string())?;
 
@@ -1625,6 +1708,17 @@ pub fn update_saved_link(
     if cat_exists.is_none() {
         return Err("Selected category does not exist.".to_string());
     }
+
+    let next_sort_order = if prev_category_id == input.category_id {
+        prev_sort_order
+    } else {
+        conn.query_row(
+            "SELECT COALESCE(MAX(sort_order), 0) + 10 FROM saved_links WHERE category_id = ?1;",
+            params![input.category_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("Failed determining destination link position: {e}"))?
+    };
 
     let dup: Option<String> = conn
         .query_row(
@@ -1659,8 +1753,9 @@ pub fn update_saved_link(
         conn.execute(
             "UPDATE saved_links
              SET category_id = ?1, name = ?2, url = ?3, normalized_url = ?4, domain = ?5,
-                 icon_path = ?6, icon_mime = ?7, icon_source_url = ?8, icon_status = ?9, updated_at_utc = ?10
-             WHERE id = ?11;",
+                 icon_path = ?6, icon_mime = ?7, icon_source_url = ?8, icon_status = ?9,
+                 sort_order = ?10, updated_at_utc = ?11
+             WHERE id = ?12;",
             params![
                 input.category_id,
                 clean_name,
@@ -1671,6 +1766,7 @@ pub fn update_saved_link(
                 icon_mime,
                 icon_source_url,
                 icon_status,
+                next_sort_order,
                 now,
                 input.link_id
             ],
@@ -1679,13 +1775,15 @@ pub fn update_saved_link(
     } else {
         conn.execute(
             "UPDATE saved_links
-             SET category_id = ?1, name = ?2, url = ?3, normalized_url = ?4, updated_at_utc = ?5
-             WHERE id = ?6;",
+             SET category_id = ?1, name = ?2, url = ?3, normalized_url = ?4,
+                 sort_order = ?5, updated_at_utc = ?6
+             WHERE id = ?7;",
             params![
                 input.category_id,
                 clean_name,
                 parsed.canonical_url,
                 parsed.normalized_url,
+                next_sort_order,
                 now,
                 input.link_id
             ],
@@ -1920,6 +2018,100 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let store = LearningStore::new(&dir);
         (dir, store)
+    }
+
+    #[test]
+    fn reorders_saved_links_persistently_and_rejects_incomplete_or_cross_category_orders() {
+        let (dir, store) = test_store("reorder");
+
+        let first = add_saved_link(
+            &store,
+            AddSavedLinkInput {
+                category_id: "cat_entertainment".into(),
+                name: "Alpha".into(),
+                url: "https://alpha.example.com".into(),
+                now_utc: Some("2026-12-14T10:00:00Z".into()),
+            },
+        )
+        .unwrap();
+        let second = add_saved_link(
+            &store,
+            AddSavedLinkInput {
+                category_id: "cat_entertainment".into(),
+                name: "Bravo".into(),
+                url: "https://bravo.example.com".into(),
+                now_utc: Some("2026-12-14T10:01:00Z".into()),
+            },
+        )
+        .unwrap();
+        let third = add_saved_link(
+            &store,
+            AddSavedLinkInput {
+                category_id: "cat_entertainment".into(),
+                name: "Charlie".into(),
+                url: "https://charlie.example.com".into(),
+                now_utc: Some("2026-12-14T10:02:00Z".into()),
+            },
+        )
+        .unwrap();
+        let work_link = add_saved_link(
+            &store,
+            AddSavedLinkInput {
+                category_id: "cat_work".into(),
+                name: "Work".into(),
+                url: "https://work.example.com".into(),
+                now_utc: Some("2026-12-14T10:03:00Z".into()),
+            },
+        )
+        .unwrap();
+
+        let desired = vec![third.id.clone(), first.id.clone(), second.id.clone()];
+        reorder_saved_links(
+            &store,
+            ReorderSavedLinksInput {
+                category_id: "cat_entertainment".into(),
+                ordered_link_ids: desired.clone(),
+                now_utc: Some("2026-12-14T10:04:00Z".into()),
+            },
+        )
+        .unwrap();
+
+        let workspace = list_links_workspace(&store).unwrap();
+        let entertainment: Vec<&SavedLinkDto> = workspace
+            .links
+            .iter()
+            .filter(|link| link.category_id == "cat_entertainment")
+            .collect();
+        assert_eq!(
+            entertainment.iter().map(|link| link.id.clone()).collect::<Vec<_>>(),
+            desired
+        );
+        assert_eq!(
+            entertainment.iter().map(|link| link.sort_order).collect::<Vec<_>>(),
+            vec![10, 20, 30]
+        );
+
+        assert!(reorder_saved_links(
+            &store,
+            ReorderSavedLinksInput {
+                category_id: "cat_entertainment".into(),
+                ordered_link_ids: vec![third.id.clone(), third.id.clone(), second.id.clone()],
+                now_utc: None,
+            },
+        )
+        .is_err());
+
+        assert!(reorder_saved_links(
+            &store,
+            ReorderSavedLinksInput {
+                category_id: "cat_entertainment".into(),
+                ordered_link_ids: vec![work_link.id, first.id, second.id],
+                now_utc: None,
+            },
+        )
+        .is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

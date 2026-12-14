@@ -4931,7 +4931,7 @@ pub(crate) mod tests {
         assert_eq!(agg.notes.len(), 1);
         assert_eq!(agg.notes[0].title, "Async Note");
 
-        // Verify encrypted pre-migration backup exists and schema reached v4 cleanly
+        // Verify encrypted pre-migration backup exists and schema reached v7 cleanly
         let backups: Vec<_> = fs::read_dir(dir.join("backups")).unwrap().collect();
         assert!(!backups.is_empty());
         drop(store);
@@ -4941,7 +4941,7 @@ pub(crate) mod tests {
         let max_ver: i64 = verify_conn
             .query_row("SELECT MAX(version) FROM schema_migrations;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(max_ver, 6);
+        assert_eq!(max_ver, 7);
         let cat_count: i64 = verify_conn
             .query_row("SELECT COUNT(*) FROM link_categories;", [], |r| r.get(0))
             .unwrap();
