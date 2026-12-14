@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getFallbackMonogramBadge,
+  moveLinkToPosition,
   suggestWebsiteNameFromUrl,
   validateLinkUrlClient,
 } from '../src/links/linksHelpers.ts';
@@ -31,4 +32,14 @@ test('suggestWebsiteNameFromUrl suggests recognizable editable titles and monogr
   const b = getFallbackMonogramBadge('github.com', 'GitHub');
   assert.deepEqual(a, b);
   assert.equal(a.letter, 'G');
+});
+
+test('moves links in both directions without mutating the existing order', () => {
+  const links = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.deepEqual(moveLinkToPosition(links, 'c', 'a')?.map(x => x.id), ['c', 'a', 'b']);
+  assert.deepEqual(moveLinkToPosition(links, 'a', 'c')?.map(x => x.id), ['b', 'c', 'a']);
+  assert.deepEqual(links.map(x => x.id), ['a', 'b', 'c']);
+  assert.equal(moveLinkToPosition(links, 'a', 'a'), null);
+  assert.equal(moveLinkToPosition(links, 'missing', 'a'), null);
+  assert.equal(moveLinkToPosition(links, 'a', 'missing'), null);
 });

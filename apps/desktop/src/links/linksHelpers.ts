@@ -82,3 +82,16 @@ export function getFallbackMonogramBadge(domain: string, name: string): {
   const palette = FALLBACK_INK_PALETTE[h % FALLBACK_INK_PALETTE.length];
   return { letter: ch, ...palette };
 }
+
+/** Move an item to another item's original position without mutating the input. */
+export function moveLinkToPosition<T extends { readonly id: string }>(
+  items: readonly T[], sourceId: string, targetId: string
+): T[] | null {
+  const from = items.findIndex((item) => item.id === sourceId);
+  const to = items.findIndex((item) => item.id === targetId);
+  if (from < 0 || to < 0 || from === to) return null;
+  const next = [...items];
+  const moved = next.splice(from, 1)[0]!;
+  next.splice(to, 0, moved);
+  return next;
+}

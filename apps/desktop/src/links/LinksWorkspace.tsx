@@ -11,6 +11,7 @@ import {
   ProgressiveReveal,
 } from '../motion/MotionPrimitives';
 import { ME_TRANSITION } from '../motion/tokens';
+import { moveLinkToPosition } from './linksHelpers';
 import {
   addSavedLink,
   createLinkCategory,
@@ -95,6 +96,15 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
   const [draggedLinkId, setDraggedLinkId] = useState<string | null>(null);
   const [dropTargetLinkId, setDropTargetLinkId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
+  const reorderBusyRef = useRef(false);
+  const pointerDragRef = useRef<{
+    id: string;
+    pointerId: number;
+    x: number;
+    y: number;
+    active: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const loadWorkspace = useCallback(async (preferredCategoryId?: string) => {
     setLoadError(null);
@@ -393,88 +403,95 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
     }
   };
 
-  const handleLinkDragStart = (
-    event: React.DragEvent<HTMLDivElement>,
-    linkId: string
-  ) => {
-    if (reordering) {
-      event.preventDefault();
-      return;
-    }
-    setDraggedLinkId(linkId);
-    setDropTargetLinkId(null);
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', linkId);
-  };
-
-  const handleLinkDragOver = (
-    event: React.DragEvent<HTMLDivElement>,
-    targetLinkId: string
-  ) => {
-    if (!draggedLinkId || draggedLinkId === targetLinkId || reordering) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    setDropTargetLinkId(targetLinkId);
-  };
-
   const clearLinkDragState = () => {
+    pointerDragRef.current = null;
     setDraggedLinkId(null);
     setDropTargetLinkId(null);
   };
 
-  const handleLinkDrop = async (
-    event: React.DragEvent<HTMLDivElement>,
-    targetLinkId: string
-  ) => {
-    event.preventDefault();
-    const sourceLinkId = draggedLinkId ?? event.dataTransfer.getData('text/plain');
-    const sourceIndex = categoryLinks.findIndex((link) => link.id === sourceLinkId);
-    const targetIndex = categoryLinks.findIndex((link) => link.id === targetLinkId);
-    clearLinkDragState();
+  const linkAtPoint = (x: number, y: number): string | null => {
+    const tile = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-link-id]');
+    const id = tile?.dataset.linkId;
+    return id && categoryLinks.some((link) => link.id === id) ? id : null;
+  };
 
-    if (
-      !selectedCategory ||
-      !sourceLinkId ||
-      sourceIndex < 0 ||
-      targetIndex < 0 ||
-      sourceIndex === targetIndex ||
-      reordering
-    ) {
-      return;
-    }
+  const saveLinkOrder = async (sourceId: string, targetId: string) => {
+    if (!selectedCategory || reorderBusyRef.current) return;
+    const reordered = moveLinkToPosition(categoryLinks, sourceId, targetId);
+    if (!reordered) return;
 
-    const reordered = [...categoryLinks];
-    const [moved] = reordered.splice(sourceIndex, 1);
-    reordered.splice(targetIndex, 0, moved);
-    const normalizedOrder = reordered.map((link, index) => ({
-      ...link,
-      sortOrder: (index + 1) * 10,
-    }));
-    const byId = new Map(normalizedOrder.map((link) => [link.id, link]));
-    setLinks((previous) => previous.map((link) => byId.get(link.id) ?? link));
+    const categoryId = selectedCategory.id;
+    const previousOrder = new Map(categoryLinks.map((link) => [link.id, link.sortOrder]));
+    const nextOrder = new Map(reordered.map((link, index) => [link.id, (index + 1) * 10]));
+    reorderBusyRef.current = true;
     setReordering(true);
+    setLinks((previous) => previous.map((link) =>
+      nextOrder.has(link.id) ? { ...link, sortOrder: nextOrder.get(link.id)! } : link
+    ));
 
     try {
-      await reorderSavedLinks(
-        selectedCategory.id,
-        normalizedOrder.map((link) => link.id)
-      );
+      await reorderSavedLinks(categoryId, reordered.map((link) => link.id));
     } catch (err) {
-      await loadWorkspace(selectedCategory.id);
-      onNotify?.(
-        'warning',
-        'Could not save website order.',
-        toUserFriendlyError(err),
-        {
-          dedupeKey: 'links:reorder:error',
-          durationMs: 3600,
-          recordInCentre: false,
-        }
-      );
+      setLinks((previous) => previous.map((link) =>
+        previousOrder.has(link.id) ? { ...link, sortOrder: previousOrder.get(link.id)! } : link
+      ));
+      onNotify?.('warning', 'Could not save website order.', toUserFriendlyError(err), {
+        dedupeKey: 'links:reorder:error',
+        durationMs: 3600,
+        recordInCentre: false,
+      });
     } finally {
+      reorderBusyRef.current = false;
       setReordering(false);
-      clearLinkDragState();
     }
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLButtonElement>, id: string) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClickRef.current = false;
+    if (categoryLinks.length < 2 || reorderBusyRef.current) return;
+    pointerDragRef.current = {
+      id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = pointerDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+    if (!drag.active) {
+      drag.active = true;
+      suppressClickRef.current = true;
+      setDraggedLinkId(drag.id);
+    }
+    const targetId = linkAtPoint(event.clientX, event.clientY);
+    setDropTargetLinkId(targetId === drag.id ? null : targetId);
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = pointerDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const targetId = drag.active ? linkAtPoint(event.clientX, event.clientY) : null;
+    const sourceId = drag.id;
+    clearLinkDragState();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (targetId && targetId !== sourceId) void saveLinkOrder(sourceId, targetId);
+  };
+
+  const handlePointerCancel = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (pointerDragRef.current?.pointerId === event.pointerId) clearLinkDragState();
+  };
+
+  const handleLinkKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, id: string) => {
+    if (!event.altKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const index = categoryLinks.findIndex((link) => link.id === id);
+    const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+    const target = categoryLinks[index + direction];
+    if (target) void saveLinkOrder(id, target.id);
   };
 
   const isIvory = theme === 'ivory';
@@ -737,12 +754,24 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
         />
       ) : (
         <ProgressiveReveal reduced={reducedMotion}>
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            gap: '12px', flexWrap: 'wrap', marginBottom: '16px',
+            color: 'var(--ink-muted)', fontSize: '0.78rem',
+          }}>
+            <span>{categoryLinks.length} {categoryLinks.length === 1 ? 'website' : 'websites'}</span>
+            {categoryLinks.length > 1 && (
+              <span id="links-reorder-hint" title="Keyboard: focus a website and use Alt + arrow keys">
+                Drag a website to reorder
+              </span>
+            )}
+          </div>
           <div
             data-testid="links-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(124px, 136px))',
-              gap: '28px 8px',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 148px), 148px))',
+              gap: '22px 18px',
               alignItems: 'start',
             }}
           >
@@ -756,13 +785,7 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                 <div
                   key={link.id}
                   data-testid={`link-item-${link.id}`}
-                  draggable={!reordering}
-                  title={`Drag to reorder ${link.name}`}
-                  aria-label={`Drag ${link.name} to change its position`}
-                  onDragStart={(event) => handleLinkDragStart(event, link.id)}
-                  onDragOver={(event) => handleLinkDragOver(event, link.id)}
-                  onDrop={(event) => void handleLinkDrop(event, link.id)}
-                  onDragEnd={clearLinkDragState}
+                  data-link-id={link.id}
                   onMouseEnter={() => setHoveredLinkId(link.id)}
                   onMouseLeave={() => setHoveredLinkId((curr) => (curr === link.id ? null : curr))}
                   style={{
@@ -770,9 +793,10 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'flex-start',
-                    padding: '8px 6px',
-                    borderRadius: '18px',
-                    cursor: reordering ? 'wait' : isDragging ? 'grabbing' : 'grab',
+                    padding: '10px',
+                    minWidth: 0,
+                    borderRadius: '16px',
+                    cursor: isDragging ? 'grabbing' : 'default',
                     opacity: isDragging ? 0.46 : 1,
                     transform: isDropTarget && !reducedMotion ? 'translateY(-2px)' : 'none',
                     transition: reducedMotion
@@ -786,11 +810,12 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                   <div
                     style={{
                       position: 'absolute',
-                      top: 8,
-                      right: 6,
+                      top: 10,
+                      right: 10,
                       display: 'inline-flex',
-                      gap: '4px',
-                      opacity: isHovered ? 1 : 0,
+                      flexDirection: 'column',
+                      gap: '5px',
+                      opacity: isHovered && !draggedLinkId ? 1 : 0,
                       transition: reducedMotion ? 'none' : 'opacity 140ms ease',
                       zIndex: 2,
                     }}
@@ -848,17 +873,35 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                   <m.button
                     type="button"
                     data-testid={`open-link-${link.id}`}
-                    whileHover={reducedMotion ? undefined : { y: -2 }}
-                    whileTap={reducedMotion ? undefined : { scale: 0.985 }}
+                    aria-label={`Open ${link.name}`}
+                    aria-describedby={categoryLinks.length > 1 ? 'links-reorder-hint' : undefined}
+                    aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
+                    draggable={false}
+                    onDragStart={(event) => event.preventDefault()}
+                    onPointerDown={(event) => handlePointerDown(event, link.id)}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerUp}
+                    onPointerCancel={handlePointerCancel}
+                    onLostPointerCapture={handlePointerCancel}
+                    onKeyDown={(event) => handleLinkKeyDown(event, link.id)}
+                    whileTap={reducedMotion || draggedLinkId ? undefined : { scale: 0.985 }}
                     transition={ME_TRANSITION.snap}
-                    onClick={() => void handleOpenWebsite(link)}
+                    onClick={(event) => {
+                      if (event.detail !== 0 && suppressClickRef.current) {
+                        suppressClickRef.current = false;
+                        return;
+                      }
+                      void handleOpenWebsite(link);
+                    }}
                     style={{
                       width: '100%',
                       padding: 0,
                       border: 'none',
                       background: 'transparent',
                       textAlign: 'left',
-                      cursor: 'pointer',
+                      cursor: isDragging ? 'grabbing' : categoryLinks.length > 1 ? 'grab' : 'pointer',
+                      touchAction: 'none',
+                      userSelect: 'none',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'flex-start',
@@ -869,10 +912,10 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                     <div
                       data-testid={`link-logo-${link.id}`}
                       style={{
-                        width: 68,
-                        height: 68,
-                        borderRadius: '17px',
-                        padding: showRealIcon ? '12px' : 0,
+                        width: 84,
+                        height: 84,
+                        borderRadius: '19px',
+                        padding: showRealIcon ? '14px' : 0,
                         background: showRealIcon ? logoTileWellBg : badge.bg,
                         border: logoTileBorder,
                         display: 'flex',
@@ -886,6 +929,7 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                         <img
                           src={link.iconDataUrl}
                           alt={`${link.name} logo`}
+                          draggable={false}
                           onError={() =>
                             setBrokenImageIds((prev) => ({ ...prev, [link.id]: true }))
                           }
@@ -911,12 +955,12 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                     </div>
 
                     {/* Website Information */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxWidth: '100%' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, width: '100%' }}>
                       <span
                         className="type-body"
                         style={{
                           fontWeight: 600,
-                          fontSize: '0.94rem',
+                          fontSize: '0.98rem',
                           color: 'var(--ink-primary)',
                           lineHeight: 1.25,
                           wordBreak: 'break-word',
@@ -932,7 +976,7 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
-                          maxWidth: '124px',
+                          maxWidth: '100%',
                         }}
                       >
                         {link.domain}
