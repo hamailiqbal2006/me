@@ -12,6 +12,7 @@ import {
 } from '../motion/MotionPrimitives';
 import { ME_TRANSITION } from '../motion/tokens';
 import { moveLinkToPosition } from './linksHelpers';
+import './linksWorkspace.css';
 import {
   addSavedLink,
   createLinkCategory,
@@ -158,7 +159,17 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
     (savedLink: SavedLink, force = false) => {
       void refreshLinkIcon(savedLink.id, force)
         .then((updated) => {
-          setLinks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+          setLinks((prev) => prev.map((item) => (
+            item.id === updated.id && item.url === updated.url
+              ? {
+                  ...item,
+                  iconPath: updated.iconPath,
+                  iconMime: updated.iconMime,
+                  iconStatus: updated.iconStatus,
+                  iconDataUrl: updated.iconDataUrl,
+                }
+              : item
+          )));
           setBrokenImageIds((prev) => {
             if (!prev[updated.id]) return prev;
             const next = { ...prev };
@@ -501,12 +512,12 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
     : '1px solid rgba(242, 239, 230, 0.16)';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'clamp(18px, 2.2vw, 28px)' }}>
+    <div className="me-links-workspace" data-reduced-motion={reducedMotion}>
       {/* Editorial Header: LINKS. + + ADD LINK */}
       <header className="me-today-header">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-            {selectedCategory ? `${selectedCategory.name} · Personal library` : 'Personal library'}
+            Personal library
           </span>
           <MaskedTypography
             text="LINKS."
@@ -531,27 +542,8 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
       </header>
 
       {/* Category Navigation & Restrained Category Controls */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px 18px',
-          flexWrap: 'wrap',
-          paddingBottom: '12px',
-          borderBottom: '1px solid var(--border-hairline)',
-        }}
-      >
-        <div
-          role="tablist"
-          aria-label="Link categories"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            flexWrap: 'wrap',
-          }}
-        >
+      <div className="me-links-toolbar">
+        <div role="tablist" aria-label="Link categories" className="me-links-categories">
           {categories.map((cat) => {
             const active = selectedCategory?.id === cat.id;
             return (
@@ -563,7 +555,7 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
                 data-testid={`links-cat-tab-${cat.id}`}
                 onClick={() => setSelectedCategoryId(cat.id)}
                 style={{
-                  padding: '8px 15px',
+                  padding: '10px 16px',
                   borderRadius: 'var(--radius-button)',
                   border: active
                     ? '1px solid var(--ink-primary)'
@@ -665,7 +657,7 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
         </div>
 
         {selectedCategory && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+          <div className="me-links-category-actions">
             <button
               type="button"
               data-testid="links-rename-cat-btn"
@@ -746,247 +738,138 @@ export const LinksWorkspace: React.FC<LinksWorkspaceProps> = ({
             Retry
           </MeButton>
         </div>
-      ) : categoryLinks.length === 0 ? (
-        <MeEmptyState
-          title={`No websites in ${selectedCategory?.name ?? 'this category'} yet.`}
-          actionLabel="Add Link"
-          onAction={openAddLinkModal}
-        />
       ) : (
         <ProgressiveReveal reduced={reducedMotion}>
-          <div style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            gap: '12px', flexWrap: 'wrap', marginBottom: '16px',
-            color: 'var(--ink-muted)', fontSize: '0.78rem',
-          }}>
-            <span>{categoryLinks.length} {categoryLinks.length === 1 ? 'website' : 'websites'}</span>
-            {categoryLinks.length > 1 && (
-              <span id="links-reorder-hint" title="Keyboard: focus a website and use Alt + arrow keys">
-                Drag a website to reorder
-              </span>
-            )}
-          </div>
-          <div
-            data-testid="links-grid"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 148px), 148px))',
-              gap: '22px 18px',
-              alignItems: 'start',
-            }}
-          >
-            {categoryLinks.map((link) => {
-              const showRealIcon = Boolean(link.iconDataUrl) && !brokenImageIds[link.id];
-              const badge = getFallbackMonogramBadge(link.domain, link.name);
-              const isHovered = hoveredLinkId === link.id;
-              const isDragging = draggedLinkId === link.id;
-              const isDropTarget = dropTargetLinkId === link.id && !isDragging;
-              return (
-                <div
-                  key={link.id}
-                  data-testid={`link-item-${link.id}`}
-                  data-link-id={link.id}
-                  onMouseEnter={() => setHoveredLinkId(link.id)}
-                  onMouseLeave={() => setHoveredLinkId((curr) => (curr === link.id ? null : curr))}
-                  style={{
-                    position: 'relative',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    padding: '10px',
-                    minWidth: 0,
-                    borderRadius: '16px',
-                    cursor: isDragging ? 'grabbing' : 'default',
-                    opacity: isDragging ? 0.46 : 1,
-                    transform: isDropTarget && !reducedMotion ? 'translateY(-2px)' : 'none',
-                    transition: reducedMotion
-                      ? 'none'
-                      : 'background-color 140ms ease, opacity 140ms ease, transform 140ms ease',
-                    background:
-                      isDropTarget || isHovered ? 'var(--surface-elevated)' : 'transparent',
-                  }}
+          <section className="me-links-library" aria-labelledby="links-category-heading">
+            <div className="me-links-library-heading">
+              <div className="me-links-library-title">
+                <h2 id="links-category-heading" className="type-workspace">
+                  {selectedCategory?.name ?? 'Saved websites'}
+                </h2>
+                <span className="me-links-count">
+                  {categoryLinks.length} {categoryLinks.length === 1 ? 'website' : 'websites'}
+                </span>
+              </div>
+              {categoryLinks.length > 1 && (
+                <span
+                  id="links-reorder-hint"
+                  className="me-links-reorder-hint"
+                  role="status"
+                  title="Keyboard: focus a website and use Alt + arrow keys"
                 >
-                  {/* Hover / Focus-Visible Action Controls */}
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: 10,
-                      right: 10,
-                      display: 'inline-flex',
-                      flexDirection: 'column',
-                      gap: '5px',
-                      opacity: isHovered && !draggedLinkId ? 1 : 0,
-                      transition: reducedMotion ? 'none' : 'opacity 140ms ease',
-                      zIndex: 2,
-                    }}
-                    className="me-link-tile-actions"
-                  >
-                    <button
-                      type="button"
-                      aria-label={`Edit ${link.name}`}
-                      data-testid={`edit-link-${link.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditLinkModal(link);
-                      }}
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: '8px',
-                        border: '1px solid var(--border-hairline)',
-                        background: 'var(--surface-sunken)',
-                        color: 'var(--ink-secondary)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <MeIcon name="edit" size={13} label={`Edit ${link.name}`} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${link.name}`}
-                      data-testid={`delete-link-${link.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setModal({ kind: 'delete_link', link });
-                      }}
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: '8px',
-                        border: '1px solid var(--border-hairline)',
-                        background: 'var(--surface-sunken)',
-                        color: 'var(--ink-secondary)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <MeIcon name="trash" size={13} label={`Delete ${link.name}`} />
-                    </button>
-                  </div>
+                  {reordering ? 'Saving order…' : 'Drag to rearrange'}
+                </span>
+              )}
+            </div>
 
-                  {/* Clickable Website Launcher */}
-                  <m.button
-                    type="button"
-                    data-testid={`open-link-${link.id}`}
-                    aria-label={`Open ${link.name}`}
-                    aria-describedby={categoryLinks.length > 1 ? 'links-reorder-hint' : undefined}
-                    aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
-                    draggable={false}
-                    onDragStart={(event) => event.preventDefault()}
-                    onPointerDown={(event) => handlePointerDown(event, link.id)}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={handlePointerCancel}
-                    onLostPointerCapture={handlePointerCancel}
-                    onKeyDown={(event) => handleLinkKeyDown(event, link.id)}
-                    whileTap={reducedMotion || draggedLinkId ? undefined : { scale: 0.985 }}
-                    transition={ME_TRANSITION.snap}
-                    onClick={(event) => {
-                      if (event.detail !== 0 && suppressClickRef.current) {
-                        suppressClickRef.current = false;
-                        return;
-                      }
-                      void handleOpenWebsite(link);
-                    }}
-                    style={{
-                      width: '100%',
-                      padding: 0,
-                      border: 'none',
-                      background: 'transparent',
-                      textAlign: 'left',
-                      cursor: isDragging ? 'grabbing' : categoryLinks.length > 1 ? 'grab' : 'pointer',
-                      touchAction: 'none',
-                      userSelect: 'none',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      gap: '12px',
-                    }}
-                  >
-                    {/* Dedicated Rounded-Square Logo Container */}
+            {categoryLinks.length === 0 ? (
+              <MeEmptyState
+                title={`No websites in ${selectedCategory?.name ?? 'this category'} yet.`}
+                actionLabel="Add Link"
+                onAction={openAddLinkModal}
+              />
+            ) : (
+              <div className="me-links-grid" data-testid="links-grid" aria-busy={reordering}>
+                {categoryLinks.map((link) => {
+                  const showRealIcon = Boolean(link.iconDataUrl) && !brokenImageIds[link.id];
+                  const badge = getFallbackMonogramBadge(link.domain, link.name);
+                  const isHovered = hoveredLinkId === link.id;
+                  const isDragging = draggedLinkId === link.id;
+                  const isDropTarget = dropTargetLinkId === link.id && !isDragging;
+                  return (
                     <div
-                      data-testid={`link-logo-${link.id}`}
-                      style={{
-                        width: 84,
-                        height: 84,
-                        borderRadius: '19px',
-                        padding: showRealIcon ? '14px' : 0,
-                        background: showRealIcon ? logoTileWellBg : badge.bg,
-                        border: logoTileBorder,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        overflow: 'hidden',
-                        boxSizing: 'border-box',
-                      }}
+                      key={link.id}
+                      data-testid={`link-item-${link.id}`}
+                      data-link-id={link.id}
+                      data-dragging={isDragging}
+                      data-drop-target={isDropTarget}
+                      className="me-links-tile"
+                      onMouseEnter={() => setHoveredLinkId(link.id)}
+                      onMouseLeave={() => setHoveredLinkId((curr) => (curr === link.id ? null : curr))}
                     >
-                      {showRealIcon && link.iconDataUrl ? (
-                        <img
-                          src={link.iconDataUrl}
-                          alt={`${link.name} logo`}
-                          draggable={false}
-                          onError={() =>
-                            setBrokenImageIds((prev) => ({ ...prev, [link.id]: true }))
+                      <m.button
+                        type="button"
+                        className="me-links-launcher"
+                        data-testid={`open-link-${link.id}`}
+                        aria-label={`Open ${link.name}`}
+                        aria-describedby={categoryLinks.length > 1 ? 'links-reorder-hint' : undefined}
+                        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
+                        draggable={false}
+                        onDragStart={(event) => event.preventDefault()}
+                        onPointerDown={(event) => handlePointerDown(event, link.id)}
+                        onPointerMove={handlePointerMove}
+                        onPointerUp={handlePointerUp}
+                        onPointerCancel={handlePointerCancel}
+                        onLostPointerCapture={handlePointerCancel}
+                        onKeyDown={(event) => handleLinkKeyDown(event, link.id)}
+                        whileTap={reducedMotion || draggedLinkId ? undefined : { scale: 0.985 }}
+                        transition={ME_TRANSITION.snap}
+                        onClick={(event) => {
+                          if (event.detail !== 0 && suppressClickRef.current) {
+                            suppressClickRef.current = false;
+                            return;
                           }
+                          void handleOpenWebsite(link);
+                        }}
+                        style={{ cursor: isDragging ? 'grabbing' : categoryLinks.length > 1 ? 'grab' : 'pointer' }}
+                      >
+                        <div
+                          className="me-links-logo"
+                          data-testid={`link-logo-${link.id}`}
                           style={{
-                            width: '100%',
-                            height: '100%',
-                            objectFit: 'contain',
-                            display: 'block',
-                          }}
-                        />
-                      ) : (
-                        <span
-                          className="type-wordmark"
-                          style={{
-                            fontSize: '1.65rem',
-                            color: badge.ink,
-                            lineHeight: 1,
+                            padding: showRealIcon ? undefined : 0,
+                            background: showRealIcon ? logoTileWellBg : badge.bg,
+                            border: logoTileBorder,
                           }}
                         >
-                          {badge.letter}
-                        </span>
-                      )}
-                    </div>
+                          {showRealIcon && link.iconDataUrl ? (
+                            <img
+                              src={link.iconDataUrl}
+                              alt=""
+                              draggable={false}
+                              onError={() => setBrokenImageIds((prev) => ({ ...prev, [link.id]: true }))}
+                            />
+                          ) : (
+                            <span className="type-wordmark me-links-monogram" style={{ color: badge.ink }}>
+                              {badge.letter}
+                            </span>
+                          )}
+                        </div>
+                        <div className="me-links-label">
+                          <span className="me-links-name" title={link.name}>{link.name}</span>
+                          <span className="me-links-domain" title={link.domain}>{link.domain}</span>
+                        </div>
+                      </m.button>
 
-                    {/* Website Information */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, width: '100%' }}>
-                      <span
-                        className="type-body"
-                        style={{
-                          fontWeight: 600,
-                          fontSize: '0.98rem',
-                          color: 'var(--ink-primary)',
-                          lineHeight: 1.25,
-                          wordBreak: 'break-word',
-                        }}
+                      <div
+                        className="me-link-tile-actions me-links-tile-actions"
+                        data-visible={isHovered && !draggedLinkId}
                       >
-                        {link.name}
-                      </span>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '0.73rem',
-                          color: 'var(--ink-muted)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          maxWidth: '100%',
-                        }}
-                      >
-                        {link.domain}
-                      </span>
+                        <button
+                          type="button"
+                          aria-label={`Edit ${link.name}`}
+                          title="Edit website"
+                          data-testid={`edit-link-${link.id}`}
+                          onClick={() => openEditLinkModal(link)}
+                        >
+                          <MeIcon name="edit" size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${link.name}`}
+                          title="Delete website"
+                          data-testid={`delete-link-${link.id}`}
+                          onClick={() => setModal({ kind: 'delete_link', link })}
+                        >
+                          <MeIcon name="trash" size={14} />
+                        </button>
+                      </div>
                     </div>
-                  </m.button>
-                </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </ProgressiveReveal>
       )}
 
