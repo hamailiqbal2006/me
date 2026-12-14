@@ -388,30 +388,16 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   }
 
   return (
-    <div className="me-learn-dashboard" style={{ display: 'flex', flexDirection: 'column', gap: '26px', maxWidth: '1080px' }}>
+    <div className="me-learn-dashboard">
       {/* Region 1: Clean Masthead */}
-      <header
-        style={{
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'space-between',
-          gap: '16px',
-          flexWrap: 'wrap',
-        }}
-      >
+      <header className="me-learn-masthead">
         <div>
-          <h1
-            className="type-wordmark"
-            style={{ margin: 0, fontSize: 'clamp(2.1rem, 3.4vw, 2.9rem)', color: 'var(--ink-primary)' }}
-          >
-            LEARN.
-          </h1>
-          <p className="type-caption" style={{ margin: '6px 0 0', color: 'var(--ink-secondary)' }}>
-            Daily YouTube learning blocks and grounded recall exams.
-          </p>
+          <p className="me-learn-eyebrow">Personal learning library</p>
+          <h1 className="type-hero" style={{ margin: 0 }}>LEARN.</h1>
+          <p className="me-learn-subtitle">Daily study sessions and recall exams.</p>
         </div>
 
-        <div style={{display:'flex', gap:8, flexWrap:'wrap'}}>
+        <div className="me-learn-header-actions">
         <MeButton variant="secondary" onClick={()=>setTutorOpen(true)}>Ask ME</MeButton>
         <MeButton
           variant="learn"
@@ -548,23 +534,13 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
           {heroTarget ? (
             <section
               aria-label="Up next in Learn"
-              style={{
-                padding: 'clamp(22px, 2.5vw, 30px)',
-                borderRadius: 'var(--radius-major)',
-                background: 'var(--me-cobalt)',
-                color: '#FFFFFF',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-end',
-                gap: '20px',
-                flexWrap: 'wrap',
-              }}
+              className="me-learn-featured"
             >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '240px', flex: '1 1 360px' }}>
+              <div className="me-learn-featured-copy">
                 <div className="type-kicker" style={{ color: 'rgba(255,255,255,0.84)' }}>
                   {heroTarget.selected?'SELECTED':heroTarget.slot.rank===0?'NOW':heroTarget.slot.rank===3?'OVERDUE':'UP NEXT'} · {heroTarget.session?new Intl.DateTimeFormat('en-US',{timeZone:heroTarget.course.timezoneId,hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(heroTarget.session.scheduledStartUtc)):formatStudyTime12h(heroTarget.course.preferredStartTimeLocal)}
                 </div>
-                <h2 className="type-wordmark" style={{ margin: 0, fontSize: 'clamp(1.6rem, 2.6vw, 2.2rem)', color: '#FFFFFF' }}>
+                <h2 className="me-learn-featured-title">
                   {heroTarget.resolution.displayTitle}
                 </h2>
                 <div style={{ fontSize: '0.94rem', color: 'rgba(255,255,255,0.9)' }}>
@@ -572,7 +548,15 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <div className="me-learn-featured-side">
+                <div className="me-learn-hero-progress">
+                  <span>Course progress</span>
+                  <strong>{Math.round(Math.max(0, Math.min(100, heroTarget.course.completionPercent)))}%</strong>
+                  <div className="me-learn-hero-track" role="progressbar" aria-label="Course progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.max(0, Math.min(100, heroTarget.course.completionPercent)))}>
+                    <div style={{ width: `${Math.max(0, Math.min(100, heroTarget.course.completionPercent))}%` }} />
+                  </div>
+                </div>
+                <div className="me-learn-featured-actions">
                 <button
                   type="button"
                   data-testid="hero-start-session-btn"
@@ -604,6 +588,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 >
                   Course Overview
                 </button>
+                </div>
               </div>
             </section>
           ) : (
@@ -635,13 +620,14 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
           )}
 
           {/* Region 3: Your courses. */}
-          <section style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <h2 className="type-title" style={{ margin: 0, fontSize: '1.2rem' }}>
-                Your courses.
-              </h2>
+          <section className="me-learn-library">
+            <div className="me-learn-library-heading">
+              <div>
+                <h2 className="type-workspace" style={{ margin: 0 }}>Your courses.</h2>
+                <p className="me-learn-subtitle">{filteredCourses.length} {filteredCourses.length === 1 ? 'course' : 'courses'} in this view</p>
+              </div>
 
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <div className="me-learn-filters" role="group" aria-label="Filter courses">
                 {(
                   [
                     { id: 'active', label: 'Active', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'active').length },
@@ -659,18 +645,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => {setFilterTab(tab.id);setHeroSelectionId(null);}}
-                      style={{
-                        padding: '6px 13px',
-                        borderRadius: '10px',
-                        border: active
-                          ? '1px solid var(--me-cobalt)'
-                          : '1px solid var(--border-hairline)',
-                        background: active ? 'var(--notif-tint-cobalt)' : 'var(--surface-elevated)',
-                        color: active ? 'var(--accent-learn)' : 'var(--ink-secondary)',
-                        fontWeight: 700,
-                        fontSize: '0.82rem',
-                        cursor: 'pointer',
-                      }}
+                      aria-pressed={active}
+                      className="me-learn-filter"
                     >
                       {tab.label} ({tab.count})
                     </button>
@@ -692,13 +668,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                 No courses in this tab.
               </div>
             ) : (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))',
-                  gap: '16px',
-                }}
-              >
+              <div className="me-learn-course-grid">
                 {filteredCourses.map((c) => {
                   const isRepair = needsCourseRepair(c);
                   const slot=courseDashboardSlot(c,clockNow);
@@ -709,55 +679,43 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                     <div
                       key={c.id}
                       data-testid={`course-card-${c.id}`}
-                      style={{
-                        borderRadius: 'var(--radius-major)',
-                        background: 'var(--surface-elevated)',
-                        border: isRepair
-                          ? '1px solid rgba(255, 89, 52, 0.45)'
-                          : heroTarget?.course.id===c.id?'2px solid var(--accent-learn)':'1px solid var(--border-hairline)',
-                        overflow: 'hidden',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between',
-                      }}
+                      className="me-learn-course-card"
+                      data-selected={heroTarget?.course.id===c.id}
+                      data-repair={isRepair}
                     >
                       <button
                         type="button"
                         aria-pressed={heroTarget?.course.id===c.id}
                         onClick={() => (isRepair ? setRepairTarget(c) : setHeroSelectionId(c.id))}
-                        style={{
-                          padding: 0,
-                          border: 'none',
-                          background: 'transparent',
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          color: 'inherit',
-                          display: 'flex',
-                          flexDirection: 'column',
-                        }}
+                        className="me-learn-course-select"
                       >
-                        {c.thumbnailUrl && (
-                          <div style={{ width: '100%', aspectRatio: '16 / 9', overflow: 'hidden', background: '#0E0E0E' }}>
+                        <div className="me-learn-course-image">
+                          <MeIcon name="learn" size={32} color="var(--ink-muted)" />
+                          {c.thumbnailUrl && (
                             <img
                               src={c.thumbnailUrl}
-                              alt={shortName}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                              alt=""
+                              loading="lazy"
+                              onError={(event) => { event.currentTarget.style.display = 'none'; }}
                             />
+                          )}
+                        </div>
+                        <div className="me-learn-course-body">
+                          <div className="me-learn-course-meta" style={{ color: isRepair ? 'var(--accent-action)' : undefined }}>
+                            <span>{c.channelName}</span>
+                            {target && <span>{new Intl.DateTimeFormat('en-US',{timeZone:c.timezoneId,hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(target.scheduledStartUtc))}</span>}
                           </div>
-                        )}
-                        <div style={{ padding: '16px 18px 10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <div className="type-kicker" style={{ color: isRepair ? 'var(--me-vermilion)' : 'var(--ink-muted)' }}>
-                            {target?new Intl.DateTimeFormat('en-US',{timeZone:c.timezoneId,hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(target.scheduledStartUtc))+' · ':''}{c.channelName} · {c.dailyTargetMinutes}M + {c.examDurationMinutes ?? 15}M EXAM
+                          <h3 className="me-learn-course-title" title={shortName}>{shortName}</h3>
+                          <div className="me-learn-course-pace">
+                            {c.dailyTargetMinutes}m study · {c.examDurationMinutes ?? 15}m exam
                           </div>
-                          <h3 className="type-title" style={{ margin: 0, fontSize: '1.12rem', lineHeight: 1.3 }}>
-                            {shortName}
-                          </h3>
-                          <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-                            {c.completedSessionsCount}/{c.totalSessionsCount} sessions · {formatHumanDuration(c.totalDurationSec)}
+                          <div className="me-learn-course-progress-label">
+                            <span>{c.completedSessionsCount}/{c.totalSessionsCount} sessions</span>
+                            <strong>{Math.round(Math.max(0, Math.min(100, c.completionPercent)))}%</strong>
                           </div>
                           <div
                             style={{
-                              height: '5px',
+                              height: '6px',
                               borderRadius: '999px',
                               background: 'var(--surface-sunken)',
                               overflow: 'hidden',
@@ -776,18 +734,11 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                               }}
                             />
                           </div>
+                          <div className="me-learn-course-duration">{formatHumanDuration(c.totalDurationSec)} total</div>
                         </div>
                       </button>
 
-                      <div
-                        style={{
-                          padding: '10px 18px 16px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: '8px',
-                        }}
-                      >
+                      <div className="me-learn-course-actions">
                         <MeButton
                           variant={isRepair ? 'primary' : slot.completedToday||c.status==='completed'?'complete':'learn'}
                           size="sm"
@@ -807,7 +758,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                             cursor: 'pointer',
                           }}
                         >
-                          Plan →
+                          Course plan →
                         </button>
                       </div>
                     </div>

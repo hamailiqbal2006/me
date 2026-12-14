@@ -973,16 +973,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
   const availSkipSec = skipBudget.remainingSec % 60;
 
   return (
-    <div className="me-watch-studio"
-      style={{
-        width: '100%',
-        maxWidth: '1200px',
-        margin: '0 auto',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '14px',
-      }}
-    >
+    <div className="me-watch-studio me-watch-refined">
       <header className="me-watch-masthead">
         <div style={{minWidth:0,flex:'1 1 280px'}}>
           <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
@@ -990,21 +981,21 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             <span className="type-kicker" style={{color:'var(--accent-learn)'}}>SESSION {String(session.sessionNumber).padStart(2,'0')} / {String(course.totalSessionsCount).padStart(2,'0')}</span>
           </div>
           <h2>{displayTitle}</h2>
-          <span className="type-caption" style={{color:'var(--ink-secondary)'}}>{session.title}</span>
+          <span className="type-caption me-watch-session-title">{session.title}</span>
         </div>
         <div style={{display:'flex',alignItems:'center',gap:10}}>
           {checkpointStatus === 'saving' && <span className="type-caption">Saving…</span>}
-          <MeButton variant={notesOpen?'learn':'secondary'} size="sm" data-testid="player-notes-toggle" onClick={()=>setNotesOpen(v=>!v)}>Notes{sessionNotes.length>0?` (${sessionNotes.length})`:''}</MeButton>
+          <MeButton variant={notesOpen?'learn':'secondary'} size="md" data-testid="player-notes-toggle" aria-pressed={notesOpen} onClick={()=>setNotesOpen(v=>!v)}>Notes{sessionNotes.length>0?` (${sessionNotes.length})`:''}</MeButton>
         </div>
       </header>
       <section className="me-study-meter" aria-label="Current study session">
         <div>
-          <div className="type-kicker" style={{color:'var(--ink-secondary)'}}>TODAY'S LECTURE</div>
+          <div className="me-watch-meter-label">Today's lecture</div>
           <div className="me-study-clock" data-testid="player-session-clock">{relativeClock}</div>
         </div>
         <div style={{textAlign:'right'}}>
-          <div className="type-kicker" style={{color:'var(--ink-secondary)'}}>STUDIED</div>
-          <div className="type-title" data-testid="player-coverage-pct" style={{fontSize:'1.3rem'}}>{Math.min(100,coveragePercent)}%</div>
+          <div className="me-watch-meter-label">Studied</div>
+          <div className="me-watch-coverage" data-testid="player-coverage-pct">{Math.min(100,coveragePercent)}%</div>
         </div>
         <div className="me-study-track" role="progressbar" aria-label="Verified learning coverage" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,coveragePercent)}><div style={{width:`${Math.min(100,coveragePercent)}%`,background:examUnlocked?'var(--me-mineral)':'var(--me-cobalt)'}}/></div>
       </section>
@@ -1076,27 +1067,8 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       )}
 
       {/* Theatre Stage + Optional Side Notes Panel */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: notesOpen ? 'minmax(0, 1fr) 290px' : 'minmax(0, 1fr)',
-          gap: '16px',
-          alignItems: 'stretch',
-        }}
-      >
-        <div
-          className="me-yt-stage"
-          style={{
-            position: 'relative',
-            width: '100%',
-            aspectRatio: '16 / 9',
-            minHeight: '250px',
-            borderRadius: 'var(--radius-major)',
-            overflow: 'hidden',
-            background: '#0C0C0C',
-            border: '1px solid var(--border-strong)',
-          }}
-        >
+      <div className="me-watch-theatre" data-notes-open={notesOpen}>
+        <div className="me-yt-stage me-watch-video">
           <div ref={hostRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
 
           {playerError && (
@@ -1150,17 +1122,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
         {notesOpen && (
           <aside
             data-testid="player-notes-drawer"
-            style={{
-              padding: '16px',
-              borderRadius: 'var(--radius-major)',
-              background: 'var(--surface-elevated)',
-              border: '1px solid var(--border-hairline)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '10px',
-              maxHeight: '560px',
-              overflowY: 'auto',
-            }}
+            className="me-watch-notes"
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span className="type-kicker" style={{ color: 'var(--accent-learn)' }}>
@@ -1183,6 +1145,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             <input
               value={noteTitle}
               onChange={(e) => setNoteTitle(e.target.value)}
+              aria-label="Note title"
               placeholder="Topic title"
               style={{
                 padding: '8px 10px',
@@ -1197,6 +1160,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               rows={3}
               value={noteBody}
               onChange={(e) => setNoteBody(e.target.value)}
+              aria-label="Note content"
               placeholder="Write key takeaways..."
               style={{
                 padding: '8px 10px',
@@ -1330,31 +1294,12 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
       )}
 
       {/* Session-local study controls stay outside the official YouTube iframe. */}
-      <div
-        style={{
-          padding: '14px 18px',
-          borderRadius: 'var(--radius-secondary)',
-          background: 'var(--surface-elevated)',
-          border: '1px solid var(--border-hairline)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '12px',
-          position: 'relative',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+      <div className="me-watch-controls">
+        <div className="me-watch-controls-row">
+          <div className="me-watch-control-buttons">
             <MeButton
               variant="learn"
-              size="sm"
+              size="md"
               data-testid="player-play-toggle"
               icon={playerState === YT_PLAYER_STATE.PLAYING ? 'pause' : 'play'}
               disabled={!playerReady || Boolean(playerError) || Boolean(runtimeMismatch) || learningFinished}
@@ -1379,7 +1324,7 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
               <div style={{ position: 'relative' }}>
                 <MeButton
                   variant="secondary"
-                  size="sm"
+                  size="md"
                   data-testid="player-skip-menu-btn"
                   disabled={skipBusy || skipBudget.remainingSec <= 0 || currentTimeSec >= effectiveSegEndSec - 5}
                   onClick={() => setSkipMenuOpen((o) => !o)}
@@ -1479,7 +1424,12 @@ export const LearningPlayerView: React.FC<LearningPlayerViewProps> = ({
             )}
           </div>
 
-          <span className="type-caption" style={{color:'var(--ink-secondary)'}}>{examUnlocked?'Ready for exam':`${formatHumanDuration(missingSec)} remaining`}</span>
+          <div className="me-watch-control-status">
+            <span className="me-watch-remaining">{examUnlocked ? 'Ready for exam' : `${formatHumanDuration(missingSec)} remaining`}</span>
+            <span className="me-watch-playback-state" role="status">
+              {playerError ? 'Playback unavailable' : !playerReady ? 'Connecting to YouTube…' : playerState === YT_PLAYER_STATE.PLAYING ? 'Playing' : 'Player ready'}
+            </span>
+          </div>
         </div>
         {!hasExamStage && eligibleForCompletion && <MeButton variant="complete" data-testid="player-complete-btn" disabled={completing || Boolean(runtimeMismatch)} onClick={()=>void handleCompleteSession()}>{completing?'Finishing…':'Complete Session'}</MeButton>}
         {skipNotice && (
