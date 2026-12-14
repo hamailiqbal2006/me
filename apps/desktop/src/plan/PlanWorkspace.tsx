@@ -55,7 +55,9 @@ const rangeFor = (d: Date, view: View): [Date, Date] => {
   if (view === 'year') return [new Date(d.getFullYear(), 0, 1), new Date(d.getFullYear() + 1, 0, 1)];
   const first = new Date(d.getFullYear(), d.getMonth(), 1);
   const start = addDays(first, -first.getDay());
-  return [start, addDays(start, 42)];
+  const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const weekCount = Math.ceil((first.getDay() + daysInMonth) / 7);
+  return [start, addDays(start, weekCount * 7)];
 };
 
 function groupOverlaps(items: PlanItem[]): EventGroup[] {
@@ -162,8 +164,8 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   }, [loadEvents, eventsSnapshot.lastSyncedAt]);
 
   const days = useMemo(() => {
-    const count = view === 'day' ? 1 : view === 'week' ? 7 : view === 'year'
-      ? Math.round((to.getTime() - from.getTime()) / 86400000) : 42;
+    const count = view === 'day' ? 1 : view === 'week' ? 7
+      : Math.round((to.getTime() - from.getTime()) / 86400000);
     return Array.from({ length: count }, (_, index) => addDays(from, index));
   }, [from, to, view]);
 
@@ -313,7 +315,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   const monthTheme = MONTH_THEMES[date.getMonth()];
   const monthPrefix = dateKey(new Date(date.getFullYear(), date.getMonth(), 1)).slice(0, 7);
   const monthHijri = eventsSnapshot.hijriByDate[dateKey(new Date(date.getFullYear(), date.getMonth(), 1))];
-  const themeStyle = { '--plan-month-accent': monthTheme.accent, '--plan-month-wash': monthTheme.wash } as React.CSSProperties;
+  const themeStyle = { '--plan-month-accent': monthTheme.accent } as React.CSSProperties;
   const rangeEventCount = eventsSnapshot.events.filter((event) => filters.has(event.category) && (view === 'year' || event.date.slice(0, 7) === monthPrefix)).length;
   const selectedItems = visibleItemsForDay(date);
   const selectedEvents = visibleEventsForDay(date);
@@ -447,8 +449,19 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
       </div>
       <div className="me-plan-month-day-content">
         {previews.map((entry) => entry.type === 'event'
-          ? <button type="button" className="me-plan-month-event" data-category={entry.event.category} key={'event-' + entry.event.id} onClick={() => setDate(day)}>
-            <i /><span>{entry.event.title}</span>
+          ? <button
+            type="button"
+            className="me-plan-month-event"
+            data-category={entry.event.category}
+            key={'event-' + entry.event.id}
+            title={entry.event.title}
+            onClick={() => setDate(day)}
+          >
+            <i />
+            <span className="me-plan-month-preview-copy">
+              <span className="me-plan-month-preview-title">{entry.event.title}</span>
+              <small>{entry.event.category === 'pakistan' ? 'PAKISTAN' : entry.event.category === 'islamic' ? 'ISLAMIC' : 'GLOBAL'}</small>
+            </span>
           </button>
           : <button
             type="button"
@@ -456,11 +469,16 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
             data-kind={entry.item.courseId ? 'learning' : 'personal'}
             data-completed={entry.item.completed || entry.item.state === 'completed'}
             key={'activity-' + entry.item.id}
+            title={entry.item.title}
             onClick={() => entry.item.courseId && entry.item.sessionId ? onOpenLearning(entry.item.courseId, entry.item.sessionId, entry.item.state) : edit(entry.item)}
           >
-            <i /><span>{timeLabel(entry.item.startSec)} · {entry.item.title}</span>
+            <i />
+            <span className="me-plan-month-preview-copy">
+              <time>{timeLabel(entry.item.startSec)}</time>
+              <span className="me-plan-month-preview-title">{entry.item.title}</span>
+            </span>
           </button>)}
-        {hiddenCount > 0 && <span className="me-plan-month-more">+{hiddenCount} more</span>}
+        {hiddenCount > 0 && <button type="button" className="me-plan-month-more" onClick={() => setDate(day)}>+{hiddenCount} more</button>}
       </div>
       {conflicts > 0 && <div className="me-plan-month-day-foot">
         <span className="me-plan-month-conflict" title={conflicts + ' overlapping time slots'} aria-label={conflicts + ' overlapping time slots'}><MeIcon name="alert" size={11} /></span>
@@ -581,16 +599,12 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
     </div>}
 
     {view === 'month' && <main className="me-plan-calendar-surface" aria-label="Monthly calendar">
-      <div className="me-plan-calendar-kicker"><span>MONTHLY OVERVIEW</span><span>{monthTheme.note}</span></div>
-      <div className="me-plan-month-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => <span key={label}>{label}</span>)}</div>
-      {loading ? <div className="me-plan-loading" role="status">Loading your schedule…</div> : <div className="me-plan-month-grid">{days.map(renderMonthDay)}</div>}
-      <footer className="me-plan-calendar-legend">
-        <span><i data-category="learning" /> Learning</span>
-        <span><i data-category="personal" /> Personal</span>
-        <span><i data-category="pakistan" /> Pakistan</span>
-        <span><i data-category="islamic" /> Islamic</span>
-        <span><i data-category="global" /> Global</span>
-      </footer>
+      {loading
+        ? <div className="me-plan-loading" role="status">Loading your schedule…</div>
+        : <div className="me-plan-calendar-scroll">
+          <div className="me-plan-month-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => <span key={label}>{label}</span>)}</div>
+          <div className="me-plan-month-grid">{days.map(renderMonthDay)}</div>
+        </div>}
     </main>}
 
     {view === 'week' && <div className="me-plan-week-layout">
