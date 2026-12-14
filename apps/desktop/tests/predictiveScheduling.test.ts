@@ -83,7 +83,7 @@ test('forecast never recommends a slot that overlaps an upcoming commitment', ()
 });
 
 test('forecast excludes completed future blocks from availability conflicts', () => {
-  const now = new Date(2026, 11, 14, 12, 0, 0);
+  const now = new Date(2026, 11, 14, 23, 30, 0);
   const completed = makeUpcoming('already-done', new Date(2026, 11, 15), 8, 120, true);
   const result = buildPredictiveSchedule([], [completed], now.getTime(), 60);
   const firstDay = result.days[1];

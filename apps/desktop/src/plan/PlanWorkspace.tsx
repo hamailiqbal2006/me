@@ -101,11 +101,13 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
       const visibleEnd = Math.floor(addDays(weekFirst, 35).getTime() / 1000);
       const historyEnd = Math.floor(Date.now() / 1000) + 1;
       const historyStart = historyEnd - 60 * 86400;
-      const forecastEnd = historyEnd + 7 * 86400;
+      const forecastStart = historyEnd - 1;
+      const forecastToday = new Date(forecastStart * 1000);
+      const forecastEnd = Math.floor(new Date(forecastToday.getFullYear(), forecastToday.getMonth(), forecastToday.getDate() + 7).getTime() / 1000);
       const [nextItems, recentItems, nextWeekItems] = await Promise.all([
         listPlanWindow(visibleStart, visibleEnd),
         listPlanWindow(historyStart, historyEnd),
-        listPlanWindow(historyEnd - 1, forecastEnd),
+        listPlanWindow(forecastStart, forecastEnd),
       ]);
       if (request === requestRef.current) {
         setItems(nextItems);
@@ -661,7 +663,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
                       <p>{slot.reason}</p>
                     </article>
                   ))
-                  : <div className="me-plan-flow-card-empty">{forecast.message}</div>}
+                  : <div className="me-plan-flow-card-empty">No open slot fits this duration in the next seven days.</div>}
             </div>
             <p className="me-plan-flow-forecast-note">{forecast.message} Suggestions only — ME never moves a commitment without your approval.</p>
           </section>

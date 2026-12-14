@@ -255,11 +255,14 @@ export function buildPredictiveSchedule(
     a.startSec - b.startSec
   );
   const seenDays = new Set<string>();
-  const slots = candidateSlots.filter((slot) => {
-    if (seenDays.has(slot.dateKey) || slotsLengthGuard(seenDays.size)) return false;
-    seenDays.add(slot.dateKey);
-    return true;
-  }).slice(0, MAX_SUGGESTIONS).map(({ rankScore: _rankScore, dayIndex: _dayIndex, ...slot }) => slot);
+  const slots: ForecastSlot[] = [];
+  for (const candidate of candidateSlots) {
+    if (seenDays.has(candidate.dateKey)) continue;
+    seenDays.add(candidate.dateKey);
+    const { rankScore: _rankScore, dayIndex: _dayIndex, ...slot } = candidate;
+    slots.push(slot);
+    if (slots.length >= MAX_SUGGESTIONS) break;
+  }
 
   let message: string;
   if (observations < MIN_PATTERN_SAMPLES) {
@@ -286,6 +289,3 @@ export function buildPredictiveSchedule(
   };
 }
 
-function slotsLengthGuard(_dayCount: number): boolean {
-  return false;
-}
