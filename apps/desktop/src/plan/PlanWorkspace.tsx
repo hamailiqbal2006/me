@@ -285,14 +285,6 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
     .filter((item) => dateKey(new Date(item.startSec * 1000)) === selectedKey)
     .sort((a, b) => a.startSec - b.startSec), [items, selectedKey]);
 
-  const upcomingItems = useMemo(() => {
-    const nowSec = Math.floor(now / 1000);
-    return items
-      .filter((item) => item.endSec > nowSec && planItemStatus(item, now) !== 'completed')
-      .sort((a, b) => a.startSec - b.startSec)
-      .slice(0, 5);
-  }, [items, now]);
-
   const selectedEvents = useMemo(
     () => eventsSnapshot.events.filter((event) => event.date === selectedKey),
     [eventsSnapshot.events, selectedKey],
@@ -462,16 +454,15 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
         <div className="me-plan-flow-copy">
           <div className="me-plan-flow-meta">
             <span className="me-plan-flow-category" data-kind={learning ? 'learning' : 'personal'}>
-              {learning ? 'LEARN' : item.category.toUpperCase()}
+              {learning ? 'LEARNING' : item.category.toUpperCase()}
             </span>
             <span className="me-plan-flow-status" data-status={status}>{statusLabel(status)}</span>
           </div>
           <strong className="me-plan-flow-title">{item.title}</strong>
           <span className="me-plan-flow-detail">
             {durationLabel(item)}
-            {isExamReserved(item) ? ' · Exam time reserved' : learning ? ' · Learning session' : ' · Personal activity'}
-            {trackedSec > 0 ? ' · Tracked ' + elapsedLabel(trackedSec) : ''}
-            {learning && item.verifiedCoverageSec > 0 ? ' · Verified ' + elapsedLabel(item.verifiedCoverageSec) : ''}
+            {isExamReserved(item) ? ' · Exam reserved' : learning ? ' · Learning session' : ''}
+            {trackedSec > 0 ? ' · ' + elapsedLabel(trackedSec) + ' tracked' : ''}
           </span>
         </div>
         <div className="me-plan-flow-actions">
@@ -484,8 +475,8 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
               <button type="button" className="me-plan-flow-action primary" disabled={busy} onClick={() => void toggle(item)}>
                 {item.completed ? 'Undo' : 'Done'}
               </button>
-              <button type="button" className="me-plan-flow-action" disabled={busy} onClick={() => edit(item)}>Edit</button>
-              <button type="button" className="me-plan-flow-action subtle" disabled={busy} onClick={() => setConfirmDelete(item)}>Remove</button>
+              <button type="button" className="me-plan-flow-action subtle" disabled={busy} onClick={() => edit(item)}>Edit</button>
+              <button type="button" className="me-plan-flow-action subtle danger" disabled={busy} onClick={() => setConfirmDelete(item)}>Remove</button>
             </>}
         </div>
       </article>
@@ -514,26 +505,14 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
       >
         <span className="me-plan-flow-weekday">{day.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()}</span>
         <strong>{day.getDate()}</strong>
-        <small>{dayItems.length ? completed + '/' + dayItems.length + ' done' : 'Open'}</small>
-        <i aria-hidden="true"><b style={{ width: dayItems.length ? (completed / dayItems.length * 100) + '%' : '0%' }} /></i>
+        <small data-status={status}>
+          {dayItems.length ? completed + '/' + dayItems.length + ' done' + (missed ? ' · ' + missed + ' missed' : '') : 'Open'}
+        </small>
+        <i aria-hidden="true">
+          <b style={{ width: dayItems.length ? (completed / dayItems.length * 100) + '%' : '0%' }} />
+          <em style={{ width: dayItems.length ? (missed / dayItems.length * 100) + '%' : '0%' }} />
+        </i>
       </button>
-    );
-  };
-
-  const renderUpcomingItem = (item: PlanItem) => {
-    const status = planItemStatus(item, now);
-    return (
-      <div className="me-plan-upcoming-row" key={item.id}>
-        <span className="me-plan-upcoming-time">{shortDate(new Date(item.startSec * 1000))}<br />{timeLabel(item.startSec)}</span>
-        <div className="me-plan-upcoming-copy">
-          <strong>{item.title}</strong>
-          <small>{item.courseId ? 'Learning' : item.category} · {durationLabel(item)}{item.actualElapsedSec > 0 ? ' · ' + elapsedLabel(item.actualElapsedSec) + ' tracked' : ''}</small>
-        </div>
-        {item.courseId && item.sessionId
-          ? <button type="button" onClick={() => onOpenLearning(item.courseId!, item.sessionId!, item.state)}>Open</button>
-          : <button type="button" onClick={() => edit(item)}>Edit</button>}
-        <span className="me-plan-upcoming-status" data-status={status} aria-label={statusLabel(status)} />
-      </div>
     );
   };
 
@@ -555,18 +534,22 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
     <div className="me-plan-workspace me-plan-timeflow">
       <header className="me-plan-page-header">
         <div>
-          <p className="me-plan-eyebrow">ME. / TIMEFLOW</p>
+          <p className="me-plan-eyebrow">ME. / YOUR TIME</p>
           <h1 className="me-plan-page-title">Plan<span>.</span></h1>
-          <p className="me-plan-page-subtitle">A clear view of your commitments and the time ahead.</p>
         </div>
         <MeButton icon="add" onClick={() => openForm(selectedDate)}>Add activity</MeButton>
       </header>
 
       <section className="me-plan-flow-weekbar" aria-label="Weekly schedule">
         <div className="me-plan-flow-weekbar-head">
-          <div>
+          <div className="me-plan-flow-week-heading">
             <span className="me-plan-eyebrow">YOUR WEEK</span>
             <h2>{weekLabel}</h2>
+          </div>
+          <div className="me-plan-flow-week-summary">
+            <span>{weekCompleted} of {weekItems.length} complete</span>
+            <i aria-hidden="true"><b style={{ width: weekProgress + '%' }} /></i>
+            {weekMissed > 0 && <small>{weekMissed} missed</small>}
           </div>
           <div className="me-plan-flow-week-controls">
             <button type="button" aria-label="Previous week" onClick={() => moveWeek(-1)}><MeIcon name="previous" size={15} /></button>
@@ -579,31 +562,48 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
 
       <div className="me-plan-flow-layout">
         <main className="me-plan-flow-primary">
-          <section className="me-plan-flow-agenda">
+          <section className="me-plan-flow-agenda" aria-label="Selected day schedule">
             <header className="me-plan-flow-day-head">
               <div>
-                <span className="me-plan-eyebrow">{selectedIsToday ? 'TODAY' : 'DAILY PLAN'}</span>
+                <span className="me-plan-eyebrow">{selectedIsToday ? 'TODAY' : 'SELECTED DAY'}</span>
                 <h2>{fullDate(selectedDate)}</h2>
                 <p>
-                  {selectedItems.length} {selectedItems.length === 1 ? 'commitment' : 'commitments'}
-                  <span>{selectedCompleted} completed</span>
+                  <strong>{selectedItems.length}</strong> planned
+                  <span data-status="completed">{selectedCompleted} completed</span>
                   {selectedMissed > 0 && <span data-status="missed">{selectedMissed} missed</span>}
                 </p>
               </div>
               <button type="button" className="me-plan-flow-add" onClick={() => openForm(selectedDate)} aria-label="Add activity to selected day">
-                <MeIcon name="add" size={16} />
+                <MeIcon name="add" size={17} />
               </button>
             </header>
 
             {error && <div className="me-plan-flow-error" role="alert">{error}<button type="button" onClick={() => void loadSchedule()}>Retry</button></div>}
+
+            {forecast.slots.length > 0 && (
+              <section className="me-plan-flow-suggestion" aria-label="Suggested focus time">
+                <span className="me-plan-flow-suggestion-label">ME SUGGESTS</span>
+                <div className="me-plan-flow-suggestion-copy">
+                  <strong>{forecast.slots[0].dayLabel} · {forecast.slots[0].timeLabel}</strong>
+                  <span>{forecast.slots[0].durationMinutes} minute focus window · {forecast.slots[0].score === null ? 'Open time' : forecast.slots[0].score + '% historical fit'}</span>
+                </div>
+                <label className="me-plan-flow-suggestion-duration">
+                  <span>FOCUS</span>
+                  <select aria-label="Focus block duration" value={forecastDuration} onChange={(event) => setForecastDuration(Number(event.target.value))}>
+                    {[30, 45, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+                  </select>
+                </label>
+                <button type="button" onClick={() => useForecastSlot(forecast.slots[0])}>Use time <span aria-hidden="true">↗</span></button>
+              </section>
+            )}
+
             {loading
               ? <div className="me-plan-flow-empty" role="status">Loading your day…</div>
               : selectedItems.length
                 ? <div className="me-plan-flow-timeline">{selectedItems.map(renderTask)}</div>
                 : <div className="me-plan-flow-empty">
                   <strong>No commitments for this day.</strong>
-                  <span>Keep the space open or add something intentional.</span>
-                  <button type="button" onClick={() => openForm(selectedDate)}>Add an activity</button>
+                  <button type="button" onClick={() => openForm(selectedDate)}>Add an activity <span aria-hidden="true">↗</span></button>
                 </div>}
 
             {selectedEvents.length > 0 && (
@@ -614,166 +614,83 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
             )}
           </section>
         </main>
-
-        <aside className="me-plan-flow-aside">
-          <section className="me-plan-flow-card me-plan-flow-forecast" aria-label="Predictive scheduling">
-            <div className="me-plan-flow-card-head">
-              <span className="me-plan-eyebrow">LOOKING AHEAD</span>
-              <span className="me-plan-flow-forecast-badge" data-confidence={forecast.confidence}>
-                {forecast.confidence === 'established' ? 'PATTERN-LED' : forecast.confidence === 'emerging' ? 'EARLY PATTERN' : 'LEARNING'}
-              </span>
-            </div>
-            <div className="me-plan-flow-forecast-duration">
-              <label htmlFor="me-plan-forecast-duration">FOCUS BLOCK</label>
-              <select id="me-plan-forecast-duration" value={forecastDuration} onChange={(event) => setForecastDuration(Number(event.target.value))}>
-                {[30, 45, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
-              </select>
-            </div>
-            <div className="me-plan-flow-forecast-baseline">
-              <span>TYPICAL COMPLETED DAY</span>
-              <strong>{forecast.typicalCompletedMinutes === null
-                ? 'Learning your pace'
-                : elapsedLabel(forecast.typicalCompletedMinutes * 60)}</strong>
-            </div>
-            <div className="me-plan-flow-forecast-days" aria-label="Daily workload outlook">
-              {forecast.days.map((day) => (
-                <div className="me-plan-flow-forecast-day" data-load={day.load} key={day.dateKey}>
-                  <span>{day.label.split(',')[0]}</span>
-                  <strong>{day.plannedMinutes > 0 ? elapsedLabel(day.plannedMinutes * 60) : 'Open'}</strong>
-                  <small>{day.load === 'heavy' ? 'Heavy' : day.load === 'balanced' ? 'Balanced' : day.load === 'light' ? 'Light' : day.load === 'learning' ? 'Learning' : 'Open'}</small>
-                </div>
-              ))}
-            </div>
-            <div className="me-plan-flow-forecast-slots">
-              <div className="me-plan-flow-section-head">
-                <span>BEST OPEN WINDOWS</span>
-                <small>{forecast.slots.length} found</small>
-              </div>
-              {loading
-                ? <div className="me-plan-flow-card-empty">Checking your calendar…</div>
-                : forecast.slots.length
-                  ? forecast.slots.map((slot) => (
-                    <article className="me-plan-flow-forecast-slot" key={slot.startSec}>
-                      <div className="me-plan-flow-forecast-slot-copy">
-                        <strong>{slot.dayLabel}</strong>
-                        <span>{slot.timeLabel} · {slot.durationMinutes} min</span>
-                        <small>{slot.score === null ? 'OPEN SLOT' : slot.score + '% HISTORICAL FIT'}</small>
-                      </div>
-                      <button type="button" onClick={() => useForecastSlot(slot)}>Use slot</button>
-                      <p>{slot.reason}</p>
-                    </article>
-                  ))
-                  : <div className="me-plan-flow-card-empty">No open slot fits this duration in the next seven days.</div>}
-            </div>
-            <p className="me-plan-flow-forecast-note">{forecast.message} Suggestions only — ME never moves a commitment without your approval.</p>
-          </section>
-
-          <section className="me-plan-flow-card me-plan-flow-routine" aria-label="Adaptive routine intelligence">
-            <div className="me-plan-flow-card-head">
-              <span className="me-plan-eyebrow">ADAPTIVE ROUTINE</span>
-              <span className="me-plan-flow-live"><i /> {routine.confidence === 'established' ? 'PATTERN FOUND' : routine.confidence === 'emerging' ? 'EMERGING' : 'LEARNING'}</span>
-            </div>
-            <div className="me-plan-flow-routine-score">
-              <strong>{routine.completionRate === null ? '—' : routine.completionRate + '%'}</strong>
-              <span>completion</span>
-            </div>
-            <p className="me-plan-flow-routine-message">{routine.message}</p>
-            {routine.bestWindow && (
-              <div className="me-plan-flow-best-window">
-                <div><span>YOUR MOST RELIABLE WINDOW</span><strong>{routine.bestWindow.label}</strong></div>
-                <b>{routine.bestWindow.completionRate}%</b>
-              </div>
-            )}
-            {routine.bestDay && (
-              <div className="me-plan-flow-best-day">
-                <span>STRONGEST DAY</span><strong>{routine.bestDay.label}</strong>
-              </div>
-            )}
-            <div className="me-plan-flow-intelligence">
-              <div className="me-plan-flow-signal">
-                <div><span>14-DAY HABIT SHIFT</span><strong data-direction={routine.trend.direction}>
-                  {routine.trend.direction === 'improving' ? 'Improving +' + routine.trend.deltaPoints + ' pts'
-                    : routine.trend.direction === 'declining' ? 'Declining ' + routine.trend.deltaPoints + ' pts'
-                      : routine.trend.direction === 'steady' ? 'Steady'
-                        : 'Building a baseline'}
-                </strong></div>
-                <p>{routine.trend.message}</p>
-              </div>
-              <div className="me-plan-flow-signal">
-                <div><span>PLANNED VS ACTUAL</span><strong>
-                  {routine.duration.trackedActivities >= 3
-                    ? routine.duration.medianPlannedMinutes + 'm / ' + routine.duration.medianActualMinutes + 'm'
-                    : routine.duration.trackedActivities + '/3 tracked'}
-                </strong></div>
-                <p>{routine.duration.message}</p>
-                {routine.duration.recommendation && <small>{routine.duration.recommendation}</small>}
-              </div>
-              <div className="me-plan-flow-signal">
-                <div><span>WORKLOAD · LAST 14 DAYS</span><strong>
-                  {routine.workload.averagePlannedMinutes === null
-                    ? 'Learning'
-                    : elapsedLabel(routine.workload.averagePlannedMinutes * 60) + ' / active day'}
-                </strong></div>
-                <p>{routine.workload.peakDay
-                  ? 'Busiest: ' + routine.workload.peakDay + ' · ' + elapsedLabel((routine.workload.peakPlannedMinutes ?? 0) * 60)
-                  : routine.workload.message}</p>
-                {routine.workload.recommendation && <small>{routine.workload.recommendation}</small>}
-              </div>
-            </div>
-            {routine.recommendation && (
-              <div className="me-plan-flow-recommendation">
-                <strong>ME noticed</strong>
-                <p>{routine.recommendation}</p>
-                {routine.bestWindow && (
-                  <button type="button" onClick={() => openForm(selectedDate, routine.bestWindow!.startTime, 'Personal')}>
-                    Plan in this window
-                  </button>
-                )}
-              </div>
-            )}
-            <footer>{routine.observations} outcomes · Last 60 days · Plan + Learn</footer>
-          </section>
-
-          <section className="me-plan-flow-card" aria-label="Weekly progress">
-            <div className="me-plan-flow-card-head">
-              <span className="me-plan-eyebrow">THIS WEEK</span>
-              <span className="me-plan-flow-card-period">{weekLabel}</span>
-            </div>
-            <div className="me-plan-flow-week-score">
-              <strong>{weekCompleted}<small>/{weekItems.length}</small></strong>
-              <span>completed</span>
-            </div>
-            <div className="me-plan-flow-progress"><i style={{ width: weekProgress + '%' }} /></div>
-            <div className="me-plan-flow-week-meta">
-              <span data-status="missed">{weekMissed} missed</span>
-              <span>{Math.max(0, weekItems.length - weekCompleted - weekMissed)} remaining</span>
-            </div>
-          </section>
-
-          <section className="me-plan-flow-card" aria-label="Upcoming commitments">
-            <div className="me-plan-flow-card-head">
-              <span className="me-plan-eyebrow">COMING UP</span>
-              <span className="me-plan-flow-card-period">IN THIS VIEW</span>
-            </div>
-            {upcomingItems.length
-              ? <div className="me-plan-upcoming-list">{upcomingItems.map(renderUpcomingItem)}</div>
-              : <div className="me-plan-flow-card-empty">Nothing upcoming. Your time is open.</div>}
-          </section>
-
-          <section className="me-plan-flow-card" aria-label="Public dates">
-            <div className="me-plan-flow-card-head">
-              <span className="me-plan-eyebrow">DATES TO REMEMBER</span>
-              <button type="button" className="me-plan-flow-refresh" onClick={() => void loadEvents(true)} disabled={eventLoading}>
-                {eventLoading ? 'Updating…' : 'Refresh'}
-              </button>
-            </div>
-            {upcomingEvents.length
-              ? <div className="me-plan-public-list">{upcomingEvents.map(renderPublicEvent)}</div>
-              : <div className="me-plan-flow-card-empty">{eventsSnapshot.stale ? 'Public dates will appear when the calendar feed is available.' : 'No notable dates in the next few weeks.'}</div>}
-            {eventsSnapshot.warnings.length > 0 && <p className="me-plan-flow-source-note">Some public sources could not refresh. Saved dates remain available where cached.</p>}
-          </section>
-        </aside>
       </div>
+
+      <details className="me-plan-flow-disclosure me-plan-flow-rhythm">
+        <summary>
+          <span className="me-plan-flow-disclosure-label">YOUR ROUTINE</span>
+          <strong>{routine.completionRate === null ? 'Learning your pace' : routine.completionRate + '% completion'}</strong>
+          <small>{routine.confidence === 'established' ? 'Pattern established' : routine.confidence === 'emerging' ? 'Pattern emerging' : 'Building a baseline'}</small>
+        </summary>
+        <div className="me-plan-flow-disclosure-content">
+          <p>{routine.message}</p>
+          <div className="me-plan-flow-insight-grid">
+            <div>
+              <span>BEST TIME</span>
+              <strong>{routine.bestWindow ? routine.bestWindow.label : 'Learning'}</strong>
+              {routine.bestWindow && <small>{routine.bestWindow.completionRate}% completion</small>}
+            </div>
+            <div>
+              <span>STRONGEST DAY</span>
+              <strong>{routine.bestDay ? routine.bestDay.label : 'Learning'}</strong>
+              {routine.bestDay && <small>{routine.bestDay.completionRate}% completion</small>}
+            </div>
+            <div>
+              <span>14-DAY TREND</span>
+              <strong data-direction={routine.trend.direction}>
+                {routine.trend.direction === 'improving' ? 'Improving +' + routine.trend.deltaPoints + ' pts'
+                  : routine.trend.direction === 'declining' ? 'Declining ' + Math.abs(routine.trend.deltaPoints ?? 0) + ' pts'
+                    : routine.trend.direction === 'steady' ? 'Steady' : 'Building baseline'}
+              </strong>
+              <small>{routine.trend.recentObservations} recent outcomes</small>
+            </div>
+            <div>
+              <span>PLANNED VS ACTUAL</span>
+              <strong>{routine.duration.trackedActivities >= 3
+                ? routine.duration.medianPlannedMinutes + 'm / ' + routine.duration.medianActualMinutes + 'm'
+                : routine.duration.trackedActivities + '/3 tracked'}</strong>
+              <small>{routine.duration.message}</small>
+            </div>
+            <div>
+              <span>WORKLOAD · 14 DAYS</span>
+              <strong>{routine.workload.averagePlannedMinutes === null
+                ? 'Learning'
+                : elapsedLabel(routine.workload.averagePlannedMinutes * 60) + ' / active day'}</strong>
+              <small>{routine.workload.peakDay
+                ? 'Busiest: ' + routine.workload.peakDay
+                : routine.workload.message}</small>
+            </div>
+          </div>
+          {routine.recommendation && (
+            <div className="me-plan-flow-routine-note">
+              <strong>ME noticed</strong>
+              <span>{routine.recommendation}</span>
+              {routine.bestWindow && (
+                <button type="button" onClick={() => openForm(selectedDate, routine.bestWindow!.startTime, 'Personal')}>Plan in this window</button>
+              )}
+            </div>
+          )}
+        </div>
+      </details>
+
+      <details className="me-plan-flow-disclosure me-plan-flow-public-dates">
+        <summary>
+          <span className="me-plan-flow-disclosure-label">DATES TO REMEMBER</span>
+          <strong>{upcomingEvents.length ? upcomingEvents.length + ' coming up' : 'No upcoming dates'}</strong>
+          <small>{eventsSnapshot.stale ? 'Saved dates' : 'Public calendar'}</small>
+        </summary>
+        <div className="me-plan-flow-disclosure-content">
+          <div className="me-plan-flow-public-head">
+            <span>{eventsSnapshot.warnings.length ? 'Some event sources are unavailable.' : 'Upcoming public dates'}</span>
+            <button type="button" className="me-plan-flow-refresh" onClick={() => void loadEvents(true)} disabled={eventLoading}>
+              {eventLoading ? 'Updating…' : 'Refresh'}
+            </button>
+          </div>
+          {upcomingEvents.length
+            ? <div className="me-plan-public-list">{upcomingEvents.map(renderPublicEvent)}</div>
+            : <div className="me-plan-flow-card-empty">{eventsSnapshot.stale ? 'Public dates will appear when the calendar feed is available.' : 'No notable dates in the next few weeks.'}</div>}
+        </div>
+      </details>
 
       {form && <div className="me-plan-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setForm(null); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="me-plan-form-title" className="me-plan-editor">
