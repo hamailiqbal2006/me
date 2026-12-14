@@ -26,19 +26,10 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: 'global', label: 'Global' },
 ];
 
-const MONTH_THEMES = [
-  { label: 'A QUIET BEGINNING', note: 'Start the year with intention.', accent: 'var(--accent-learn)', wash: 'var(--notif-tint-cobalt)' },
-  { label: 'A LITTLE WARMTH', note: 'Make space for the people and work that matter.', accent: 'var(--me-champagne)', wash: 'var(--notif-tint-champagne)' },
-  { label: 'THE FIRST GREEN', note: 'A season for momentum and fresh starts.', accent: 'var(--accent-complete)', wash: 'var(--notif-tint-mineral)' },
-  { label: 'IN FULL BLOOM', note: 'Give good routines room to grow.', accent: 'var(--accent-complete)', wash: 'var(--notif-tint-mineral)' },
-  { label: 'LONGER DAYS', note: 'Protect your energy. Make your time count.', accent: 'var(--me-champagne)', wash: 'var(--notif-tint-champagne)' },
-  { label: 'HIGH SUMMER', note: 'Keep your priorities clear and your pace steady.', accent: 'var(--me-vermilion)', wash: 'var(--notif-tint-vermilion)' },
-  { label: 'MONSOON NOTES', note: 'A slower rhythm, with room to reset.', accent: 'var(--accent-learn)', wash: 'var(--notif-tint-cobalt)' },
-  { label: 'A NATIONAL MOMENT', note: 'Remember where you come from. Decide where you are going.', accent: 'var(--accent-complete)', wash: 'var(--notif-tint-mineral)' },
-  { label: 'THE TURNING SEASON', note: 'Return to focus. Build consistency.', accent: 'var(--me-champagne)', wash: 'var(--notif-tint-champagne)' },
-  { label: 'GOLDEN HOURS', note: 'Make deliberate progress before the year closes.', accent: 'var(--me-vermilion)', wash: 'var(--notif-tint-vermilion)' },
-  { label: 'A CALMER PACE', note: 'Review, refine and finish what you started.', accent: 'var(--accent-learn)', wash: 'var(--notif-tint-cobalt)' },
-  { label: 'THE LAST CHAPTER', note: 'Look back with clarity. Move forward with purpose.', accent: 'var(--me-champagne)', wash: 'var(--notif-tint-champagne)' },
+const MONTH_ACCENTS = [
+  'var(--accent-learn)', 'var(--me-champagne)', 'var(--accent-complete)', 'var(--accent-complete)',
+  'var(--me-champagne)', 'var(--me-vermilion)', 'var(--accent-learn)', 'var(--accent-complete)',
+  'var(--me-champagne)', 'var(--me-vermilion)', 'var(--accent-learn)', 'var(--me-champagne)',
 ];
 
 const EMPTY_EVENTS: PlanEventSnapshot = { events: [], hijriByDate: {}, lastSyncedAt: null, stale: true, warnings: [] };
@@ -312,10 +303,10 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
     : view === 'day' ? fullDate(date)
     : view === 'week' ? shortDate(from) + ' – ' + fullDate(addDays(to, -1))
     : date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  const monthTheme = MONTH_THEMES[date.getMonth()];
+  const monthAccent = MONTH_ACCENTS[date.getMonth()];
   const monthPrefix = dateKey(new Date(date.getFullYear(), date.getMonth(), 1)).slice(0, 7);
   const monthHijri = eventsSnapshot.hijriByDate[dateKey(new Date(date.getFullYear(), date.getMonth(), 1))];
-  const themeStyle = { '--plan-month-accent': monthTheme.accent } as React.CSSProperties;
+  const themeStyle = { '--plan-month-accent': monthAccent } as React.CSSProperties;
   const rangeEventCount = eventsSnapshot.events.filter((event) => filters.has(event.category) && (view === 'year' || event.date.slice(0, 7) === monthPrefix)).length;
   const selectedItems = visibleItemsForDay(date);
   const selectedEvents = visibleEventsForDay(date);
@@ -445,6 +436,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
           {day.getDate()}
         </button>
         {hijri && <small className="me-plan-month-day-hijri">{hijri.day} {hijri.monthName.slice(0, 3)}</small>}
+        {conflicts > 0 && <span className="me-plan-month-conflict" title={conflicts + ' overlapping time slots'} aria-label={conflicts + ' overlapping time slots'}><MeIcon name="alert" size={11} /></span>}
         <button type="button" className="me-plan-month-day-add" aria-label={'Add activity on ' + fullDate(day)} onClick={() => openForm(day)}>+</button>
       </div>
       <div className="me-plan-month-day-content">
@@ -480,9 +472,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
           </button>)}
         {hiddenCount > 0 && <button type="button" className="me-plan-month-more" onClick={() => setDate(day)}>+{hiddenCount} more</button>}
       </div>
-      {conflicts > 0 && <div className="me-plan-month-day-foot">
-        <span className="me-plan-month-conflict" title={conflicts + ' overlapping time slots'} aria-label={conflicts + ' overlapping time slots'}><MeIcon name="alert" size={11} /></span>
-      </div>}
+      {conflicts > 0 && <span className="me-plan-month-conflict" title={conflicts + ' overlapping time slots'} aria-label={conflicts + ' overlapping time slots'}><MeIcon name="alert" size={11} /></span>}
     </div>;
   };
 
@@ -549,7 +539,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
         <div className="me-plan-period-title">
           <span>YOUR CALENDAR</span>
           <h2>{heading}</h2>
-          {view === 'month' && <small>{monthHijri ? monthHijri.monthName + ' ' + monthHijri.year + ' AH · calculated' : monthTheme.label}</small>}
+          {view === 'month' && <small>{monthHijri ? monthHijri.monthName + ' ' + monthHijri.year + ' AH · calculated' : 'Gregorian calendar'}</small>}
         </div>
         <div className="me-plan-date-controls">
           {view !== 'year' && <label className="me-plan-select-wrap"><span className="sr-only">Select month</span><select aria-label="Select month" value={date.getMonth()} onChange={(e) => setDate(new Date(date.getFullYear(), Number(e.target.value), 1))}>
