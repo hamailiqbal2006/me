@@ -700,3 +700,18 @@
 
 
 .me-plan-flow-agenda{min-width:0}
+
+
+/* PHASE 2 — evidence-based time and workload signals */
+.me-plan-flow-intelligence{display:grid;gap:0;margin-top:14px;border-top:1px solid var(--border-hairline)}
+.me-plan-flow-signal{display:grid;gap:5px;padding:11px 0;border-bottom:1px solid var(--border-hairline)}
+.me-plan-flow-signal>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.me-plan-flow-signal>div>span{color:var(--ink-muted);font:700 .48rem var(--font-mono);letter-spacing:.08em}
+.me-plan-flow-signal>div>strong{color:var(--ink-primary);font:650 .7rem var(--font-display);text-align:right}
+.me-plan-flow-signal>div>strong[data-direction=improving]{color:var(--accent-complete)}
+.me-plan-flow-signal>div>strong[data-direction=declining]{color:var(--me-vermilion)}
+.me-plan-flow-signal p{margin:0;color:var(--ink-secondary);font-size:.58rem;line-height:1.45}
+.me-plan-flow-signal>small{color:var(--me-vermilion);font-size:.56rem;line-height:1.4}
+.me-plan-flow-task[data-tracking=running]{background:color-mix(in srgb,var(--accent-learn) 5%,transparent)}
+.me-plan-flow-task[data-tracking=running] .me-plan-flow-rail i{background:var(--accent-learn);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-learn) 15%,transparent)}
+.me-plan-flow-action[aria-pressed=true]{color:var(--accent-learn);font-variant-numeric:tabular-nums}

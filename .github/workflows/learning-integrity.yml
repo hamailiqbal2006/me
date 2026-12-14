@@ -5,6 +5,7 @@ on:
       - fix/phase-03.1.4-learning-integrity
       - feat/me-links
       - feat/plan-adaptive-routine
+      - feat/plan-intelligence-phase-2
   pull_request:
     branches: [main]
   workflow_dispatch:

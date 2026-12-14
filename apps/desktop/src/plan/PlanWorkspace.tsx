@@ -3,7 +3,7 @@ import { MeButton } from '../components/primitives/BrandAndButtons';
 import { MeIcon } from '../icons/MeIcon';
 import { isTauriRuntime, toUserFriendlyError } from '../learn/learningApi';
 import {
-  addDays, clockValue, dateKey, deletePlanBlock, intersects, listPlanWindow,
+  addDays, addPlanElapsed, clockValue, dateKey, deletePlanBlock, intersects, listPlanWindow,
   localDate, savePlanBlocks, setPlanCompleted, startAt, suggestions, timeLabel, weekStart,
   type PlanBlock, type PlanItem,
 } from './planApi';
@@ -36,6 +36,13 @@ const statusLabel = (status: ReturnType<typeof planItemStatus>) => {
   if (status === 'scheduled') return 'Upcoming';
   return status.charAt(0).toUpperCase() + status.slice(1);
 };
+const elapsedLabel = (seconds: number) => {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2, '0') + 'm';
+  if (minutes > 0) return minutes + 'm';
+  return Math.max(0, seconds) + 's';
+};
+const stopwatchLabel = (seconds: number) => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
 const durationLabel = (item: PlanItem) => {
   const minutes = Math.max(1, Math.round((item.endSec - item.startSec) / 60));
   if (minutes >= 60 && minutes % 60 === 0) return (minutes / 60) + 'h';
@@ -63,6 +70,15 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
   const [eventLoading, setEventLoading] = useState(false);
   const requestRef = useRef(0);
   const eventRequestRef = useRef(0);
+  const trackingIdRef = useRef<string | null>(null);
+  const trackingIntervalRef = useRef<number | null>(null);
+  const trackingLastTickRef = useRef(0);
+  const trackingPendingRef = useRef(0);
+  const trackingFlushRef = useRef<Promise<void> | null>(null);
+  const [trackingId, setTrackingId] = useState<string | null>(null);
+  const [trackingRunning, setTrackingRunning] = useState(false);
+  const [trackingElapsedSec, setTrackingElapsedSec] = useState(0);
+  const [trackingBaseSec, setTrackingBaseSec] = useState(0);
 
   const weekFirst = useMemo(() => weekStart(selectedDate), [selectedDate]);
   const weekDays = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(weekFirst, index)), [weekFirst]);
@@ -96,6 +112,107 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
       if (request === requestRef.current) setLoading(false);
     }
   }, [weekFirst]);
+
+
+  const flushTracking = useCallback(async (id: string) => {
+    while (true) {
+      if (trackingFlushRef.current) {
+        await trackingFlushRef.current;
+        continue;
+      }
+      const seconds = trackingPendingRef.current;
+      if (seconds <= 0) return;
+      trackingPendingRef.current = 0;
+      const operation = addPlanElapsed(id, seconds);
+      trackingFlushRef.current = operation;
+      try {
+        await operation;
+      } catch (reason) {
+        trackingPendingRef.current += seconds;
+        throw reason;
+      } finally {
+        if (trackingFlushRef.current === operation) trackingFlushRef.current = null;
+      }
+    }
+  }, []);
+
+  const stopTracking = useCallback(async (refresh = true) => {
+    const id = trackingIdRef.current;
+    if (!id) return;
+    if (trackingIntervalRef.current !== null) {
+      window.clearInterval(trackingIntervalRef.current);
+      trackingIntervalRef.current = null;
+    }
+    setTrackingRunning(false);
+    try {
+      await flushTracking(id);
+      trackingIdRef.current = null;
+      setTrackingId(null);
+      setTrackingElapsedSec(0);
+      setTrackingBaseSec(0);
+      if (refresh) {
+        onChanged();
+        await loadSchedule();
+      }
+    } catch (reason) {
+      setError('Tracked time could not be saved. Resume the timer and pause again to retry. ' + toUserFriendlyError(reason));
+      throw reason;
+    }
+  }, [flushTracking, loadSchedule, onChanged]);
+
+  const startTracking = useCallback(async (item: PlanItem) => {
+    if (item.completed || item.courseId) return;
+    if (trackingIdRef.current && trackingIdRef.current !== item.id) {
+      try {
+        await stopTracking(false);
+      } catch {
+        return;
+      }
+    }
+    if (trackingIdRef.current === item.id && trackingIntervalRef.current !== null) {
+      try { await stopTracking(true); } catch { /* The error is surfaced by stopTracking. */ }
+      return;
+    }
+    if (trackingIdRef.current !== item.id) {
+      trackingIdRef.current = item.id;
+      trackingPendingRef.current = 0;
+      setTrackingId(item.id);
+      setTrackingElapsedSec(0);
+      setTrackingBaseSec(item.actualElapsedSec);
+    }
+    trackingLastTickRef.current = performance.now();
+    setTrackingRunning(true);
+    const id = item.id;
+    trackingIntervalRef.current = window.setInterval(() => {
+      const current = performance.now();
+      const elapsed = Math.floor((current - trackingLastTickRef.current) / 1000);
+      if (elapsed < 1) return;
+      const credited = Math.min(elapsed, 2);
+      trackingLastTickRef.current = current;
+      trackingPendingRef.current += credited;
+      setTrackingElapsedSec((value) => value + credited);
+      if (trackingPendingRef.current >= 5) {
+        void flushTracking(id).catch((reason) => setError(toUserFriendlyError(reason)));
+      }
+    }, 1000);
+  }, [flushTracking, stopTracking]);
+
+  useEffect(() => {
+    const pauseWhenHidden = () => {
+      if (document.visibilityState === 'hidden' && trackingIdRef.current) {
+        void stopTracking(false).catch(() => undefined);
+      }
+    };
+    document.addEventListener('visibilitychange', pauseWhenHidden);
+    return () => document.removeEventListener('visibilitychange', pauseWhenHidden);
+  }, [stopTracking]);
+
+  useEffect(() => () => {
+    const id = trackingIdRef.current;
+    if (trackingIntervalRef.current !== null) window.clearInterval(trackingIntervalRef.current);
+    trackingIntervalRef.current = null;
+    if (id) void flushTracking(id).catch(() => undefined);
+  }, [flushTracking]);
 
   const loadEvents = useCallback(async (force = false) => {
     const request = ++eventRequestRef.current;
@@ -200,7 +317,10 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
     setAlternatives([]);
   };
 
-  const edit = (item: PlanItem) => {
+  const edit = async (item: PlanItem) => {
+    if (trackingIdRef.current === item.id) {
+      try { await stopTracking(false); } catch { return; }
+    }
     setSelectedDate(new Date(item.startSec * 1000));
     setForm({
       id: item.id,
@@ -273,6 +393,9 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
   };
 
   const toggle = async (item: PlanItem) => {
+    if (trackingIdRef.current === item.id) {
+      try { await stopTracking(false); } catch { return; }
+    }
     setBusy(true);
     setError('');
     try {
@@ -288,6 +411,9 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
 
   const remove = async () => {
     if (!confirmDelete) return;
+    if (trackingIdRef.current === confirmDelete.id) {
+      try { await stopTracking(false); } catch { return; }
+    }
     setBusy(true);
     setError('');
     try {
@@ -305,8 +431,9 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
   const renderTask = (item: PlanItem) => {
     const status = planItemStatus(item, now);
     const learning = Boolean(item.courseId && item.sessionId);
+    const trackedSec = Math.max(item.actualElapsedSec, trackingId === item.id ? trackingBaseSec + trackingElapsedSec : 0);
     return (
-      <article className="me-plan-flow-task" data-status={status} key={item.id}>
+      <article className="me-plan-flow-task" data-status={status} data-tracking={trackingId === item.id ? (trackingRunning ? 'running' : 'paused') : 'none'} key={item.id}>
         <div className="me-plan-flow-time">
           <strong>{timeLabel(item.startSec)}</strong>
           <span>{timeLabel(item.endSec)}</span>
@@ -323,12 +450,17 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
           <span className="me-plan-flow-detail">
             {durationLabel(item)}
             {isExamReserved(item) ? ' · Exam time reserved' : learning ? ' · Learning session' : ' · Personal activity'}
+            {trackedSec > 0 ? ' · Tracked ' + elapsedLabel(trackedSec) : ''}
+            {learning && item.verifiedCoverageSec > 0 ? ' · Verified ' + elapsedLabel(item.verifiedCoverageSec) : ''}
           </span>
         </div>
         <div className="me-plan-flow-actions">
           {learning
             ? <button type="button" className="me-plan-flow-action primary" onClick={() => onOpenLearning(item.courseId!, item.sessionId!, item.state)}>Open session ↗</button>
             : <>
+              {!item.completed && <button type="button" className="me-plan-flow-action primary" aria-pressed={trackingId === item.id && trackingRunning} disabled={busy} onClick={() => void startTracking(item)}>
+                {trackingId === item.id ? trackingRunning ? 'Pause ' + stopwatchLabel(trackingElapsedSec) : 'Resume timer' : item.actualElapsedSec > 0 ? 'Track more' : 'Start timer'}
+              </button>}
               <button type="button" className="me-plan-flow-action primary" disabled={busy} onClick={() => void toggle(item)}>
                 {item.completed ? 'Undo' : 'Done'}
               </button>
@@ -375,7 +507,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
         <span className="me-plan-upcoming-time">{shortDate(new Date(item.startSec * 1000))}<br />{timeLabel(item.startSec)}</span>
         <div className="me-plan-upcoming-copy">
           <strong>{item.title}</strong>
-          <small>{item.courseId ? 'Learning' : item.category} · {durationLabel(item)}</small>
+          <small>{item.courseId ? 'Learning' : item.category} · {durationLabel(item)}{item.actualElapsedSec > 0 ? ' · ' + elapsedLabel(item.actualElapsedSec) + ' tracked' : ''}</small>
         </div>
         {item.courseId && item.sessionId
           ? <button type="button" onClick={() => onOpenLearning(item.courseId!, item.sessionId!, item.state)}>Open</button>
@@ -485,6 +617,37 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
                 <span>STRONGEST DAY</span><strong>{routine.bestDay.label}</strong>
               </div>
             )}
+            <div className="me-plan-flow-intelligence">
+              <div className="me-plan-flow-signal">
+                <div><span>14-DAY HABIT SHIFT</span><strong data-direction={routine.trend.direction}>
+                  {routine.trend.direction === 'improving' ? 'Improving +' + routine.trend.deltaPoints + ' pts'
+                    : routine.trend.direction === 'declining' ? 'Declining ' + routine.trend.deltaPoints + ' pts'
+                      : routine.trend.direction === 'steady' ? 'Steady'
+                        : 'Building a baseline'}
+                </strong></div>
+                <p>{routine.trend.message}</p>
+              </div>
+              <div className="me-plan-flow-signal">
+                <div><span>PLANNED VS ACTUAL</span><strong>
+                  {routine.duration.trackedActivities >= 3
+                    ? routine.duration.medianPlannedMinutes + 'm / ' + routine.duration.medianActualMinutes + 'm'
+                    : routine.duration.trackedActivities + '/3 tracked'}
+                </strong></div>
+                <p>{routine.duration.message}</p>
+                {routine.duration.recommendation && <small>{routine.duration.recommendation}</small>}
+              </div>
+              <div className="me-plan-flow-signal">
+                <div><span>WORKLOAD · LAST 14 DAYS</span><strong>
+                  {routine.workload.averagePlannedMinutes === null
+                    ? 'Learning'
+                    : elapsedLabel(routine.workload.averagePlannedMinutes * 60) + ' / active day'}
+                </strong></div>
+                <p>{routine.workload.peakDay
+                  ? 'Busiest: ' + routine.workload.peakDay + ' · ' + elapsedLabel((routine.workload.peakPlannedMinutes ?? 0) * 60)
+                  : routine.workload.message}</p>
+                {routine.workload.recommendation && <small>{routine.workload.recommendation}</small>}
+              </div>
+            </div>
             {routine.recommendation && (
               <div className="me-plan-flow-recommendation">
                 <strong>ME noticed</strong>

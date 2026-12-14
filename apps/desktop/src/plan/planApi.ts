@@ -15,12 +15,15 @@ export interface PlanItem extends PlanBlock {
   sessionId: string | null;
   state: string | null;
   lectureEndSec: number | null;
+  actualElapsedSec: number;
+  verifiedCoverageSec: number;
 }
 
 export const listPlanWindow = (start: number, end: number) => invoke<PlanItem[]>('list_plan_window', {start,end});
 export const savePlanBlocks = (blocks: PlanBlock[]) => invoke<void>('save_plan_blocks', {blocks});
 export const deletePlanBlock = (id: string) => invoke<void>('delete_plan_block', {id});
 export const setPlanCompleted = (id: string, completed: boolean) => invoke<void>('set_plan_block_completed', {id,completed});
+export const addPlanElapsed = (id: string, elapsedSec: number) => invoke<void>('add_plan_block_elapsed', {id,elapsedSec});
 
 export const dateKey = (d: Date) => [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
 export const localDate = (key: string) => new Date(key+'T00:00:00');

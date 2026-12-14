@@ -18,6 +18,8 @@ function makeItem(id: string, date: Date, hour: number, completed: boolean): Pla
     sessionId: null,
     state: null,
     lectureEndSec: null,
+    actualElapsedSec: 0,
+    verifiedCoverageSec: 0,
   };
 }
 
@@ -29,6 +31,9 @@ test('routine intelligence waits for evidence before claiming a pattern', () => 
   assert.equal(result.completionRate, null);
   assert.equal(result.bestWindow, null);
   assert.equal(result.recommendation, null);
+  assert.equal(result.trend.direction, 'insufficient');
+  assert.equal(result.duration.trackedActivities, 0);
+  assert.equal(result.workload.activeDays, 0);
   assert.match(result.message, /No routine setup is required/);
 });
 
@@ -47,6 +52,70 @@ test('routine intelligence identifies reliable and weak local-time windows', () 
   assert.equal(result.bestWindow?.completionRate, 100);
   assert.equal(result.weakestWindow?.label, '9 PM–12 AM');
   assert.match(result.recommendation ?? '', /flexible activities/);
+});
+
+test('recent habit trend compares two periods only when both have enough outcomes', () => {
+  const now = new Date(2026, 11, 14, 23, 0, 0);
+  const previousDays = [18, 19, 20, 21].map((day) => new Date(2026, 10, day));
+  const recentDays = [10, 11, 12, 13].map((day) => new Date(2026, 11, day));
+  const items = [
+    ...previousDays.map((day, index) => makeItem('previous-' + index, day, 19, index === 0)),
+    ...recentDays.map((day, index) => makeItem('recent-' + index, day, 19, index !== 0)),
+  ];
+  const result = analyzeRoutine(items, now.getTime());
+  assert.equal(result.trend.direction, 'improving');
+  assert.equal(result.trend.previousRate, 25);
+  assert.equal(result.trend.recentRate, 75);
+  assert.equal(result.trend.deltaPoints, 50);
+});
+
+test('duration intelligence compares tracked time with planned time using medians', () => {
+  const now = new Date(2026, 11, 14, 23, 0, 0);
+  const days = [10, 11, 12].map((day) => new Date(2026, 11, day));
+  const items = days.map((day, index) => {
+    const item = makeItem('tracked-' + index, day, 19, true);
+    item.actualElapsedSec = 60 * 60;
+    return item;
+  });
+  const result = analyzeRoutine(items, now.getTime());
+  assert.equal(result.duration.trackedActivities, 3);
+  assert.equal(result.duration.medianPlannedMinutes, 30);
+  assert.equal(result.duration.medianActualMinutes, 60);
+  assert.equal(result.duration.medianRatio, 2);
+  assert.match(result.duration.recommendation ?? '', /time buffer/);
+});
+
+test('learning duration comparison excludes the reserved exam block', () => {
+  const now = new Date(2026, 11, 14, 23, 0, 0);
+  const days = [10, 11, 12].map((day) => new Date(2026, 11, day));
+  const items = days.map((day, index) => {
+    const item = makeItem('learn-' + index, day, 19, true);
+    item.courseId = 'course';
+    item.sessionId = 'session-' + index;
+    item.lectureEndSec = item.startSec + 30 * 60;
+    item.endSec = item.startSec + 45 * 60;
+    item.actualElapsedSec = 30 * 60;
+    return item;
+  });
+  const result = analyzeRoutine(items, now.getTime());
+  assert.equal(result.duration.medianPlannedMinutes, 30);
+  assert.equal(result.duration.medianActualMinutes, 30);
+  assert.equal(result.duration.recommendation, null);
+});
+
+test('workload intelligence flags concentrated days only after five active days', () => {
+  const now = new Date(2026, 11, 14, 23, 0, 0);
+  const days = [3, 4, 5, 6, 7].map((day) => new Date(2026, 11, day));
+  const items = days.map((day, index) => {
+    const item = makeItem('load-' + index, day, 10, true);
+    item.endSec = item.startSec + (index === 4 ? 240 : 60) * 60;
+    return item;
+  });
+  const result = analyzeRoutine(items, now.getTime());
+  assert.equal(result.workload.activeDays, 5);
+  assert.equal(result.workload.medianPlannedMinutes, 60);
+  assert.equal(result.workload.peakPlannedMinutes, 240);
+  assert.match(result.workload.recommendation ?? '', /lighter days/);
 });
 
 test('future, active and older-than-window activities do not become learning outcomes', () => {
