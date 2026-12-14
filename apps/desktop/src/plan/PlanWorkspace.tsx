@@ -53,7 +53,8 @@ const rangeFor = (d: Date, view: View): [Date, Date] => {
     return [start, addDays(start, 7)];
   }
   if (view === 'year') return [new Date(d.getFullYear(), 0, 1), new Date(d.getFullYear() + 1, 0, 1)];
-  const start = weekStart(new Date(d.getFullYear(), d.getMonth(), 1));
+  const first = new Date(d.getFullYear(), d.getMonth(), 1);
+  const start = addDays(first, -first.getDay());
   return [start, addDays(start, 42)];
 };
 
@@ -312,7 +313,6 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   const monthTheme = MONTH_THEMES[date.getMonth()];
   const monthPrefix = dateKey(new Date(date.getFullYear(), date.getMonth(), 1)).slice(0, 7);
   const monthHijri = eventsSnapshot.hijriByDate[dateKey(new Date(date.getFullYear(), date.getMonth(), 1))];
-  const hasIslamicSeason = eventsSnapshot.events.some((event) => event.category === 'islamic' && event.date.slice(0, 7) === monthPrefix);
   const themeStyle = { '--plan-month-accent': monthTheme.accent, '--plan-month-wash': monthTheme.wash } as React.CSSProperties;
   const rangeEventCount = eventsSnapshot.events.filter((event) => filters.has(event.category) && (view === 'year' || event.date.slice(0, 7) === monthPrefix)).length;
   const selectedItems = visibleItemsForDay(date);
@@ -419,30 +419,48 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   const renderMonthDay = (day: Date) => {
     const key = dateKey(day);
     const eventList = visibleEventsForDay(day);
-    const dayItems = visibleItemsForDay(day);
+    const dayItems = [...visibleItemsForDay(day)].sort((a, b) => a.startSec - b.startSec);
     const conflicts = groupsForDay(day).filter((group) => group.items.length > 1).length;
     const hijri = eventsSnapshot.hijriByDate[key];
     const selected = key === dateKey(date);
     const outside = day.getMonth() !== date.getMonth();
-    return <button
+    const visibleCount = Math.min(eventList.length, 2) + Math.min(dayItems.length, 2);
+    const hiddenCount = Math.max(0, eventList.length + dayItems.length - visibleCount);
+    return <div
       key={key}
-      type="button"
       className="me-plan-month-day"
       data-outside={outside}
       data-today={key === dateKey(new Date(now))}
       data-selected={selected}
-      aria-pressed={selected}
       aria-label={fullDate(day) + ', ' + dayItems.length + ' commitments, ' + eventList.length + ' notable dates'}
-      onClick={() => setDate(day)}
     >
-      <span className="me-plan-month-day-top"><strong>{day.getDate()}</strong>{hijri && <small>{hijri.day} {hijri.monthName.slice(0, 3)}</small>}</span>
-      <span className="me-plan-month-day-content">
-        {eventList.slice(0, 2).map((event) => <span className="me-plan-month-event" data-category={event.category} key={event.id}>{event.title}</span>)}
-        {dayItems.length > 0 && <span className="me-plan-month-activity">{dayItems.length} {dayItems.length === 1 ? 'activity' : 'activities'}</span>}
-        {eventList.length > 2 && <span className="me-plan-month-more">+{eventList.length - 2} more events</span>}
-        {conflicts > 0 && <span className="me-plan-month-conflict">{conflicts} time {conflicts === 1 ? 'conflict' : 'conflicts'}</span>}
-      </span>
-    </button>;
+      <div className="me-plan-month-day-top">
+        <button type="button" className="me-plan-month-day-date" aria-pressed={selected} onClick={() => setDate(day)}>
+          {day.getDate()}
+        </button>
+        {hijri && <small className="me-plan-month-day-hijri">{hijri.day} {hijri.monthName.slice(0, 3)}</small>}
+        <button type="button" className="me-plan-month-day-add" aria-label={'Add activity on ' + fullDate(day)} onClick={() => openForm(day)}>+</button>
+      </div>
+      <div className="me-plan-month-day-content">
+        {eventList.slice(0, 2).map((event) => <button type="button" className="me-plan-month-event" data-category={event.category} key={event.id} onClick={() => setDate(day)}>
+          <i /><span>{event.title}</span>
+        </button>)}
+        {dayItems.slice(0, 2).map((item) => <button
+          type="button"
+          className="me-plan-month-activity"
+          data-kind={item.courseId ? 'learning' : 'personal'}
+          data-completed={item.completed || item.state === 'completed'}
+          key={item.id}
+          onClick={() => item.courseId && item.sessionId ? onOpenLearning(item.courseId, item.sessionId, item.state) : edit(item)}
+        >
+          <i /><span>{timeLabel(item.startSec)} · {item.title}</span>
+        </button>)}
+        {hiddenCount > 0 && <span className="me-plan-month-more">+{hiddenCount} more</span>}
+      </div>
+      {(conflicts > 0 || (eventList.length + dayItems.length === 0)) && <div className="me-plan-month-day-foot">
+        {conflicts > 0 ? <span className="me-plan-month-conflict">{conflicts} conflict{conflicts === 1 ? '' : 's'}</span> : <span className="me-plan-month-open">Open</span>}
+      </div>}
+    </div>;
   };
 
   const renderWeekDay = (day: Date) => {
@@ -460,7 +478,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   const renderYearMonth = (monthIndex: number) => {
     const year = date.getFullYear();
     const first = new Date(year, monthIndex, 1);
-    const start = weekStart(first);
+    const start = addDays(first, -first.getDay());
     const miniDays = Array.from({ length: 42 }, (_, index) => addDays(start, index));
     const monthEvents = eventsSnapshot.events.filter((event) => event.date.slice(0, 7) === dateKey(first).slice(0, 7) && filters.has(event.category));
     return <section className="me-plan-year-month" key={monthIndex}>
@@ -495,40 +513,46 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
   return <div className="me-plan-workspace" style={themeStyle}>
     <header className="me-plan-page-header">
       <div>
-        <p className="me-plan-eyebrow">YOUR TIME, IN ONE PLACE</p>
+        <p className="me-plan-eyebrow">ME. / YOUR TIME</p>
         <h1 className="me-plan-page-title">Plan<span>.</span></h1>
-        <p className="me-plan-page-subtitle">A calendar for your commitments, important dates and the year ahead.</p>
+        <p className="me-plan-page-subtitle">Your commitments, learning sessions and the dates worth remembering.</p>
       </div>
       <MeButton icon="add" onClick={() => openForm(date)}>Add activity</MeButton>
     </header>
 
-    <section className="me-plan-month-hero" data-month={date.getMonth() + 1} data-faith-season={hasIslamicSeason}>
-      <div className="me-plan-month-hero-copy">
-        <span>{view === 'year' ? 'YEAR AT A GLANCE' : 'MONTH ' + String(date.getMonth() + 1).padStart(2, '0') + ' / ' + date.getFullYear()}</span>
-        <h2>{view === 'year' ? date.getFullYear() : date.toLocaleDateString('en-US', { month: 'long' })}<i>.</i></h2>
-        <p>{view === 'year' ? 'Twelve months. One view of the year ahead.' : monthTheme.note}</p>
-      </div>
-      <div className="me-plan-month-hero-meta">
-        <span>{view === 'year' ? 'THE YEAR' : monthTheme.label}</span>
-        <strong>{monthHijri ? monthHijri.monthName : 'HIJRI CALENDAR'}</strong>
-        <small>{monthHijri ? monthHijri.year + ' AH · calculated' : 'Pakistan · local calendar'}</small>
-      </div>
-      <span className="me-plan-month-watermark" aria-hidden="true">{String(date.getMonth() + 1).padStart(2, '0')}</span>
-    </section>
-
-    <div className="me-plan-toolbar">
+    <section className="me-plan-toolbar" aria-label="Calendar controls">
       <div className="me-plan-period">
-        <button type="button" aria-label="Previous period" onClick={() => move(-1)}><MeIcon name="previous" size={15} /></button>
-        <button type="button" aria-label="Next period" onClick={() => move(1)}><MeIcon name="next" size={15} /></button>
-        <div><span>YOUR CALENDAR</span><h2>{heading}</h2></div>
-        <button type="button" className="me-plan-today-button" onClick={() => setDate(new Date())}>Today</button>
+        <div className="me-plan-period-title">
+          <span>YOUR CALENDAR</span>
+          <h2>{heading}</h2>
+          {view === 'month' && <small>{monthHijri ? monthHijri.monthName + ' ' + monthHijri.year + ' AH · calculated' : monthTheme.label}</small>}
+        </div>
+        <div className="me-plan-date-controls">
+          {view !== 'year' && <label className="me-plan-select-wrap"><span className="sr-only">Select month</span><select aria-label="Select month" value={date.getMonth()} onChange={(e) => setDate(new Date(date.getFullYear(), Number(e.target.value), 1))}>
+            {Array.from({ length: 12 }, (_, month) => <option value={month} key={month}>{new Date(2026, month, 1).toLocaleDateString('en-US', { month: 'long' })}</option>)}
+          </select></label>}
+          <label className="me-plan-select-wrap"><span className="sr-only">Select year</span><select aria-label="Select year" value={date.getFullYear()} onChange={(e) => setDate(new Date(Number(e.target.value), date.getMonth(), 1))}>
+            {Array.from({ length: 21 }, (_, index) => date.getFullYear() - 10 + index).map((year) => <option value={year} key={year}>{year}</option>)}
+          </select></label>
+          <div className="me-plan-period-arrows">
+            <button type="button" aria-label="Previous period" onClick={() => move(-1)}><MeIcon name="previous" size={16} /></button>
+            <button type="button" aria-label="Next period" onClick={() => move(1)}><MeIcon name="next" size={16} /></button>
+          </div>
+          <button type="button" className="me-plan-today-button" onClick={() => setDate(new Date())}>Today</button>
+        </div>
       </div>
-      <div className="me-plan-views" role="group" aria-label="Calendar view">
-        {(['month', 'week', 'day', 'year', 'events'] as const).map((mode) => (
-          <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)}>{mode === 'events' ? 'Events' : mode === 'year' ? 'Year' : mode.charAt(0).toUpperCase() + mode.slice(1)}</button>
-        ))}
+      <div className="me-plan-toolbar-lower">
+        <div className="me-plan-views" role="group" aria-label="Calendar view">
+          {(['month', 'week', 'day', 'year', 'events'] as const).map((mode) => (
+            <button key={mode} type="button" aria-pressed={view === mode} onClick={() => setView(mode)}>{mode === 'events' ? 'Events' : mode === 'year' ? 'Year' : mode.charAt(0).toUpperCase() + mode.slice(1)}</button>
+          ))}
+        </div>
+        <div className="me-plan-summary">
+          <span><strong>{items.length}</strong> scheduled <b>·</b> <strong>{learningCourseCount}</strong> learning courses <b>·</b> <strong>{completedCount}</strong> completed <b>·</b> <strong>{rangeEventCount}</strong> public dates</span>
+          <span>PKT · UTC+05</span>
+        </div>
       </div>
-    </div>
+    </section>
 
     <div className="me-plan-control-row">
       <div className="me-plan-filters" role="group" aria-label="Show calendar categories">
@@ -541,48 +565,41 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
       </button>
     </div>
 
-    <div className="me-plan-summary">
-      <span><strong>{items.length}</strong> scheduled <b>·</b> <strong>{learningCourseCount}</strong> learning courses <b>·</b> <strong>{completedCount}</strong> completed <b>·</b> <strong>{rangeEventCount}</strong> public dates</span>
-      <span>Pakistan Standard Time · UTC+05</span>
-    </div>
-
     {overlappingGroups.length > 0 && !loading && <div className="me-plan-overlap-notice"><MeIcon name="alert" size={14} /><span><strong>{overlappingGroups.length} overlapping time slots</strong> · {overlapEventCount} commitments are involved. They remain unchanged.</span></div>}
     {eventsSnapshot.warnings.length > 0 && <div className="me-plan-feed-warning"><span>Some event sources could not refresh. Saved event data is shown where available.</span><button type="button" onClick={() => void loadEvents(true)}>Retry</button></div>}
     {error && <div className="me-plan-error" role="alert">{error}<MeButton size="sm" variant="secondary" onClick={() => void load()}>Retry schedule</MeButton></div>}
 
-    {view === 'month' && <div className="me-plan-month-layout">
-      <main className="me-plan-calendar-surface" aria-label="Monthly calendar">
-        <div className="me-plan-month-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label) => <span key={label}>{label}</span>)}</div>
-        {loading ? <div className="me-plan-loading" role="status">Loading your schedule…</div> : <div className="me-plan-month-grid">{days.map(renderMonthDay)}</div>}
-        <footer className="me-plan-calendar-legend">
-          <span><i data-category="learning" /> Learning</span>
-          <span><i data-category="personal" /> Personal</span>
-          <span><i data-category="pakistan" /> Pakistan</span>
-          <span><i data-category="islamic" /> Islamic</span>
-          <span><i data-category="global" /> Global</span>
-        </footer>
-      </main>
-      {renderDayPanel(true)}
-    </div>}
+    {view === 'month' && <main className="me-plan-calendar-surface" aria-label="Monthly calendar">
+      <header className="me-plan-calendar-topline">
+        <div><span>MONTH OVERVIEW</span><strong>{date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</strong></div>
+        <div className="me-plan-calendar-context"><span>{monthTheme.label}</span><small>{monthTheme.note}</small></div>
+      </header>
+      <div className="me-plan-month-weekdays">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => <span key={label}>{label}</span>)}</div>
+      {loading ? <div className="me-plan-loading" role="status">Loading your schedule…</div> : <div className="me-plan-month-grid">{days.map(renderMonthDay)}</div>}
+      <footer className="me-plan-calendar-legend">
+        <span><i data-category="learning" /> Learning</span>
+        <span><i data-category="personal" /> Personal</span>
+        <span><i data-category="pakistan" /> Pakistan</span>
+        <span><i data-category="islamic" /> Islamic</span>
+        <span><i data-category="global" /> Global</span>
+      </footer>
+    </main>}
 
     {view === 'week' && <div className="me-plan-week-layout">
       <section className="me-plan-week-strip" aria-label="Week at a glance">
-        <div className="me-plan-week-strip-heading"><span>THE WEEK</span><strong>Select a date to see its plan</strong></div>
+        <div className="me-plan-week-strip-heading"><span>THE WEEK</span><strong>Select a date to review its commitments</strong></div>
         <div className="me-plan-week-strip-days">{days.map(renderWeekDay)}</div>
       </section>
-      {renderDayPanel(false)}
     </div>}
 
     {view === 'day' && <div className="me-plan-day-view">
       <div className="me-plan-day-view-heading"><div><span>DAILY AGENDA</span><strong>{fullDate(date)}</strong></div><button type="button" onClick={() => setView('month')}>Back to month ↗</button></div>
-      {renderDayPanel(false)}
     </div>}
 
     {view === 'year' && <div className="me-plan-year-layout">
       <main className="me-plan-year-grid" aria-label="Year overview">
         {Array.from({ length: 12 }, (_, monthIndex) => renderYearMonth(monthIndex))}
       </main>
-      {renderDayPanel(true)}
     </div>}
 
     {view === 'events' && <div className="me-plan-events-layout">
@@ -602,8 +619,11 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
           <a href={PLAN_EVENT_SOURCES.nager} target="_blank" rel="noreferrer">Nager.Date holiday dataset ↗</a>
         </footer>
       </main>
-      {renderDayPanel(true)}
     </div>}
+
+    <section className="me-plan-selected-day" aria-label="Selected date details">
+      {renderDayPanel(true)}
+    </section>
 
     <div className="me-plan-data-footnote">
       <span>{eventLoading ? 'Refreshing public event feeds…' : eventsSnapshot.lastSyncedAt ? 'Event data checked ' + new Date(eventsSnapshot.lastSyncedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : 'Public event feeds have not synced yet.'}</span>
@@ -614,7 +634,7 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
       <section role="dialog" aria-modal="true" aria-labelledby="me-plan-form-title" className="me-plan-editor">
         <div className="me-plan-editor-heading">
           <div><p className="me-plan-eyebrow">MAKE TIME FOR WHAT MATTERS</p><h2 id="me-plan-form-title" className="type-workspace">{form.id ? 'Edit activity' : 'New activity'}</h2></div>
-          <MeButton variant="ghost" size="sm" onClick={() => setForm(null)} disabled={busy}>Close</MeButton>
+          <button type="button" className="me-plan-modal-close" aria-label="Close activity editor" onClick={() => setForm(null)} disabled={busy}><MeIcon name="close" size={17} /></button>
         </div>
         <form onSubmit={save}>
           <label>Activity<input autoFocus required maxLength={160} value={form.title} onChange={(e) => change({ title: e.target.value })} placeholder="What are you planning?" /></label>
