@@ -1,5 +1,5 @@
 import type { PlanItem } from './planApi';
-import { planItemStatus } from './planIntelligence';
+import { planItemStatus } from './planIntelligence.ts';
 
 export type ForecastConfidence = 'learning' | 'emerging' | 'established';
 export type ForecastLoad = 'open' | 'light' | 'balanced' | 'heavy' | 'learning';
