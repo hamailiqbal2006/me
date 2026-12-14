@@ -28,6 +28,8 @@ pub struct PlanItem {
     session_id: Option<String>,
     state: Option<String>,
     lecture_end_sec: Option<i64>,
+    actual_elapsed_sec: u64,
+    verified_coverage_sec: u64,
 }
 
 fn personal_conflict(conn: &Connection, start: i64, end: i64, id: &str) -> Result<Option<String>, String> {
@@ -52,15 +54,16 @@ pub fn list_window(store: &LearningStore, start: i64, end: i64) -> Result<Vec<Pl
     if end <= start || start < 0 || end > 253402300799 || end-start > 370*86400 { return Err("Invalid calendar range.".into()); }
     let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
     let conn = store.open_conn()?;
-    let mut personal = conn.prepare("SELECT id,title,category,start_sec,end_sec,completed,series_id FROM plan_blocks WHERE start_sec < ?2 AND end_sec > ?1").map_err(|e| e.to_string())?;
+    let mut personal = conn.prepare("SELECT id,title,category,start_sec,end_sec,completed,series_id,actual_elapsed_sec FROM plan_blocks WHERE start_sec < ?2 AND end_sec > ?1").map_err(|e| e.to_string())?;
     let mut items = personal.query_map(params![start,end], |r| Ok(PlanItem {
         id:r.get(0)?, title:r.get(1)?, category:r.get(2)?, start_sec:r.get(3)?, end_sec:r.get(4)?,
-        completed:r.get(5)?, series_id:r.get(6)?, course_id:None, session_id:None, state:None, lecture_end_sec:None
+        completed:r.get(5)?, series_id:r.get(6)?, course_id:None, session_id:None, state:None, lecture_end_sec:None,
+        actual_elapsed_sec:r.get::<_, i64>(7)?.max(0) as u64, verified_coverage_sec:0
     })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
     let mut study = conn.prepare(
         "SELECT s.id, COALESCE(c.short_title,c.title), unixepoch(s.scheduled_start_utc),
                 MAX(COALESCE(unixepoch(s.reserved_end_utc),unixepoch(s.scheduled_end_utc)),unixepoch(s.scheduled_end_utc)+s.exam_duration_sec),
-                s.state,c.id,unixepoch(s.scheduled_end_utc)
+                s.state,c.id,unixepoch(s.scheduled_end_utc),s.actual_elapsed_sec,s.verified_coverage_sec
          FROM learning_sessions s JOIN courses c ON c.id=s.course_id
          WHERE (c.status='active' OR s.state='completed')
            AND unixepoch(s.scheduled_start_utc) < ?2
@@ -71,7 +74,9 @@ pub fn list_window(store: &LearningStore, start: i64, end: i64) -> Result<Vec<Pl
         let session:String=r.get(0)?;
         Ok(PlanItem { id:format!("study:{session}"), title:r.get(1)?, category:"Learning".into(),
             start_sec:r.get(2)?, end_sec:r.get(3)?, completed:state=="completed", series_id:None,
-            course_id:Some(r.get(5)?), session_id:Some(session), state:Some(state), lecture_end_sec:Some(r.get(6)?) })
+            course_id:Some(r.get(5)?), session_id:Some(session), state:Some(state), lecture_end_sec:Some(r.get(6)?),
+            actual_elapsed_sec:r.get::<_, i64>(7)?.max(0) as u64,
+            verified_coverage_sec:r.get::<_, i64>(8)?.max(0) as u64 })
     }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
     items.extend(learning);
     items.sort_by_key(|item| (item.start_sec,item.id.clone()));
@@ -109,6 +114,20 @@ pub fn save_blocks(store: &LearningStore, blocks: Vec<PlanBlock>) -> Result<(), 
     tx.commit().map_err(|e| e.to_string())
 }
 
+pub fn add_elapsed(store:&LearningStore,id:&str,elapsed_sec:i64)->Result<(),String>{
+    if id.is_empty() || id.len()>120 || !(1..=60).contains(&elapsed_sec) {
+        return Err("Tracked time updates must be between 1 and 60 seconds.".into());
+    }
+    let _guard=store.lock.lock().map_err(|_| "Storage lock poisoned")?;
+    let conn=store.open_conn()?;
+    let changed=conn.execute(
+        "UPDATE plan_blocks SET actual_elapsed_sec=actual_elapsed_sec+?2 WHERE id=?1 AND completed=0",
+        params![id,elapsed_sec]
+    ).map_err(|e|e.to_string())?;
+    if changed!=1 { return Err("Activity not found or already completed.".into()); }
+    Ok(())
+}
+
 pub fn delete_block(store:&LearningStore,id:&str)->Result<(),String>{
     let _guard=store.lock.lock().map_err(|_| "Storage lock poisoned")?;
     let conn=store.open_conn()?;
@@ -142,6 +161,30 @@ mod tests {
         assert_eq!(list_window(&store,1799990000,1800010000).unwrap().len(),2);
         delete_block(&store,"b").unwrap();
         assert_eq!(list_window(&store,1799990000,1800010000).unwrap().len(),1);
+        drop(store);
+        let _=std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tracked_time_persists_and_stops_after_completion() {
+        let dir=std::env::temp_dir().join(format!("me_plan_time_{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let store=LearningStore::new(&dir);
+        let block=PlanBlock{id:"timed".into(),title:"Timed task".into(),category:"Work".into(),start_sec:1800000000,end_sec:1800001800,series_id:None};
+        save_blocks(&store,vec![block]).unwrap();
+        assert!(add_elapsed(&store,"timed",0).is_err());
+        assert!(add_elapsed(&store,"timed",61).is_err());
+        add_elapsed(&store,"timed",15).unwrap();
+        add_elapsed(&store,"timed",5).unwrap();
+        let items=list_window(&store,1799990000,1800010000).unwrap();
+        assert_eq!(items[0].actual_elapsed_sec,20);
+        assert_eq!(items[0].verified_coverage_sec,0);
+        set_completed(&store,"timed",true).unwrap();
+        assert!(add_elapsed(&store,"timed",5).is_err());
+        drop(store);
+        let store=LearningStore::new(&dir);
+        let items=list_window(&store,1799990000,1800010000).unwrap();
+        assert_eq!(items[0].actual_elapsed_sec,20);
+        assert!(items[0].completed);
         drop(store);
         let _=std::fs::remove_dir_all(dir);
     }

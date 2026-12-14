@@ -536,6 +536,11 @@ fn set_plan_block_completed(state: State<'_, AppLearningState>, id: String, comp
 }
 
 #[tauri::command]
+fn add_plan_block_elapsed(state: State<'_, AppLearningState>, id: String, elapsed_sec: i64) -> Result<(), String> {
+    plan_store::add_elapsed(&state.store, &id, elapsed_sec)
+}
+
+#[tauri::command]
 fn list_links_workspace(state: State<'_, AppLearningState>) -> Result<LinksWorkspaceDto, String> {
     links_store::list_links_workspace(&state.store)
 }
@@ -743,6 +748,7 @@ pub fn run() {
             save_plan_blocks,
             delete_plan_block,
             set_plan_block_completed,
+            add_plan_block_elapsed,
             reorder_saved_links,
             create_link_category,
             rename_link_category,
