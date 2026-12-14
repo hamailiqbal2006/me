@@ -472,7 +472,6 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: { initi
           </button>)}
         {hiddenCount > 0 && <button type="button" className="me-plan-month-more" onClick={() => setDate(day)}>+{hiddenCount} more</button>}
       </div>
-      {conflicts > 0 && <span className="me-plan-month-conflict" title={conflicts + ' overlapping time slots'} aria-label={conflicts + ' overlapping time slots'}><MeIcon name="alert" size={11} /></span>}
     </div>;
   };
 
