@@ -395,7 +395,7 @@
 .me-plan-month-event:hover .me-plan-month-preview-title,.me-plan-month-activity:hover .me-plan-month-preview-title{color:var(--ink-primary);text-decoration:underline;text-decoration-color:var(--ink-muted);text-underline-offset:2px}
 .me-plan-month-more{align-self:flex-start;padding:2px 0;border:0;background:transparent;color:var(--ink-muted);font:600 .59rem/1.2 var(--font-mono);cursor:pointer}
 .me-plan-month-more:hover{color:var(--me-vermilion)}
-.me-plan-month-conflict{width:18px;height:18px;display:grid;place-items:center;flex:none;margin-left:auto;border:1px solid rgba(255,89,52,.2);border-radius:50%;background:var(--notif-tint-vermilion);color:var(--me-vermilion)}
+.me-plan-month-conflict{width:18px;height:18px;display:grid;place-items:center;flex:none;margin-left:0;border:1px solid rgba(255,89,52,.2);border-radius:50%;background:var(--notif-tint-vermilion);color:var(--me-vermilion)}
 .me-plan-loading{padding:52px 20px;border:1px dashed var(--border-strong);border-radius:13px;color:var(--ink-muted);font-size:.8rem}
 .me-plan-calendar-legend{display:none}
 .me-plan-selected-day{min-width:0;margin-top:0}
