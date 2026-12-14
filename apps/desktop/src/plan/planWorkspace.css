@@ -715,3 +715,39 @@
 .me-plan-flow-task[data-tracking=running]{background:color-mix(in srgb,var(--accent-learn) 5%,transparent)}
 .me-plan-flow-task[data-tracking=running] .me-plan-flow-rail i{background:var(--accent-learn);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-learn) 15%,transparent)}
 .me-plan-flow-action[aria-pressed=true]{color:var(--accent-learn);font-variant-numeric:tabular-nums}
+
+
+/* PHASE 3 — predictive scheduling and workload outlook */
+.me-plan-flow-forecast-badge{color:var(--ink-muted);font:700 .48rem var(--font-mono);letter-spacing:.08em}
+.me-plan-flow-forecast-badge[data-confidence=established]{color:var(--accent-complete)}
+.me-plan-flow-forecast-duration{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--border-hairline)}
+.me-plan-flow-forecast-duration label{color:var(--ink-muted);font:700 .48rem var(--font-mono);letter-spacing:.08em}
+.me-plan-flow-forecast-duration select{max-width:112px;padding:5px 8px;border:1px solid var(--border-hairline);border-radius:7px;background:var(--surface-canvas);color:var(--ink-primary);font:600 .6rem var(--font-sans)}
+.me-plan-flow-forecast-baseline{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0}
+.me-plan-flow-forecast-baseline span{color:var(--ink-muted);font:700 .47rem var(--font-mono);letter-spacing:.06em}
+.me-plan-flow-forecast-baseline strong{color:var(--ink-primary);font:650 .72rem var(--font-display);text-align:right}
+.me-plan-flow-forecast-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:9px 0;border-top:1px solid var(--border-hairline);border-bottom:1px solid var(--border-hairline)}
+.me-plan-flow-forecast-day{display:grid;justify-items:center;gap:4px;min-width:0;padding:7px 2px;border-radius:7px;background:var(--surface-canvas)}
+.me-plan-flow-forecast-day>span{color:var(--ink-muted);font:700 .43rem var(--font-mono)}
+.me-plan-flow-forecast-day>strong{color:var(--ink-primary);font:650 .55rem var(--font-display);font-variant-numeric:tabular-nums}
+.me-plan-flow-forecast-day>small{color:var(--ink-muted);font-size:.42rem}
+.me-plan-flow-forecast-day[data-load=heavy]>small{color:var(--me-vermilion)}
+.me-plan-flow-forecast-day[data-load=balanced]>small{color:var(--accent-complete)}
+.me-plan-flow-forecast-day[data-load=light]>small{color:var(--accent-learn)}
+.me-plan-flow-forecast-slots{display:grid;gap:0;margin-top:13px}
+.me-plan-flow-forecast-slot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;padding:10px 0;border-top:1px solid var(--border-hairline)}
+.me-plan-flow-forecast-slot:first-of-type{border-top:0}
+.me-plan-flow-forecast-slot-copy{display:grid;gap:3px;min-width:0}
+.me-plan-flow-forecast-slot-copy>strong{color:var(--ink-primary);font-size:.65rem;font-weight:650}
+.me-plan-flow-forecast-slot-copy>span{color:var(--ink-secondary);font:600 .58rem var(--font-mono)}
+.me-plan-flow-forecast-slot-copy>small{color:var(--accent-complete);font:700 .45rem var(--font-mono);letter-spacing:.06em}
+.me-plan-flow-forecast-slot button{padding:5px 8px;border:1px solid var(--border-hairline);border-radius:7px;background:transparent;color:var(--me-vermilion);font:650 .55rem var(--font-sans);cursor:pointer}
+.me-plan-flow-forecast-slot button:hover{border-color:var(--me-vermilion);background:var(--notif-tint-vermilion)}
+.me-plan-flow-forecast-slot p{grid-column:1/-1;margin:0;color:var(--ink-muted);font-size:.54rem;line-height:1.4}
+.me-plan-flow-forecast-note{margin:10px 0 0;color:var(--ink-muted);font-size:.51rem;line-height:1.45}
+@media(max-width:620px){
+  .me-plan-flow-forecast-days{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .me-plan-flow-forecast-day>span{font-size:.48rem}
+  .me-plan-flow-forecast-day>strong{font-size:.62rem}
+  .me-plan-flow-forecast-day>small{font-size:.46rem}
+}

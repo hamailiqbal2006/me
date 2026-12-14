@@ -6,6 +6,7 @@ on:
       - feat/me-links
       - feat/plan-adaptive-routine
       - feat/plan-intelligence-phase-2
+      - feat/plan-predictive-scheduling-phase-3
   pull_request:
     branches: [main]
   workflow_dispatch:

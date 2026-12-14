@@ -8,6 +8,7 @@ import {
   type PlanBlock, type PlanItem,
 } from './planApi';
 import { analyzeRoutine, planItemStatus, type RoutineIntelligence } from './planIntelligence';
+import { buildPredictiveSchedule, type ForecastSlot } from './predictiveScheduling';
 import { loadPlanCalendarEvents, type PlanCalendarEvent, type PlanEventSnapshot } from './planEvents';
 import './planWorkspace.css';
 
@@ -58,6 +59,8 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [items, setItems] = useState<PlanItem[]>([]);
   const [historyItems, setHistoryItems] = useState<PlanItem[]>([]);
+  const [forecastItems, setForecastItems] = useState<PlanItem[]>([]);
+  const [forecastDuration, setForecastDuration] = useState(60);
   const [form, setForm] = useState<Form | null>(() => initialAdd ? defaults(new Date()) : null);
   const [confirmDelete, setConfirmDelete] = useState<PlanItem | null>(null);
   const [error, setError] = useState('');
@@ -98,13 +101,16 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
       const visibleEnd = Math.floor(addDays(weekFirst, 35).getTime() / 1000);
       const historyEnd = Math.floor(Date.now() / 1000) + 1;
       const historyStart = historyEnd - 60 * 86400;
-      const [nextItems, recentItems] = await Promise.all([
+      const forecastEnd = historyEnd + 7 * 86400;
+      const [nextItems, recentItems, nextWeekItems] = await Promise.all([
         listPlanWindow(visibleStart, visibleEnd),
         listPlanWindow(historyStart, historyEnd),
+        listPlanWindow(historyEnd - 1, forecastEnd),
       ]);
       if (request === requestRef.current) {
         setItems(nextItems);
         setHistoryItems(recentItems);
+        setForecastItems(nextWeekItems);
       }
     } catch (reason) {
       if (request === requestRef.current) setError(toUserFriendlyError(reason));
@@ -302,6 +308,10 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
     () => analyzeRoutine(historyItems, now),
     [historyItems, now],
   );
+  const forecast = useMemo(
+    () => buildPredictiveSchedule(historyItems, forecastItems, now, forecastDuration),
+    [historyItems, forecastItems, now, forecastDuration],
+  );
 
   const weekCompleted = weekItems.filter((item) => planItemStatus(item, now) === 'completed').length;
   const weekMissed = weekItems.filter((item) => planItemStatus(item, now) === 'missed').length;
@@ -313,6 +323,14 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
   const moveWeek = (direction: number) => setSelectedDate((current) => addDays(current, direction * 7));
   const openForm = (day: Date, time = '09:00', category = 'Personal') => {
     setForm(defaults(day, time, category));
+    setFormError('');
+    setAlternatives([]);
+  };
+
+  const useForecastSlot = (slot: ForecastSlot) => {
+    const day = new Date(slot.startSec * 1000);
+    setSelectedDate(day);
+    setForm({ ...defaults(day, clockValue(slot.startSec), 'Personal'), duration: slot.durationMinutes });
     setFormError('');
     setAlternatives([]);
   };
@@ -596,6 +614,58 @@ export function PlanWorkspace({ initialAdd, onOpenLearning, onChanged }: {
         </main>
 
         <aside className="me-plan-flow-aside">
+          <section className="me-plan-flow-card me-plan-flow-forecast" aria-label="Predictive scheduling">
+            <div className="me-plan-flow-card-head">
+              <span className="me-plan-eyebrow">LOOKING AHEAD</span>
+              <span className="me-plan-flow-forecast-badge" data-confidence={forecast.confidence}>
+                {forecast.confidence === 'established' ? 'PATTERN-LED' : forecast.confidence === 'emerging' ? 'EARLY PATTERN' : 'LEARNING'}
+              </span>
+            </div>
+            <div className="me-plan-flow-forecast-duration">
+              <label htmlFor="me-plan-forecast-duration">FOCUS BLOCK</label>
+              <select id="me-plan-forecast-duration" value={forecastDuration} onChange={(event) => setForecastDuration(Number(event.target.value))}>
+                {[30, 45, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+              </select>
+            </div>
+            <div className="me-plan-flow-forecast-baseline">
+              <span>TYPICAL COMPLETED DAY</span>
+              <strong>{forecast.typicalCompletedMinutes === null
+                ? 'Learning your pace'
+                : elapsedLabel(forecast.typicalCompletedMinutes * 60)}</strong>
+            </div>
+            <div className="me-plan-flow-forecast-days" aria-label="Daily workload outlook">
+              {forecast.days.map((day) => (
+                <div className="me-plan-flow-forecast-day" data-load={day.load} key={day.dateKey}>
+                  <span>{day.label.split(',')[0]}</span>
+                  <strong>{day.plannedMinutes > 0 ? elapsedLabel(day.plannedMinutes * 60) : 'Open'}</strong>
+                  <small>{day.load === 'heavy' ? 'Heavy' : day.load === 'balanced' ? 'Balanced' : day.load === 'light' ? 'Light' : day.load === 'learning' ? 'Learning' : 'Open'}</small>
+                </div>
+              ))}
+            </div>
+            <div className="me-plan-flow-forecast-slots">
+              <div className="me-plan-flow-section-head">
+                <span>BEST OPEN WINDOWS</span>
+                <small>{forecast.slots.length} found</small>
+              </div>
+              {loading
+                ? <div className="me-plan-flow-card-empty">Checking your calendar…</div>
+                : forecast.slots.length
+                  ? forecast.slots.map((slot) => (
+                    <article className="me-plan-flow-forecast-slot" key={slot.startSec}>
+                      <div className="me-plan-flow-forecast-slot-copy">
+                        <strong>{slot.dayLabel}</strong>
+                        <span>{slot.timeLabel} · {slot.durationMinutes} min</span>
+                        <small>{slot.score === null ? 'OPEN SLOT' : slot.score + '% HISTORICAL FIT'}</small>
+                      </div>
+                      <button type="button" onClick={() => useForecastSlot(slot)}>Use slot</button>
+                      <p>{slot.reason}</p>
+                    </article>
+                  ))
+                  : <div className="me-plan-flow-card-empty">{forecast.message}</div>}
+            </div>
+            <p className="me-plan-flow-forecast-note">{forecast.message} Suggestions only — ME never moves a commitment without your approval.</p>
+          </section>
+
           <section className="me-plan-flow-card me-plan-flow-routine" aria-label="Adaptive routine intelligence">
             <div className="me-plan-flow-card-head">
               <span className="me-plan-eyebrow">ADAPTIVE ROUTINE</span>
