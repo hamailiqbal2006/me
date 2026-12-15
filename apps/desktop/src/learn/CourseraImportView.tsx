@@ -126,7 +126,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     if (!titleWasEdited) setTitleInput(knownSnapshot.title);
     setInstructorInput(knownSnapshot.instructor);
     setDescriptionInput(knownSnapshot.description);
-    setEstHoursInput(String(Math.round((knownSnapshot.estimatedTotalMinutes / 60) * 100) / 100));
+    setEstHoursInput(String(Math.round(knownSnapshot.estimatedTotalMinutes / 60)));
   }, [knownSnapshot, curriculumFileName, modules.length, titleWasEdited]);
   const estimatedTotalMinutes = useMemo(() => {
     if (knownSnapshot && lessonCount === knownSnapshot.lessonCount) {
