@@ -53,11 +53,6 @@ const COURSE_PATH_PREFIXES: &[&str] = &[
     "/degrees/",
     "/mastertrack/",
     "/programs/",
-    "/lecture/",
-    "/supplement/",
-    "/exam/",
-    "/assignment/",
-    "/lab/",
 ];
 
 #[derive(Clone, Debug, Serialize)]
@@ -357,6 +352,13 @@ pub fn validate_and_normalize_coursera_url(
     if require_course_path && (!is_course_path || segments.len() < 2) {
         return Err("Use a specific Coursera course link such as https://www.coursera.org/learn/course-name.".into());
     }
+    // A pasted lecture deep link is still a course import: store the course
+    // home URL. Optional lesson URLs keep their full path when require_course_path=false.
+    let canonical_path = if require_course_path && is_course_path {
+        format!("/{}/{}", segments[0], segments[1])
+    } else {
+        norm_path.to_string()
+    };
 
     let canonical_host = if host.eq_ignore_ascii_case("coursera.org") {
         "www.coursera.org".to_string()
@@ -377,11 +379,11 @@ pub fn validate_and_normalize_coursera_url(
         .unwrap_or_default();
 
     let canonical_url = if kept_query.is_empty() {
-        format!("https://{canonical_host}{norm_path}")
+        format!("https://{canonical_host}{canonical_path}")
     } else {
-        format!("https://{canonical_host}{norm_path}?{}", kept_query.join("&"))
+        format!("https://{canonical_host}{canonical_path}?{}", kept_query.join("&"))
     };
-    let normalized_key = format!("coursera:{lower_path}");
+    let normalized_key = format!("coursera:{}", canonical_path.to_ascii_lowercase());
     Ok((canonical_url, normalized_key))
 }
 
