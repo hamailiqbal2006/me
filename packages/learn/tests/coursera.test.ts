@@ -48,6 +48,31 @@ describe('Coursera Companion domain engine', () => {
     assert.equal(validSubdomain.valid, true);
   });
 
+  it('normalizes lecture deep links to the course home and formats AI acronyms', () => {
+    const deepLink = validateCourseraUrl(
+      'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5I/what-is-agentic-ai?utm_source=share'
+    );
+    assert.equal(deepLink.valid, true);
+    if (deepLink.valid) {
+      assert.equal(deepLink.canonicalUrl, 'https://www.coursera.org/learn/dlai-agentic-ai');
+      assert.equal(deepLink.normalizedCourseKey, 'coursera:/learn/dlai-agentic-ai');
+      assert.equal(deepLink.isCourseHome, false);
+      assert.equal(deriveTitleFromCourseraSlug(deepLink.slug), 'DLAI Agentic AI');
+    }
+
+    const lessonLink = validateCourseraUrl(
+      'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5I/what-is-agentic-ai',
+      { requireCoursePath: false }
+    );
+    assert.equal(lessonLink.valid, true);
+    if (lessonLink.valid) {
+      assert.equal(
+        lessonLink.canonicalUrl,
+        'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5I/what-is-agentic-ai'
+      );
+    }
+  });
+
   it('rejects http, lookalikes, credentials, punycode, and auth paths', () => {
     const rejectedInputs = [
       '',
