@@ -96,6 +96,7 @@ pub struct CourseraStudySessionDto {
     pub scheduled_end_sec: i64,
     pub scheduled_date_local: String,
     pub duration_minutes: i64,
+    pub actual_elapsed_seconds: i64,
     pub status: String,
     pub is_overdue: bool,
 }
@@ -128,6 +129,7 @@ pub struct CourseraCourseAggregateDto {
     pub progress_basis: String,
     pub remaining_estimated_minutes: i64,
     pub actual_study_minutes_total: i64,
+    pub tracked_study_minutes_total: i64,
     pub next_lesson_id: Option<String>,
     pub next_lesson_title: Option<String>,
     pub next_scheduled_date_local: Option<String>,
@@ -482,7 +484,7 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
         .prepare(
             "SELECT s.id, s.course_id, s.plan_block_id, s.session_number, s.lesson_ids_json, s.lesson_titles_json,
                     s.scheduled_start_sec, s.scheduled_end_sec, s.scheduled_date_local, s.duration_minutes, s.status,
-                    COALESCE(pb.completed, 0)
+                    COALESCE(pb.completed, 0), COALESCE(pb.actual_elapsed_sec, 0)
              FROM external_course_sessions s
              LEFT JOIN plan_blocks pb ON pb.id = s.plan_block_id
              WHERE s.course_id = ?1
@@ -505,6 +507,7 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
             let dur_min: i64 = r.get(9)?;
             let raw_status: String = r.get(10)?;
             let pb_completed: i64 = r.get(11)?;
+            let actual_elapsed_seconds: i64 = r.get(12)?;
             let status = if pb_completed > 0 && raw_status == "scheduled" {
                 "completed".to_string()
             } else {
@@ -524,6 +527,7 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
                 scheduled_end_sec: end_sec,
                 scheduled_date_local: date_local,
                 duration_minutes: dur_min,
+                actual_elapsed_seconds: actual_elapsed_seconds.max(0),
                 status,
                 is_overdue,
             })
@@ -688,6 +692,9 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
 
     let next_sched_session = sessions.iter().find(|s| s.status == "scheduled");
     let overdue_sessions_count = sessions.iter().filter(|s| s.is_overdue).count();
+    let tracked_study_minutes_total = sessions.iter()
+        .map(|session| session.actual_elapsed_seconds.max(0))
+        .sum::<i64>() / 60;
     let next_lesson_id = next_lesson.map(|l| l.id.clone());
     let next_lesson_title = next_lesson.map(|l| l.title.clone());
     let next_scheduled_date_local = next_sched_session.map(|s| s.scheduled_date_local.clone());
@@ -719,6 +726,7 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
         progress_basis,
         remaining_estimated_minutes,
         actual_study_minutes_total: actual_study_total,
+        tracked_study_minutes_total,
         next_lesson_id,
         next_lesson_title,
         next_scheduled_date_local,
@@ -2310,6 +2318,66 @@ mod tests {
             .collect();
         assert_eq!(course_blocks.len(), 1, "only the already-started part remains in Plan history");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn coursera_session_exposes_persisted_plan_elapsed_time() {
+        let dir = temp_vault_dir("session_elapsed_time");
+        let store = LearningStore::new(&dir);
+        let created = create_coursera_course(
+            &store,
+            CreateCourseraCourseInput {
+                url: "https://www.coursera.org/learn/dlai-agentic-ai".into(),
+                title: "Agentic AI".into(),
+                instructor: Some("Andrew Ng".into()),
+                description: None,
+                estimated_total_minutes: Some(30),
+                daily_minutes: Some(30),
+                preferred_time_local: Some("19:00".into()),
+                selected_weekdays: Some(vec![3]),
+                start_date_local: Some("2026-12-16".into()),
+                deadline_date_local: None,
+                initial_modules: Some(vec![InitialCourseraModuleInput {
+                    title: "Introduction to Agentic Workflows".into(),
+                    lessons: vec![InitialCourseraLessonInput {
+                        title: "Welcome!".into(),
+                        lesson_type: "video".into(),
+                        estimated_minutes: Some(2),
+                        external_url: None,
+                    }],
+                }]),
+            },
+        ).unwrap();
+        let lesson_id = created.modules[0].lessons[0].id.clone();
+        let start = current_epoch_sec() + 3_600;
+        let scheduled = confirm_coursera_schedule(
+            &store,
+            ConfirmCourseraScheduleInput {
+                course_id: created.id.clone(),
+                daily_minutes: 30,
+                preferred_time_local: "19:00".into(),
+                selected_weekdays: vec![3],
+                start_date_local: "2026-12-16".into(),
+                deadline_date_local: None,
+                sessions: vec![SaveCourseraScheduleBlockInput {
+                    session_number: 1,
+                    lesson_ids: vec![lesson_id],
+                    lesson_titles: vec!["Welcome!".into()],
+                    start_sec: start,
+                    end_sec: start + 1_800,
+                    scheduled_date_local: "2026-12-16".into(),
+                    duration_minutes: 30,
+                }],
+            },
+        ).unwrap();
+        let plan_block_id = scheduled.sessions[0].plan_block_id.clone().unwrap();
+        crate::plan_store::add_elapsed(&store, &plan_block_id, 60).unwrap();
+        crate::plan_store::add_elapsed(&store, &plan_block_id, 30).unwrap();
+        let refreshed = get_coursera_course(&store, &created.id).unwrap();
+        assert_eq!(refreshed.sessions[0].actual_elapsed_seconds, 90);
+        assert_eq!(refreshed.tracked_study_minutes_total, 1);
+        drop(store);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

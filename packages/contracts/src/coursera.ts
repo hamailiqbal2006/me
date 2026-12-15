@@ -56,6 +56,7 @@ export interface CourseraStudySessionDto {
   readonly scheduledEndSec: number;
   readonly scheduledDateLocal: LocalDateString;
   readonly durationMinutes: number;
+  readonly actualElapsedSeconds: number;
   readonly status: CourseraSessionStatus;
   readonly isOverdue: boolean;
 }
@@ -86,6 +87,7 @@ export interface CourseraCourseAggregateDto {
   readonly progressBasis: 'duration_weighted' | 'lesson_count';
   readonly remainingEstimatedMinutes: number;
   readonly actualStudyMinutesTotal: number;
+  readonly trackedStudyMinutesTotal: number;
   readonly nextLessonId: string | null;
   readonly nextLessonTitle: string | null;
   readonly nextScheduledDateLocal: LocalDateString | null;
