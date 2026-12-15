@@ -875,3 +875,17 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
 }
 .me-coursera-module-actions>div button:hover { background:var(--surface-sunken); color:var(--ink-primary); }
 .me-coursera-module-actions>div .me-coursera-remove-button { color:var(--me-vermilion); }
+
+.me-coursera-module-header-actions {
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:9px;
+  flex:none;
+}
+.me-coursera-module-header-actions>.type-timer {
+  color:var(--ink-muted);
+  font:600 .68rem var(--font-mono);
+  white-space:nowrap;
+}
+.me-coursera-module-header-actions .me-coursera-more-actions>div { min-width:150px; }
