@@ -223,6 +223,9 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   const activeLessonModule = activeLesson
     ? course.modules.find((module) => module.id === activeLesson.moduleId) ?? null
     : null;
+  const activeStudyUrl = activeLesson
+    ? activeLesson.externalUrl ?? course.canonicalUrl
+    : course.entryUrl ?? course.canonicalUrl;
   const selectedDayMinutes = selectedWeekdays.map((day) => dailyMinutesByWeekday[day] ?? course.dailyMinutes);
   const averageDailyMinutes = selectedDayMinutes.length > 0
     ? Math.round(selectedDayMinutes.reduce((sum, minutes) => sum + minutes, 0) / selectedDayMinutes.length)
@@ -280,7 +283,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         title: editTitle.trim(),
         instructor: editInstructor.trim() || null,
         description: editDescription.trim() || null,
-        entryUrl: editEntryUrl.trim() || null,
+        entryUrl: editEntryUrl.trim(),
         estimatedTotalMinutes: estMinutes,
       });
       onCourseUpdated(updated);
@@ -1062,10 +1065,10 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           )}
 
           <CourseraEmbeddedPlayer
-            url={activeLesson?.externalUrl ?? course.entryUrl ?? course.canonicalUrl}
+            url={activeStudyUrl}
             lessonTitle={activeLesson?.title ?? course.title}
             onBackToCurriculum={() => setSection('curriculum')}
-            onOpenExternal={() => void handleOpenExternal(activeLesson?.externalUrl ?? course.entryUrl ?? course.canonicalUrl)}
+            onOpenExternal={() => void handleOpenExternal(activeStudyUrl)}
           />
 
           {!activeLesson && (
