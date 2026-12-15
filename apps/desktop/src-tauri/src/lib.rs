@@ -635,6 +635,14 @@ fn create_coursera_course(state: State<'_, AppLearningState>, input: coursera_st
 }
 
 #[tauri::command]
+fn import_coursera_curriculum(
+    state: State<'_, AppLearningState>,
+    input: coursera_store::ImportCourseraCurriculumInput,
+) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::import_coursera_curriculum(&state.store, input)
+}
+
+#[tauri::command]
 fn update_coursera_course(state: State<'_, AppLearningState>, input: coursera_store::UpdateCourseraCourseInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
     coursera_store::update_coursera_course(&state.store, input)
 }
@@ -832,6 +840,7 @@ pub fn run() {
             list_coursera_courses,
             get_coursera_course,
             create_coursera_course,
+            import_coursera_curriculum,
             update_coursera_course,
             delete_coursera_course,
             upsert_coursera_module,
