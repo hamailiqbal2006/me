@@ -15,6 +15,8 @@ interface CourseraStudyTimerProps {
   readonly disabled?: boolean;
   readonly onStart?: () => void;
   readonly onSaved?: () => void | Promise<void>;
+  readonly sessionLabel?: string;
+  readonly sessionDateLabel?: string;
 }
 
 function formatTimer(seconds: number): string {
@@ -50,6 +52,8 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   disabled = false,
   onStart,
   onSaved,
+  sessionLabel = "TODAY'S STUDY SESSION",
+  sessionDateLabel,
 }) => {
   const storageKey = `me.coursera.study-timer.v1:${courseId}:${session.id}`;
   const [timer, setTimer] = useState<TimerState>(() =>
@@ -192,9 +196,9 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
     <section className="me-coursera-timer-card" data-testid="coursera-study-timer">
       <div className="me-coursera-timer-heading">
         <div>
-          <span className="me-coursera-timer-eyebrow">TODAY'S STUDY SESSION</span>
+          <span className="me-coursera-timer-eyebrow">{sessionLabel}</span>
           <h3>{sessionTitle}</h3>
-          <p>{session.durationMinutes} min target · {session.lessonIds.length} learning item{session.lessonIds.length === 1 ? '' : 's'}</p>
+          <p>{sessionDateLabel ? `${sessionDateLabel} · ` : ''}{session.durationMinutes} min target · {session.lessonIds.length} learning item{session.lessonIds.length === 1 ? '' : 's'}</p>
         </div>
         <span className={`me-coursera-timer-state is-${timer.status}`}>
           {timer.status === 'running' ? 'In progress' : timer.status === 'paused' ? 'Paused' : timer.status === 'finished' ? 'Finished' : 'Ready'}
