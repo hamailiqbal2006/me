@@ -86,7 +86,13 @@ export function PlanWorkspace({
   onChanged,
 }: {
   initialAdd: boolean;
-  onOpenLearning: (courseId: string, sessionId: string, state?: string | null) => void;
+  onOpenLearning: (
+    courseId: string,
+    sessionId: string,
+    state?: string | null,
+    externalCourseId?: string | null,
+    externalSessionId?: string | null
+  ) => void;
   onChanged: () => void;
 }) {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
@@ -214,7 +220,7 @@ export function PlanWorkspace({
 
   const startTracking = useCallback(
     async (item: PlanItem) => {
-      if (item.completed || item.courseId) return;
+      if (item.completed || item.courseId || item.externalCourseId) return;
       if (trackingIdRef.current && trackingIdRef.current !== item.id) {
         try {
           await stopTracking(false);
@@ -507,7 +513,7 @@ export function PlanWorkspace({
 
   const renderTask = (item: PlanItem) => {
     const status = planItemStatus(item, now);
-    const learning = Boolean(item.courseId && item.sessionId);
+    const learning = Boolean((item.courseId && item.sessionId) || item.externalCourseId);
     const isThisTracking = trackingId === item.id;
     const isRunning = isThisTracking && trackingRunning;
     const trackedSec = Math.max(
@@ -555,7 +561,15 @@ export function PlanWorkspace({
               type="button"
               className="me-plan-flow-action primary"
               data-learning="true"
-              onClick={() => onOpenLearning(item.courseId!, item.sessionId!, item.state)}
+              onClick={() =>
+                onOpenLearning(
+                  item.courseId ?? '',
+                  item.sessionId ?? '',
+                  item.state,
+                  item.externalCourseId,
+                  item.externalSessionId
+                )
+              }
             >
               Open session ↗
             </button>

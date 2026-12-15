@@ -2,6 +2,7 @@ import { formatStudyTime12h, courseDashboardSlot, orderDashboardCourses } from '
 import './learnStudio.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  CourseraCourseAggregateDto,
   CourseStatus,
   ExamResultRecord,
   LearningCourseAggregate,
@@ -18,6 +19,8 @@ import { MeButton } from '../components/primitives/BrandAndButtons';
 import { MeIcon } from '../icons/MeIcon';
 import { AddCourseModal } from './AddCourseModal';
 import { CourseDetailView } from './CourseDetailView';
+import { CourseraCourseView } from './CourseraCourseView';
+import { listCourseraCourses, openExternalUrl } from './courseraApi';
 import { AskMeWorkspace } from './AskMeWorkspace';
 import { CourseRepairModal } from './CourseRepairModal';
 import {
@@ -35,7 +38,7 @@ export interface LearnNavigationRequest {
   readonly requestId: string;
   readonly courseId: string;
   readonly sessionId?: string;
-  readonly preferView?: 'player' | 'exam' | 'course';
+  readonly preferView?: 'player' | 'exam' | 'course' | 'coursera';
 }
 
 export interface LearnWorkspaceProps {
@@ -91,7 +94,10 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   onExamResultRecorded,
 }) => {
   const [courses, setCourses] = useState<LearningCourseAggregate[]>([]);
+  const [courseraCourses, setCourseraCourses] = useState<CourseraCourseAggregateDto[]>([]);
   const [, setOverview] = useState<TodayLearningOverview | null>(null);
+  const [selectedCourseraCourseId, setSelectedCourseraCourseId] = useState<string | null>(null);
+  const [highlightedCourseraLessonId, setHighlightedCourseraLessonId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [deepLinkNotice, setDeepLinkNotice] = useState<string | null>(null);
@@ -120,11 +126,13 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       return;
     }
     try {
-      const [courseList, todayOv] = await Promise.all([
+      const [courseList, todayOv, extList] = await Promise.all([
         listCourses(),
         getTodayLearningOverview(),
+        listCourseraCourses().catch(() => [] as CourseraCourseAggregateDto[]),
       ]);
       setCourses(courseList);
+      setCourseraCourses(extList);
       setOverview(todayOv);
       setLoadError(null);
       onOverviewRefreshedRef.current?.(todayOv);
@@ -149,6 +157,23 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
 
     if (!reqId || !targetCourseId) return;
     if (consumedRequestIdRef.current === reqId) return;
+
+    const courseraTarget = courseraCourses.find((c) => c.id === targetCourseId);
+    if (courseraTarget) {
+      consumedRequestIdRef.current = reqId;
+      setDeepLinkNotice(null);
+      setTutorOpen(false);
+      setSelectedCourseId(null);
+      setActiveSessionId(null);
+      setActiveViewPhase(undefined);
+      setSelectedCourseraCourseId(courseraTarget.id);
+      const linkedSess = targetSessionId
+        ? courseraTarget.sessions.find((s) => s.id === targetSessionId)
+        : undefined;
+      setHighlightedCourseraLessonId(linkedSess?.lessonIds[0] ?? courseraTarget.nextLessonId ?? null);
+      onConsumeNavigationRequest?.(reqId);
+      return;
+    }
 
     const targetCourse = courses.find((c) => c.id === targetCourseId);
     if (!targetCourse) {
@@ -189,6 +214,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   }, [
     loading,
     courses,
+    courseraCourses,
     navigationRequest,
     requestedCourseId,
     requestedSessionId,
@@ -204,6 +230,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       setTutorOpen(false);
       setActiveSessionId(null);
       setSelectedCourseId(null);
+      setSelectedCourseraCourseId(null);
+      setHighlightedCourseraLessonId(null);
       setActiveViewPhase(undefined);
       setDeepLinkNotice(null);
       onPlayingStateChange?.(false);
@@ -216,6 +244,16 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     () => courses.find((c) => c.id === selectedCourseId) ?? null,
     [courses, selectedCourseId]
   );
+
+  const selectedCourseraCourse = useMemo(
+    () => courseraCourses.find((c) => c.id === selectedCourseraCourseId) ?? null,
+    [courseraCourses, selectedCourseraCourseId]
+  );
+
+  const filteredCourseraCourses = useMemo(() => {
+    if (filterTab === 'repair_required') return [];
+    return courseraCourses.filter((c) => c.status === filterTab);
+  }, [courseraCourses, filterTab]);
 
   const activeSession = useMemo<ScheduledLearningSession | null>(() => {
     if (!selectedCourse || !activeSessionId) return null;
@@ -327,6 +365,34 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
           }}
         />
       </>
+    );
+  }
+
+  if (selectedCourseraCourse) {
+    return (
+      <div className="me-learn-dashboard">
+        <CourseraCourseView
+          course={selectedCourseraCourse}
+          highlightedLessonId={highlightedCourseraLessonId}
+          onBack={() => {
+            setSelectedCourseraCourseId(null);
+            setHighlightedCourseraLessonId(null);
+            void refreshData();
+          }}
+          onCourseUpdated={(updated) => {
+            setCourseraCourses((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+          }}
+          onCourseDeleted={(id) => {
+            setSelectedCourseraCourseId(null);
+            setHighlightedCourseraLessonId(null);
+            setCourseraCourses((prev) => prev.filter((c) => c.id !== id));
+            void refreshData();
+          }}
+          onNotify={(tone, title, detail, opts) =>
+            onNotify?.(tone === 'neutral' ? 'general' : tone, title, detail ?? '', opts)
+          }
+        />
+      </div>
     );
   }
 
@@ -491,7 +557,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
         >
           Loading courses…
         </div>
-      ) : courses.length === 0 ? (
+      ) : courses.length === 0 && courseraCourses.length === 0 ? (
         <div
           style={{
             padding: '36px 28px',
@@ -624,19 +690,19 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             <div className="me-learn-library-heading">
               <div>
                 <h2 className="type-workspace" style={{ margin: 0 }}>Your courses.</h2>
-                <p className="me-learn-subtitle">{filteredCourses.length} {filteredCourses.length === 1 ? 'course' : 'courses'} in this view</p>
+                <p className="me-learn-subtitle">{filteredCourses.length + filteredCourseraCourses.length} {filteredCourses.length + filteredCourseraCourses.length === 1 ? 'course' : 'courses'} in this view</p>
               </div>
 
               <div className="me-learn-filters" role="group" aria-label="Filter courses">
                 {(
                   [
-                    { id: 'active', label: 'Active', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'active').length },
+                    { id: 'active', label: 'Active', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'active').length + courseraCourses.filter((c) => c.status === 'active').length },
                     ...(repairCourses.length > 0
                       ? [{ id: 'repair_required' as const, label: 'Needs Repair', count: repairCourses.length }]
                       : []),
-                    { id: 'completed', label: 'Completed', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'completed').length },
-                    { id: 'paused', label: 'Paused', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'paused').length },
-                    { id: 'archived', label: 'Archived', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'archived').length },
+                    { id: 'completed', label: 'Completed', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'completed').length + courseraCourses.filter((c) => c.status === 'completed').length },
+                    { id: 'paused', label: 'Paused', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'paused').length + courseraCourses.filter((c) => c.status === 'paused').length },
+                    { id: 'archived', label: 'Archived', count: courses.filter((c) => !needsCourseRepair(c) && c.status === 'archived').length + courseraCourses.filter((c) => c.status === 'archived').length },
                   ] as const
                 ).map((tab) => {
                   const active = filterTab === tab.id;
@@ -652,10 +718,96 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                     </button>
                   );
                 })}
+
+                {filteredCourseraCourses.map((cc) => (
+                  <div
+                    key={cc.id}
+                    data-testid={`coursera-card-${cc.id}`}
+                    className="me-learn-course-card"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCourseraCourseId(cc.id);
+                        setHighlightedCourseraLessonId(cc.nextLessonId ?? null);
+                      }}
+                      className="me-learn-course-select"
+                    >
+                      <div className="me-learn-course-image">
+                        <MeIcon name="learn" size={32} color="var(--accent-learn)" />
+                      </div>
+                      <div className="me-learn-course-body">
+                        <div className="me-learn-course-meta">
+                          <span style={{ color: 'var(--accent-learn)', fontWeight: 700 }}>
+                            COURSERA{cc.instructor ? ` · ${cc.instructor}` : ''}
+                          </span>
+                          {cc.nextScheduledDateLocal && <span>{cc.nextScheduledDateLocal}</span>}
+                        </div>
+                        <h3 className="me-learn-course-title" title={cc.title}>{cc.title}</h3>
+                        <div className="me-learn-course-pace">
+                          {cc.modules.length} {cc.modules.length === 1 ? 'module' : 'modules'} · {cc.totalLessonsCount} {cc.totalLessonsCount === 1 ? 'lesson' : 'lessons'}
+                        </div>
+                        <div className="me-learn-course-progress-label">
+                          <span>{cc.completedLessonsCount}/{cc.totalLessonsCount} completed</span>
+                          <strong>{cc.progressPercent}%</strong>
+                        </div>
+                        <div
+                          style={{
+                            height: '6px',
+                            borderRadius: '999px',
+                            background: 'var(--surface-sunken)',
+                            overflow: 'hidden',
+                            marginTop: '2px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: '100%',
+                              width: `${Math.min(100, cc.progressPercent)}%`,
+                              background: cc.progressPercent >= 100 ? 'var(--me-mineral)' : 'var(--me-cobalt)',
+                            }}
+                          />
+                        </div>
+                        <div className="me-learn-course-duration">
+                          {cc.remainingEstimatedMinutes > 0
+                            ? `${cc.remainingEstimatedMinutes}m remaining`
+                            : 'Self-reported progress'}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="me-learn-course-actions">
+                      <MeButton
+                        variant="learn"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedCourseraCourseId(cc.id);
+                          setHighlightedCourseraLessonId(cc.nextLessonId ?? null);
+                        }}
+                      >
+                        Open Course
+                      </MeButton>
+                      <button
+                        type="button"
+                        onClick={() => void openExternalUrl(cc.canonicalUrl)}
+                        className="type-caption"
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--ink-secondary)',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Coursera ↗
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
-            {filteredCourses.length === 0 ? (
+            {filteredCourses.length === 0 && filteredCourseraCourses.length === 0 ? (
               <div
                 style={{
                   padding: '22px',
@@ -764,6 +916,92 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                     </div>
                   );
                 })}
+
+                {filteredCourseraCourses.map((cc) => (
+                  <div
+                    key={cc.id}
+                    data-testid={`coursera-card-${cc.id}`}
+                    className="me-learn-course-card"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCourseraCourseId(cc.id);
+                        setHighlightedCourseraLessonId(cc.nextLessonId ?? null);
+                      }}
+                      className="me-learn-course-select"
+                    >
+                      <div className="me-learn-course-image">
+                        <MeIcon name="learn" size={32} color="var(--accent-learn)" />
+                      </div>
+                      <div className="me-learn-course-body">
+                        <div className="me-learn-course-meta">
+                          <span style={{ color: 'var(--accent-learn)', fontWeight: 700 }}>
+                            COURSERA{cc.instructor ? ` · ${cc.instructor}` : ''}
+                          </span>
+                          {cc.nextScheduledDateLocal && <span>{cc.nextScheduledDateLocal}</span>}
+                        </div>
+                        <h3 className="me-learn-course-title" title={cc.title}>{cc.title}</h3>
+                        <div className="me-learn-course-pace">
+                          {cc.modules.length} {cc.modules.length === 1 ? 'module' : 'modules'} · {cc.totalLessonsCount} {cc.totalLessonsCount === 1 ? 'lesson' : 'lessons'}
+                        </div>
+                        <div className="me-learn-course-progress-label">
+                          <span>{cc.completedLessonsCount}/{cc.totalLessonsCount} completed</span>
+                          <strong>{cc.progressPercent}%</strong>
+                        </div>
+                        <div
+                          style={{
+                            height: '6px',
+                            borderRadius: '999px',
+                            background: 'var(--surface-sunken)',
+                            overflow: 'hidden',
+                            marginTop: '2px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: '100%',
+                              width: `${Math.min(100, cc.progressPercent)}%`,
+                              background: cc.progressPercent >= 100 ? 'var(--me-mineral)' : 'var(--me-cobalt)',
+                            }}
+                          />
+                        </div>
+                        <div className="me-learn-course-duration">
+                          {cc.remainingEstimatedMinutes > 0
+                            ? `${cc.remainingEstimatedMinutes}m remaining`
+                            : 'Self-reported progress'}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="me-learn-course-actions">
+                      <MeButton
+                        variant="learn"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedCourseraCourseId(cc.id);
+                          setHighlightedCourseraLessonId(cc.nextLessonId ?? null);
+                        }}
+                      >
+                        Open Course
+                      </MeButton>
+                      <button
+                        type="button"
+                        onClick={() => void openExternalUrl(cc.canonicalUrl)}
+                        className="type-caption"
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--ink-secondary)',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Coursera ↗
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>
@@ -775,8 +1013,21 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       <AddCourseModal
         open={addModalOpen}
         existingCourses={courses}
+        existingCourseraCourses={courseraCourses}
         onClose={() => setAddModalOpen(false)}
         onOpenLearningSettings={onOpenLearningSettings}
+        onCourseraCreated={(created) => {
+          setAddModalOpen(false);
+          setCourseraCourses((prev) => [created, ...prev]);
+          setSelectedCourseraCourseId(created.id);
+          onNotify?.(
+            'learning',
+            'Coursera course added.',
+            `${created.title} · ${created.modules.length} modules saved locally.`,
+            { dedupeKey: `coursera:created:${created.id}`, durationMs: 4200 }
+          );
+          void refreshData();
+        }}
         onCreated={(created) => {
           setAddModalOpen(false);
           setCourses((prev) => [created, ...prev]);

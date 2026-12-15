@@ -1,0 +1,1691 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  CourseraCourseAggregateDto,
+  CourseraLessonDto,
+  CourseraLessonType,
+  CourseraModuleDto,
+  CourseraSchedulePlanSummary,
+  WeekdayIndex,
+} from '@me/contracts';
+import {
+  buildCourseraSchedulePlan,
+  findOverdueCourseraSessions,
+  suggestCourseraRecoverySlots,
+  validateCourseraUrl,
+} from '@me/learn';
+import { MeButton } from '../components/primitives/BrandAndButtons';
+import { MeIcon } from '../icons/MeIcon';
+import { addDays, dateKey, listPlanWindow, timeLabel } from '../plan/planApi';
+import { toUserFriendlyError } from './learningApi';
+import {
+  confirmCourseraSchedule,
+  deleteCourseraCourse,
+  deleteCourseraLesson,
+  deleteCourseraModule,
+  openExternalUrl,
+  reorderCourseraLessons,
+  reorderCourseraModules,
+  rescheduleCourseraSession,
+  updateCourseraCourse,
+  updateCourseraLessonProgress,
+  upsertCourseraLesson,
+  upsertCourseraModule,
+} from './courseraApi';
+
+const WEEKDAYS: { index: WeekdayIndex; short: string }[] = [
+  { index: 1, short: 'Mon' },
+  { index: 2, short: 'Tue' },
+  { index: 3, short: 'Wed' },
+  { index: 4, short: 'Thu' },
+  { index: 5, short: 'Fri' },
+  { index: 6, short: 'Sat' },
+  { index: 0, short: 'Sun' },
+];
+
+const LESSON_TYPES: { id: CourseraLessonType; label: string }[] = [
+  { id: 'video', label: 'Video' },
+  { id: 'reading', label: 'Reading' },
+  { id: 'quiz', label: 'Quiz' },
+  { id: 'assignment', label: 'Assignment' },
+  { id: 'lab', label: 'Lab' },
+  { id: 'other', label: 'Other' },
+];
+
+export interface CourseraCourseViewProps {
+  readonly course: CourseraCourseAggregateDto;
+  readonly highlightedLessonId?: string | null;
+  readonly onBack: () => void;
+  readonly onCourseUpdated: (course: CourseraCourseAggregateDto) => void;
+  readonly onCourseDeleted: (courseId: string) => void;
+  readonly onNotify?: (
+    tone: 'success' | 'learning' | 'warning' | 'neutral',
+    title: string,
+    detail?: string,
+    options?: { dedupeKey?: string; durationMs?: number }
+  ) => void;
+}
+
+export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
+  course,
+  highlightedLessonId,
+  onBack,
+  onCourseUpdated,
+  onCourseDeleted,
+  onNotify,
+}) => {
+  const [section, setSection] = useState<'curriculum' | 'schedule'>('curriculum');
+  const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    for (const m of course.modules) {
+      const hasIncomplete = m.lessons.some(
+        (l) => l.progressStatus === 'not_started' || l.progressStatus === 'in_progress'
+      );
+      if (hasIncomplete || course.modules.length <= 3) init[m.id] = true;
+    }
+    return init;
+  });
+
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Course edit / delete state
+  const [editingCourse, setEditingCourse] = useState(false);
+  const [editTitle, setEditTitle] = useState(course.title);
+  const [editInstructor, setEditInstructor] = useState(course.instructor ?? '');
+  const [editDescription, setEditDescription] = useState(course.description ?? '');
+  const [editEstHours, setEditEstHours] = useState(
+    course.estimatedTotalMinutes ? String(Math.round((course.estimatedTotalMinutes / 60) * 10) / 10) : ''
+  );
+  const [confirmDeleteCourse, setConfirmDeleteCourse] = useState(false);
+
+  // Module add / rename
+  const [addingModule, setAddingModule] = useState(false);
+  const [newModuleTitle, setNewModuleTitle] = useState('');
+  const [renamingModuleId, setRenamingModuleId] = useState<string | null>(null);
+  const [renameModuleTitle, setRenameModuleTitle] = useState('');
+
+  // Lesson add / edit
+  const [lessonForm, setLessonForm] = useState<{
+    moduleId: string;
+    lessonId?: string;
+    title: string;
+    lessonType: CourseraLessonType;
+    estimatedMinutes: string;
+    externalUrl: string;
+  } | null>(null);
+
+  // Explicit completion confirmation state
+  const [completePrompt, setCompletePrompt] = useState<{
+    lesson: CourseraLessonDto;
+    actualMinutes: string;
+  } | null>(null);
+
+  // Schedule planning state
+  const [dailyMinutes, setDailyMinutes] = useState(course.dailyMinutes);
+  const [preferredTime, setPreferredTime] = useState(course.preferredTimeLocal);
+  const [selectedWeekdays, setSelectedWeekdays] = useState<WeekdayIndex[]>([...course.selectedWeekdays]);
+  const [startDateLocal, setStartDateLocal] = useState(course.startDateLocal || dateKey(new Date()));
+  const [deadlineDateLocal, setDeadlineDateLocal] = useState(course.deadlineDateLocal ?? '');
+  const [proposal, setProposal] = useState<CourseraSchedulePlanSummary | null>(null);
+  const [sessionOverrides, setSessionOverrides] = useState<Record<number, { dateLocal?: string; timeLocal?: string }>>({});
+  const [recoverySlots, setRecoverySlots] = useState<{
+    sessionId: string;
+    slots: { dateLocal: string; timeLocal: string; startSec: number; endSec: number }[];
+  } | null>(null);
+
+  const lessonRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    setEditTitle(course.title);
+    setEditInstructor(course.instructor ?? '');
+    setEditDescription(course.description ?? '');
+    setEditEstHours(
+      course.estimatedTotalMinutes ? String(Math.round((course.estimatedTotalMinutes / 60) * 10) / 10) : ''
+    );
+    setDailyMinutes(course.dailyMinutes);
+    setPreferredTime(course.preferredTimeLocal);
+    setSelectedWeekdays([...course.selectedWeekdays]);
+    setStartDateLocal(course.startDateLocal || dateKey(new Date()));
+    setDeadlineDateLocal(course.deadlineDateLocal ?? '');
+  }, [course]);
+
+  useEffect(() => {
+    if (!highlightedLessonId) return;
+    const mod = course.modules.find((m) => m.lessons.some((l) => l.id === highlightedLessonId));
+    if (mod) {
+      setExpandedModules((prev) => ({ ...prev, [mod.id]: true }));
+      setSection('curriculum');
+      window.setTimeout(() => {
+        lessonRowRefs.current[highlightedLessonId]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 80);
+    }
+  }, [highlightedLessonId, course.modules]);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const overdueSessions = useMemo(() => findOverdueCourseraSessions(course, nowSec), [course, nowSec]);
+  const remainingLessonsCount = Math.max(
+    0,
+    course.totalLessonsCount - course.completedLessonsCount - course.skippedLessonsCount
+  );
+
+  const workloadEstimate = useMemo(() => {
+    const mins = Math.max(15, dailyMinutes);
+    const weekly = mins * Math.max(1, selectedWeekdays.length);
+    const sessionsNeeded = Math.max(1, Math.ceil(Math.max(1, course.remainingEstimatedMinutes) / mins));
+    return { weekly, sessionsNeeded };
+  }, [dailyMinutes, selectedWeekdays.length, course.remainingEstimatedMinutes]);
+
+  const handleOpenExternal = async (url?: string | null) => {
+    const target = url?.trim() || course.canonicalUrl;
+    const check = validateCourseraUrl(target, { requireCoursePath: false });
+    if (!check.valid) {
+      setErrorMsg(check.reason);
+      return;
+    }
+    try {
+      await openExternalUrl(check.canonicalUrl);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    }
+  };
+
+  const handleSaveCourseDetails = async () => {
+    setErrorMsg(null);
+    if (!editTitle.trim()) {
+      setErrorMsg('Enter a course title.');
+      return;
+    }
+    const hrs = Number.parseFloat(editEstHours);
+    const estMinutes = Number.isFinite(hrs) && hrs > 0 ? Math.round(hrs * 60) : null;
+    setBusy(true);
+    try {
+      const updated = await updateCourseraCourse({
+        courseId: course.id,
+        title: editTitle.trim(),
+        instructor: editInstructor.trim() || null,
+        description: editDescription.trim() || null,
+        estimatedTotalMinutes: estMinutes,
+      });
+      onCourseUpdated(updated);
+      setEditingCourse(false);
+      onNotify?.('success', 'Course updated.', updated.title, { dedupeKey: `coursera:edit:${course.id}` });
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStatusChange = async (nextStatus: 'active' | 'paused' | 'completed' | 'archived') => {
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      const updated = await updateCourseraCourse({ courseId: course.id, status: nextStatus });
+      onCourseUpdated(updated);
+      onNotify?.('learning', 'Course status updated.', `${updated.title} · ${nextStatus}`, {
+        dedupeKey: `coursera:status:${course.id}:${nextStatus}`,
+      });
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteCourse = async () => {
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      await deleteCourseraCourse(course.id, true);
+      onNotify?.('neutral', 'Course deleted.', course.title);
+      onCourseDeleted(course.id);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+      setConfirmDeleteCourse(false);
+    }
+  };
+
+  const handleAddModule = async () => {
+    if (!newModuleTitle.trim()) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await upsertCourseraModule({ courseId: course.id, title: newModuleTitle.trim() });
+      onCourseUpdated(updated);
+      const newest = updated.modules[updated.modules.length - 1];
+      if (newest) setExpandedModules((prev) => ({ ...prev, [newest.id]: true }));
+      setNewModuleTitle('');
+      setAddingModule(false);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRenameModule = async (moduleId: string) => {
+    if (!renameModuleTitle.trim()) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await upsertCourseraModule({
+        courseId: course.id,
+        moduleId,
+        title: renameModuleTitle.trim(),
+      });
+      onCourseUpdated(updated);
+      setRenamingModuleId(null);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMoveModule = async (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= course.modules.length) return;
+    const ids = course.modules.map((m) => m.id);
+    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await reorderCourseraModules(course.id, ids);
+      onCourseUpdated(updated);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteModule = async (mod: CourseraModuleDto) => {
+    if (mod.lessons.length > 0 && !window.confirm(`Delete "${mod.title}" and its ${mod.lessons.length} lessons?`)) {
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await deleteCourseraModule(course.id, mod.id);
+      onCourseUpdated(updated);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveLesson = async () => {
+    if (!lessonForm || !lessonForm.title.trim()) return;
+    if (lessonForm.externalUrl.trim()) {
+      const check = validateCourseraUrl(lessonForm.externalUrl, { requireCoursePath: false });
+      if (!check.valid) {
+        setErrorMsg(check.reason);
+        return;
+      }
+    }
+    const est = Number.parseInt(lessonForm.estimatedMinutes, 10);
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await upsertCourseraLesson({
+        courseId: course.id,
+        moduleId: lessonForm.moduleId,
+        lessonId: lessonForm.lessonId ?? null,
+        title: lessonForm.title.trim(),
+        lessonType: lessonForm.lessonType,
+        estimatedMinutes: Number.isFinite(est) && est > 0 ? est : null,
+        externalUrl: lessonForm.externalUrl.trim() || null,
+      });
+      onCourseUpdated(updated);
+      setLessonForm(null);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMoveLesson = async (mod: CourseraModuleDto, idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= mod.lessons.length) return;
+    const ids = mod.lessons.map((l) => l.id);
+    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await reorderCourseraLessons(course.id, mod.id, ids);
+      onCourseUpdated(updated);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLessonProgress = async (
+    lesson: CourseraLessonDto,
+    nextStatus: 'not_started' | 'in_progress' | 'completed' | 'skipped',
+    confirmCompletion = false,
+    actualMinutes?: number | null
+  ) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await updateCourseraLessonProgress({
+        courseId: course.id,
+        lessonId: lesson.id,
+        progressStatus: nextStatus,
+        actualStudyMinutes: actualMinutes ?? undefined,
+        confirmCompletion,
+      });
+      onCourseUpdated(updated);
+      setCompletePrompt(null);
+      if (nextStatus === 'completed') {
+        onNotify?.(
+          'success',
+          'Lesson recorded.',
+          `${lesson.title} marked complete (${updated.progressPercent}% course progress).`,
+          { dedupeKey: `coursera:done:${lesson.id}` }
+        );
+      }
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePreviewSchedule = async (overrides = sessionOverrides) => {
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      const startDt = new Date(`${startDateLocal}T00:00:00`);
+      const windowStart = Math.floor(startDt.getTime() / 1000);
+      const windowEnd = Math.floor(addDays(startDt, 180).getTime() / 1000);
+      const existingBlocks = await listPlanWindow(windowStart, windowEnd);
+      const planSummary = buildCourseraSchedulePlan({
+        courseId: course.id,
+        modules: course.modules,
+        dailyMinutes,
+        preferredTimeLocal: preferredTime,
+        selectedWeekdays,
+        startDateLocal,
+        deadlineDateLocal: deadlineDateLocal.trim() || null,
+        estimatedTotalMinutes: course.estimatedTotalMinutes,
+        existingBlocks,
+        overridesBySessionIndex: overrides,
+        nowEpochSec: Math.floor(Date.now() / 1000),
+      });
+      setProposal(planSummary);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmSchedule = async () => {
+    if (!proposal) return;
+    if (proposal.sessions.some((s) => s.conflicts.length > 0)) {
+      setErrorMsg('Resolve highlighted conflicts before saving sessions to Plan.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await confirmCourseraSchedule({
+        courseId: course.id,
+        dailyMinutes,
+        preferredTimeLocal: preferredTime,
+        selectedWeekdays,
+        startDateLocal,
+        deadlineDateLocal: deadlineDateLocal.trim() || null,
+        sessions: proposal.sessions.map((s) => ({
+          sessionNumber: s.sessionNumber,
+          lessonIds: [...s.lessonIds],
+          lessonTitles: [...s.lessonTitles],
+          startSec: s.startSec,
+          endSec: s.endSec,
+          scheduledDateLocal: s.scheduledDateLocal,
+          durationMinutes: s.durationMinutes,
+        })),
+      });
+      onCourseUpdated(updated);
+      setProposal(null);
+      onNotify?.(
+        'learning',
+        'Plan schedule saved.',
+        `${updated.title} · future study blocks synced with ME. Plan.`,
+        { dedupeKey: `coursera:sched:${course.id}` }
+      );
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFindRecoverySlots = async (sessionId: string, durationMinutes: number) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const todayKeyStr = dateKey(new Date());
+      const startDt = new Date(`${todayKeyStr}T00:00:00`);
+      const existingBlocks = await listPlanWindow(
+        Math.floor(startDt.getTime() / 1000),
+        Math.floor(addDays(startDt, 8).getTime() / 1000)
+      );
+      const slots = suggestCourseraRecoverySlots(
+        durationMinutes,
+        todayKeyStr,
+        existingBlocks,
+        course.id,
+        Math.floor(Date.now() / 1000)
+      );
+      setRecoverySlots({ sessionId, slots });
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* Header Row */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 380px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={onBack}
+              className="type-caption"
+              style={{
+                border: '1px solid var(--border-hairline)',
+                background: 'var(--surface-elevated)',
+                color: 'var(--ink-secondary)',
+                borderRadius: '8px',
+                padding: '5px 10px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              ← Learn
+            </button>
+            <span
+              className="type-timer"
+              style={{
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                letterSpacing: '0.07em',
+                color: 'var(--accent-learn)',
+                padding: '3px 8px',
+                borderRadius: '6px',
+                background: 'var(--notif-tint-cobalt)',
+              }}
+            >
+              COURSERA · {course.status.toUpperCase()}
+            </span>
+          </div>
+
+          <h1
+            style={{
+              margin: 0,
+              fontFamily: 'var(--font-display)',
+              fontWeight: 900,
+              fontSize: 'clamp(1.6rem, 3vw, 2.3rem)',
+              letterSpacing: '-0.04em',
+              color: 'var(--ink-primary)',
+            }}
+          >
+            {course.title}
+          </h1>
+
+          {(course.instructor || course.description) && (
+            <p className="type-caption" style={{ margin: 0, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+              {course.instructor ? `${course.instructor}` : ''}
+              {course.instructor && course.description ? ' · ' : ''}
+              {course.description ?? ''}
+            </p>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <MeButton variant="learn" size="md" onClick={() => void handleOpenExternal(course.canonicalUrl)}>
+            Open on Coursera ↗
+          </MeButton>
+          <MeButton variant="secondary" size="sm" onClick={() => setEditingCourse((v) => !v)}>
+            {editingCourse ? 'Close Edit' : 'Edit'}
+          </MeButton>
+          {course.status === 'active' ? (
+            <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('paused')}>
+              Pause
+            </MeButton>
+          ) : (
+            <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('active')}>
+              Resume
+            </MeButton>
+          )}
+          {course.status !== 'archived' && (
+            <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('archived')}>
+              Archive
+            </MeButton>
+          )}
+          <MeButton
+            variant="primary"
+            size="sm"
+            disabled={busy}
+            onClick={() => setConfirmDeleteCourse(true)}
+          >
+            Delete
+          </MeButton>
+        </div>
+      </div>
+
+      {/* Inline Delete Confirmation */}
+      {confirmDeleteCourse && (
+        <div
+          role="alertdialog"
+          style={{
+            padding: '14px 16px',
+            borderRadius: '12px',
+            background: 'var(--surface-elevated)',
+            border: '1px solid var(--me-vermilion)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+          }}
+        >
+          <span className="type-caption" style={{ fontWeight: 600 }}>
+            Delete "{course.title}" and remove uncompleted Plan blocks? Completed Plan records remain untouched.
+          </span>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <MeButton variant="secondary" size="sm" onClick={() => setConfirmDeleteCourse(false)}>
+              Cancel
+            </MeButton>
+            <MeButton variant="primary" size="sm" disabled={busy} onClick={() => void handleDeleteCourse()}>
+              Confirm Delete
+            </MeButton>
+          </div>
+        </div>
+      )}
+
+      {/* Course Details Edit Form */}
+      {editingCourse && (
+        <div
+          style={{
+            padding: '16px',
+            borderRadius: '14px',
+            background: 'var(--surface-elevated)',
+            border: '1px solid var(--border-hairline)',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gap: '10px',
+          }}
+        >
+          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            Title
+            <input
+              type="text"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+            />
+          </label>
+          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            Instructor
+            <input
+              type="text"
+              value={editInstructor}
+              onChange={(e) => setEditInstructor(e.target.value)}
+              style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+            />
+          </label>
+          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            Est. Total Hours
+            <input
+              type="number"
+              step="0.5"
+              min="0.5"
+              value={editEstHours}
+              onChange={(e) => setEditEstHours(e.target.value)}
+              style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+            />
+          </label>
+          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+            Description / Notes
+            <input
+              type="text"
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+              style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+            />
+          </label>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+            <MeButton variant="secondary" size="sm" onClick={() => setEditingCourse(false)}>
+              Cancel
+            </MeButton>
+            <MeButton variant="learn" size="sm" disabled={busy} onClick={() => void handleSaveCourseDetails()}>
+              Save Details
+            </MeButton>
+          </div>
+        </div>
+      )}
+
+      {/* Overview Metrics Strip */}
+      <div
+        style={{
+          padding: '16px 18px',
+          borderRadius: '14px',
+          background: 'var(--surface-elevated)',
+          border: '1px solid var(--border-hairline)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
+        }}
+      >
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>PROGRESS</div>
+            <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
+              {course.progressPercent}%
+            </div>
+            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+              {course.progressBasis === 'duration_weighted' ? 'Duration-weighted' : 'Lesson count'}
+            </div>
+          </div>
+          <div>
+            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>LESSONS</div>
+            <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
+              {course.completedLessonsCount}/{course.totalLessonsCount}
+            </div>
+            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+              {remainingLessonsCount} remaining
+            </div>
+          </div>
+          <div>
+            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>MODULES</div>
+            <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
+              {course.modules.length}
+            </div>
+            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+              {course.actualStudyMinutesTotal}m logged
+            </div>
+          </div>
+          <div>
+            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>REMAINING EST.</div>
+            <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
+              {course.remainingEstimatedMinutes >= 60
+                ? `${Math.floor(course.remainingEstimatedMinutes / 60)}h ${course.remainingEstimatedMinutes % 60}m`
+                : `${course.remainingEstimatedMinutes}m`}
+            </div>
+            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+              Manual tracking
+            </div>
+          </div>
+          <div>
+            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>NEXT SESSION</div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--ink-primary)', marginTop: '4px' }}>
+              {course.nextScheduledStartSec
+                ? `${course.nextScheduledDateLocal} · ${timeLabel(course.nextScheduledStartSec)}`
+                : 'Not scheduled'}
+            </div>
+            <div className="type-caption" style={{ color: 'var(--ink-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {course.nextLessonTitle ?? 'Open curriculum to add lessons'}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ height: '6px', borderRadius: '999px', background: 'var(--surface-sunken)', overflow: 'hidden' }}>
+          <div
+            style={{
+              height: '100%',
+              width: `${Math.min(100, course.progressPercent)}%`,
+              background: course.progressPercent >= 100 ? 'var(--me-mineral)' : 'var(--me-cobalt)',
+              transition: 'width 200ms ease',
+            }}
+          />
+        </div>
+
+        <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
+          Manual external study tracking — completion requires your confirmation and never fabricates verified watch telemetry or automated YouTube XP.
+        </div>
+      </div>
+
+      {/* Overdue Sessions Alert */}
+      {overdueSessions.length > 0 && (
+        <div
+          style={{
+            padding: '12px 16px',
+            borderRadius: '12px',
+            background: 'rgba(255, 89, 52, 0.1)',
+            border: '1px solid var(--me-vermilion)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <span className="type-caption" style={{ fontWeight: 700, color: 'var(--me-vermilion)' }}>
+              {overdueSessions.length} overdue scheduled {overdueSessions.length === 1 ? 'session' : 'sessions'}
+            </span>
+            <MeButton
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void handleFindRecoverySlots(overdueSessions[0].id, overdueSessions[0].durationMinutes)
+              }
+            >
+              Find recovery slot
+            </MeButton>
+          </div>
+          {recoverySlots && (
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <span className="type-caption">Available slots:</span>
+              {recoverySlots.slots.map((slot) => (
+                <button
+                  key={`${slot.dateLocal}_${slot.timeLocal}`}
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const updated = await rescheduleCourseraSession({
+                        courseId: course.id,
+                        sessionId: recoverySlots.sessionId,
+                        newStartSec: slot.startSec,
+                        newEndSec: slot.endSec,
+                        newScheduledDateLocal: slot.dateLocal,
+                      });
+                      onCourseUpdated(updated);
+                      setRecoverySlots(null);
+                      onNotify?.('learning', 'Recovery session moved.', `${slot.dateLocal} at ${slot.timeLocal}`);
+                    } catch (err) {
+                      setErrorMsg(toUserFriendlyError(err));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--accent-learn)',
+                    background: 'var(--surface-elevated)',
+                    color: 'var(--accent-learn)',
+                    fontWeight: 700,
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {slot.dateLocal} · {slot.timeLocal}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="type-caption"
+          style={{
+            padding: '10px 12px',
+            borderRadius: '10px',
+            background: 'rgba(255, 89, 52, 0.12)',
+            color: 'var(--me-vermilion)',
+            fontWeight: 600,
+          }}
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Section Switcher: Curriculum vs Plan Schedule */}
+      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-hairline)', paddingBottom: '10px' }}>
+        <button
+          type="button"
+          onClick={() => setSection('curriculum')}
+          aria-pressed={section === 'curriculum'}
+          className="me-learn-filter"
+        >
+          Curriculum ({course.modules.length} modules · {course.totalLessonsCount} lessons)
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection('schedule')}
+          aria-pressed={section === 'schedule'}
+          className="me-learn-filter"
+        >
+          Learning Schedule ({course.sessions.filter((s) => s.status === 'scheduled').length} upcoming)
+        </button>
+      </div>
+
+      {/* Completion Confirmation Prompt */}
+      {completePrompt && (
+        <div
+          role="dialog"
+          style={{
+            padding: '14px 16px',
+            borderRadius: '12px',
+            background: 'var(--surface-elevated)',
+            border: '1px solid var(--me-mineral)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
+            Confirm completion: {completePrompt.lesson.title}
+          </div>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <label className="type-caption" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              Actual study minutes (optional):
+              <input
+                type="number"
+                min="0"
+                max="1000"
+                value={completePrompt.actualMinutes}
+                onChange={(e) =>
+                  setCompletePrompt((prev) => (prev ? { ...prev, actualMinutes: e.target.value } : null))
+                }
+                placeholder={completePrompt.lesson.estimatedMinutes ? String(completePrompt.lesson.estimatedMinutes) : '30'}
+                style={{
+                  width: '84px',
+                  padding: '6px 8px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-hairline)',
+                  background: 'var(--surface-sunken)',
+                  color: 'var(--ink-primary)',
+                }}
+              />
+            </label>
+            <div style={{ display: 'flex', gap: '8px', marginLeft: 'auto' }}>
+              <MeButton variant="secondary" size="sm" onClick={() => setCompletePrompt(null)}>
+                Cancel
+              </MeButton>
+              <MeButton
+                variant="complete"
+                size="sm"
+                data-testid="coursera-confirm-lesson-complete-btn"
+                disabled={busy}
+                onClick={() => {
+                  const mins = Number.parseInt(completePrompt.actualMinutes, 10);
+                  void handleLessonProgress(
+                    completePrompt.lesson,
+                    'completed',
+                    true,
+                    Number.isFinite(mins) && mins >= 0 ? mins : null
+                  );
+                }}
+              >
+                Confirm Completed
+              </MeButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CURRICULUM VIEW */}
+      {section === 'curriculum' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h2 className="type-section" style={{ margin: 0 }}>Modules & Lessons</h2>
+            <MeButton variant="learn" size="sm" icon="add" onClick={() => setAddingModule((v) => !v)}>
+              Add Module
+            </MeButton>
+          </div>
+
+          {addingModule && (
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <input
+                type="text"
+                value={newModuleTitle}
+                onChange={(e) => setNewModuleTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleAddModule();
+                }}
+                placeholder={`Module ${String(course.modules.length + 1).padStart(2, '0')} · Title`}
+                style={{
+                  flex: 1,
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--surface-sunken)',
+                  color: 'var(--ink-primary)',
+                }}
+              />
+              <MeButton variant="learn" size="sm" disabled={busy || !newModuleTitle.trim()} onClick={() => void handleAddModule()}>
+                Save Module
+              </MeButton>
+            </div>
+          )}
+
+          {course.modules.length === 0 ? (
+            <div
+              style={{
+                padding: '24px',
+                borderRadius: '12px',
+                background: 'var(--surface-elevated)',
+                border: '1px solid var(--border-hairline)',
+                color: 'var(--ink-muted)',
+              }}
+            >
+              No modules added yet. Add your first module above to structure lessons and generate Plan sessions.
+            </div>
+          ) : (
+            course.modules.map((mod, mIdx) => {
+              const expanded = Boolean(expandedModules[mod.id]);
+              const modDone = mod.lessons.filter((l) => l.progressStatus === 'completed').length;
+              return (
+                <div
+                  key={mod.id}
+                  style={{
+                    borderRadius: '14px',
+                    background: 'var(--surface-elevated)',
+                    border: '1px solid var(--border-hairline)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {/* Module Header */}
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1 }}>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedModules((prev) => ({ ...prev, [mod.id]: !expanded }))}
+                        className="type-caption"
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--ink-primary)',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <MeIcon name={expanded ? 'collapse' : 'expand'} size={14} />
+                        <span className="type-timer" style={{ color: 'var(--ink-muted)' }}>
+                          {String(mIdx + 1).padStart(2, '0')}
+                        </span>
+                        {renamingModuleId === mod.id ? null : <span style={{ fontSize: '0.96rem' }}>{mod.title}</span>}
+                      </button>
+
+                      {renamingModuleId === mod.id && (
+                        <div style={{ display: 'flex', gap: '6px', flex: 1 }}>
+                          <input
+                            type="text"
+                            value={renameModuleTitle}
+                            onChange={(e) => setRenameModuleTitle(e.target.value)}
+                            style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)', flex: 1 }}
+                          />
+                          <MeButton variant="learn" size="sm" onClick={() => void handleRenameModule(mod.id)}>Save</MeButton>
+                          <MeButton variant="secondary" size="sm" onClick={() => setRenamingModuleId(null)}>Cancel</MeButton>
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span className="type-timer" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                        {modDone}/{mod.lessons.length} done
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy || mIdx === 0}
+                        onClick={() => void handleMoveModule(mIdx, -1)}
+                        title="Move module up"
+                        style={{ border: 'none', background: 'transparent', color: 'var(--ink-secondary)', cursor: 'pointer' }}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || mIdx === course.modules.length - 1}
+                        onClick={() => void handleMoveModule(mIdx, 1)}
+                        title="Move module down"
+                        style={{ border: 'none', background: 'transparent', color: 'var(--ink-secondary)', cursor: 'pointer' }}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenamingModuleId(mod.id);
+                          setRenameModuleTitle(mod.title);
+                        }}
+                        className="type-caption"
+                        style={{ border: 'none', background: 'transparent', color: 'var(--ink-secondary)', cursor: 'pointer' }}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLessonForm({
+                            moduleId: mod.id,
+                            title: '',
+                            lessonType: 'video',
+                            estimatedMinutes: '',
+                            externalUrl: '',
+                          })
+                        }
+                        className="type-caption"
+                        style={{ border: 'none', background: 'transparent', color: 'var(--accent-learn)', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        + Lesson
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDeleteModule(mod)}
+                        className="type-caption"
+                        style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', cursor: 'pointer' }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Lesson Form Inside Module */}
+                  {lessonForm && lessonForm.moduleId === mod.id && (
+                    <div
+                      style={{
+                        padding: '12px 14px',
+                        borderTop: '1px solid var(--border-hairline)',
+                        background: 'var(--surface-sunken)',
+                        display: 'grid',
+                        gridTemplateColumns: '2fr 110px 80px 1.6fr auto',
+                        gap: '8px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={lessonForm.title}
+                        onChange={(e) => setLessonForm((prev) => (prev ? { ...prev, title: e.target.value } : null))}
+                        placeholder="Lesson title"
+                        style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
+                      />
+                      <select
+                        value={lessonForm.lessonType}
+                        onChange={(e) =>
+                          setLessonForm((prev) =>
+                            prev ? { ...prev, lessonType: e.target.value as CourseraLessonType } : null
+                          )
+                        }
+                        style={{ padding: '7px 8px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
+                      >
+                        {LESSON_TYPES.map((t) => (
+                          <option key={t.id} value={t.id}>{t.label}</option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min="1"
+                        max="600"
+                        value={lessonForm.estimatedMinutes}
+                        onChange={(e) => setLessonForm((prev) => (prev ? { ...prev, estimatedMinutes: e.target.value } : null))}
+                        placeholder="Min"
+                        style={{ padding: '7px 8px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
+                      />
+                      <input
+                        type="url"
+                        value={lessonForm.externalUrl}
+                        onChange={(e) => setLessonForm((prev) => (prev ? { ...prev, externalUrl: e.target.value } : null))}
+                        placeholder="Optional Coursera lesson URL"
+                        style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
+                      />
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <MeButton variant="learn" size="sm" disabled={busy || !lessonForm.title.trim()} onClick={() => void handleSaveLesson()}>
+                          Save
+                        </MeButton>
+                        <MeButton variant="secondary" size="sm" onClick={() => setLessonForm(null)}>
+                          Cancel
+                        </MeButton>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Expanded Lesson List */}
+                  {expanded && (
+                    <div style={{ borderTop: '1px solid var(--border-hairline)' }}>
+                      {mod.lessons.length === 0 ? (
+                        <div className="type-caption" style={{ padding: '12px 16px', color: 'var(--ink-muted)' }}>
+                          No lessons in this module yet.
+                        </div>
+                      ) : (
+                        mod.lessons.map((les, lIdx) => {
+                          const isHighlighted = highlightedLessonId === les.id;
+                          return (
+                            <div
+                              key={les.id}
+                              ref={(el) => {
+                                lessonRowRefs.current[les.id] = el;
+                              }}
+                              data-testid={`coursera-lesson-${les.id}`}
+                              style={{
+                                padding: '11px 16px',
+                                borderBottom: lIdx < mod.lessons.length - 1 ? '1px solid var(--border-hairline)' : 'none',
+                                background: isHighlighted ? 'var(--notif-tint-cobalt)' : 'transparent',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '10px',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', flex: '1 1 240px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                  <span className="type-timer" style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                                    {String(lIdx + 1).padStart(2, '0')}
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontWeight: 600,
+                                      textDecoration: les.progressStatus === 'completed' ? 'line-through' : 'none',
+                                      color: les.progressStatus === 'completed' ? 'var(--ink-muted)' : 'var(--ink-primary)',
+                                    }}
+                                  >
+                                    {les.title}
+                                  </span>
+                                  <span
+                                    className="type-caption"
+                                    style={{
+                                      padding: '2px 7px',
+                                      borderRadius: '6px',
+                                      background: 'var(--surface-sunken)',
+                                      color: 'var(--ink-secondary)',
+                                      textTransform: 'uppercase',
+                                      fontSize: '0.7rem',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    {les.lessonType}
+                                  </span>
+                                  {les.estimatedMinutes != null && (
+                                    <span className="type-timer" style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                                      {les.estimatedMinutes}m
+                                    </span>
+                                  )}
+                                  <span
+                                    className="type-caption"
+                                    style={{
+                                      fontWeight: 700,
+                                      color:
+                                        les.progressStatus === 'completed'
+                                          ? 'var(--me-mineral)'
+                                          : les.progressStatus === 'in_progress'
+                                            ? 'var(--me-cobalt)'
+                                            : 'var(--ink-muted)',
+                                    }}
+                                  >
+                                    {les.progressStatus === 'not_started'
+                                      ? 'Not started'
+                                      : les.progressStatus === 'in_progress'
+                                        ? 'In progress'
+                                        : les.progressStatus === 'completed'
+                                          ? 'Completed'
+                                          : 'Skipped'}
+                                  </span>
+                                </div>
+                                <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
+                                  {les.scheduledDateLocal ? `Scheduled ${les.scheduledDateLocal}` : 'Unscheduled'}
+                                  {les.actualStudyMinutes != null ? ` · ${les.actualStudyMinutes}m logged` : ''}
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleOpenExternal(les.externalUrl ?? course.canonicalUrl)}
+                                  className="type-caption"
+                                  style={{
+                                    padding: '4px 9px',
+                                    borderRadius: '7px',
+                                    border: '1px solid var(--border-hairline)',
+                                    background: 'var(--surface-sunken)',
+                                    color: 'var(--accent-learn)',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Open ↗
+                                </button>
+                                {les.progressStatus !== 'in_progress' && les.progressStatus !== 'completed' && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleLessonProgress(les, 'in_progress')}
+                                    className="type-caption"
+                                    style={{
+                                      padding: '4px 9px',
+                                      borderRadius: '7px',
+                                      border: '1px solid var(--border-hairline)',
+                                      background: 'transparent',
+                                      color: 'var(--ink-primary)',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    In progress
+                                  </button>
+                                )}
+                                {les.progressStatus !== 'completed' ? (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      setCompletePrompt({
+                                        lesson: les,
+                                        actualMinutes: les.estimatedMinutes ? String(les.estimatedMinutes) : '',
+                                      })
+                                    }
+                                    className="type-caption"
+                                    style={{
+                                      padding: '4px 9px',
+                                      borderRadius: '7px',
+                                      border: '1px solid var(--me-mineral)',
+                                      background: 'transparent',
+                                      color: 'var(--me-mineral)',
+                                      fontWeight: 700,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Complete
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleLessonProgress(les, 'not_started')}
+                                    className="type-caption"
+                                    style={{
+                                      padding: '4px 9px',
+                                      borderRadius: '7px',
+                                      border: '1px solid var(--border-hairline)',
+                                      background: 'transparent',
+                                      color: 'var(--ink-secondary)',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Reopen
+                                  </button>
+                                )}
+                                {les.progressStatus !== 'skipped' && les.progressStatus !== 'completed' && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleLessonProgress(les, 'skipped')}
+                                    className="type-caption"
+                                    style={{
+                                      border: 'none',
+                                      background: 'transparent',
+                                      color: 'var(--ink-muted)',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Skip
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={busy || lIdx === 0}
+                                  onClick={() => void handleMoveLesson(mod, lIdx, -1)}
+                                  title="Move up"
+                                  style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', cursor: 'pointer' }}
+                                >
+                                  ↑
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy || lIdx === mod.lessons.length - 1}
+                                  onClick={() => void handleMoveLesson(mod, lIdx, 1)}
+                                  title="Move down"
+                                  style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', cursor: 'pointer' }}
+                                >
+                                  ↓
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLessonForm({
+                                      moduleId: mod.id,
+                                      lessonId: les.id,
+                                      title: les.title,
+                                      lessonType: les.lessonType,
+                                      estimatedMinutes: les.estimatedMinutes ? String(les.estimatedMinutes) : '',
+                                      externalUrl: les.externalUrl ?? '',
+                                    })
+                                  }
+                                  className="type-caption"
+                                  style={{ border: 'none', background: 'transparent', color: 'var(--ink-secondary)', cursor: 'pointer' }}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void deleteCourseraLesson(course.id, les.id).then(onCourseUpdated).catch((e) => setErrorMsg(toUserFriendlyError(e)))}
+                                  className="type-caption"
+                                  style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', cursor: 'pointer' }}
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* SCHEDULE & PLAN INTEGRATION VIEW */}
+      {section === 'schedule' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div
+            style={{
+              padding: '16px',
+              borderRadius: '14px',
+              background: 'var(--surface-elevated)',
+              border: '1px solid var(--border-hairline)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <div>
+                <h2 className="type-section" style={{ margin: 0 }}>Plan Integration & Regeneration</h2>
+                <p className="type-caption" style={{ margin: '2px 0 0', color: 'var(--ink-muted)' }}>
+                  Completed lessons and historical study blocks are always preserved.
+                </p>
+              </div>
+              <MeButton variant="learn" size="md" disabled={busy} onClick={() => void handlePreviewSchedule()}>
+                {proposal ? 'Refresh Proposal' : 'Preview Proposed Schedule'}
+              </MeButton>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
+              <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                Daily duration (m)
+                <input
+                  type="number"
+                  min="15"
+                  max="360"
+                  value={dailyMinutes}
+                  onChange={(e) => {
+                    setDailyMinutes(Math.max(15, Math.min(360, Number(e.target.value) || 45)));
+                    setProposal(null);
+                  }}
+                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+                />
+              </label>
+              <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                Preferred time
+                <input
+                  type="time"
+                  value={preferredTime}
+                  onChange={(e) => {
+                    setPreferredTime(e.target.value);
+                    setProposal(null);
+                  }}
+                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+                />
+              </label>
+              <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                Start date
+                <input
+                  type="date"
+                  value={startDateLocal}
+                  onChange={(e) => {
+                    setStartDateLocal(e.target.value);
+                    setProposal(null);
+                  }}
+                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+                />
+              </label>
+              <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                Optional deadline
+                <input
+                  type="date"
+                  value={deadlineDateLocal}
+                  onChange={(e) => {
+                    setDeadlineDateLocal(e.target.value);
+                    setProposal(null);
+                  }}
+                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+                />
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {WEEKDAYS.map((wd) => {
+                const active = selectedWeekdays.includes(wd.index);
+                return (
+                  <button
+                    key={wd.index}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setSelectedWeekdays((prev) =>
+                        prev.includes(wd.index)
+                          ? prev.length > 1
+                            ? prev.filter((x) => x !== wd.index)
+                            : prev
+                          : [...prev, wd.index]
+                      );
+                      setProposal(null);
+                    }}
+                    className="type-caption"
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      border: active ? '1px solid var(--accent-learn)' : '1px solid var(--border-hairline)',
+                      background: active ? 'var(--notif-tint-cobalt)' : 'var(--surface-sunken)',
+                      color: active ? 'var(--accent-learn)' : 'var(--ink-secondary)',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {wd.short}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+              Workload: {dailyMinutes}m/session · {workloadEstimate.weekly}m/week · ~{workloadEstimate.sessionsNeeded} sessions needed ({course.remainingEstimatedMinutes}m remaining across {remainingLessonsCount} lessons)
+            </div>
+
+            {proposal && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-hairline)' }}>
+                <div className="type-caption" style={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                  <span>
+                    Proposed {proposal.requiredSessionsCount} sessions · Finish {proposal.estimatedCompletionDateLocal ?? 'TBD'}
+                  </span>
+                  {proposal.deadlineFit === 'exceeds_deadline' && (
+                    <span style={{ color: 'var(--me-vermilion)' }}>Exceeds chosen deadline</span>
+                  )}
+                </div>
+
+                {proposal.sessions.map((s, idx) => (
+                  <div
+                    key={s.id}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      background: 'var(--surface-sunken)',
+                      border: s.conflicts.length > 0 ? '1px solid var(--me-vermilion)' : '1px solid var(--border-hairline)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span className="type-caption" style={{ fontWeight: 700 }}>
+                        Session {String(s.sessionNumber).padStart(2, '0')} · {s.lessonTitles.join(', ')} ({s.durationMinutes}m)
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <input
+                          type="date"
+                          value={s.scheduledDateLocal}
+                          onChange={(e) => {
+                            const nextOverrides = {
+                              ...sessionOverrides,
+                              [idx]: { ...sessionOverrides[idx], dateLocal: e.target.value },
+                            };
+                            setSessionOverrides(nextOverrides);
+                            void handlePreviewSchedule(nextOverrides);
+                          }}
+                          style={{ fontSize: '0.78rem', padding: '4px 6px', borderRadius: '6px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
+                        />
+                        <input
+                          type="time"
+                          value={s.preferredTimeLocal}
+                          onChange={(e) => {
+                            const nextOverrides = {
+                              ...sessionOverrides,
+                              [idx]: { ...sessionOverrides[idx], timeLocal: e.target.value },
+                            };
+                            setSessionOverrides(nextOverrides);
+                            void handlePreviewSchedule(nextOverrides);
+                          }}
+                          style={{ fontSize: '0.78rem', padding: '4px 6px', borderRadius: '6px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
+                        />
+                      </div>
+                    </div>
+
+                    {s.conflicts.length > 0 && (
+                      <div className="type-caption" style={{ color: 'var(--me-vermilion)', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span>Conflicts with: {s.conflicts.map((c) => c.title).join(', ')}</span>
+                        {s.suggestedAlternativeTimes.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => {
+                              const nextOverrides = {
+                                ...sessionOverrides,
+                                [idx]: { ...sessionOverrides[idx], timeLocal: t },
+                              };
+                              setSessionOverrides(nextOverrides);
+                              void handlePreviewSchedule(nextOverrides);
+                            }}
+                            style={{
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              border: '1px solid var(--accent-learn)',
+                              background: 'var(--surface-elevated)',
+                              color: 'var(--accent-learn)',
+                              cursor: 'pointer',
+                              fontSize: '0.76rem',
+                            }}
+                          >
+                            Use {t}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                  <MeButton variant="secondary" size="sm" onClick={() => setProposal(null)}>
+                    Discard Preview
+                  </MeButton>
+                  <MeButton
+                    variant="complete"
+                    size="md"
+                    disabled={busy || proposal.sessions.some((s) => s.conflicts.length > 0)}
+                    onClick={() => void handleConfirmSchedule()}
+                  >
+                    Confirm & Save Schedule to Plan
+                  </MeButton>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Saved Scheduled Sessions List */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <h3 className="type-caption" style={{ margin: 0, fontWeight: 700, color: 'var(--ink-secondary)' }}>
+              SAVED STUDY SESSIONS
+            </h3>
+            {course.sessions.length === 0 ? (
+              <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
+                No Plan study sessions scheduled yet.
+              </div>
+            ) : (
+              course.sessions.map((s) => (
+                <div
+                  key={s.id}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    background: 'var(--surface-elevated)',
+                    border: s.isOverdue ? '1px solid var(--me-vermilion)' : '1px solid var(--border-hairline)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                      Session {String(s.sessionNumber).padStart(2, '0')} · {s.lessonTitles.join(', ') || 'General study'}
+                    </div>
+                    <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
+                      {s.scheduledDateLocal} · {timeLabel(s.scheduledStartSec)}–{timeLabel(s.scheduledEndSec)} ({s.durationMinutes}m)
+                    </div>
+                  </div>
+                  <span
+                    className="type-caption"
+                    style={{
+                      fontWeight: 700,
+                      color:
+                        s.status === 'completed'
+                          ? 'var(--me-mineral)'
+                          : s.isOverdue
+                            ? 'var(--me-vermilion)'
+                            : 'var(--accent-learn)',
+                    }}
+                  >
+                    {s.status === 'completed' ? 'Completed' : s.isOverdue ? 'Overdue' : 'Scheduled'}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

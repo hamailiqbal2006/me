@@ -1,0 +1,481 @@
+import type {
+  CourseraCourseAggregateDto,
+  CourseraModuleDto,
+  CourseraProgressMetrics,
+  CourseraScheduleConflictItem,
+  CourseraSchedulePlanSummary,
+  CourseraScheduleProposalItem,
+  CourseraStudySessionDto,
+  CourseraUrlValidationResult,
+  LocalDateString,
+  WeekdayIndex,
+} from '@me/contracts';
+import { addDaysToLocalDate, isValidLocalDateString } from './scheduler.ts';
+
+const TRACKING_QUERY_PREFIXES = ['utm_', 'trk', 'fbclid', 'gclid', 'mc_', 'ref', 'referrer'];
+const DISALLOWED_PATHS = ['/login', '/signup', '/register', '/account', '/payments', '/cart', '/checkout', '/oauth'];
+const COURSERA_COURSE_PREFIXES = [
+  '/learn/',
+  '/specializations/',
+  '/professional-certificates/',
+  '/projects/',
+  '/degrees/',
+  '/mastertrack/',
+  '/programs/',
+  '/lecture/',
+  '/supplement/',
+  '/exam/',
+  '/assignment/',
+  '/lab/',
+];
+
+const DEFAULT_FALLBACK_LESSON_MINUTES = 30;
+
+function isCourseraHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (lower.includes('xn--')) return false;
+  if (lower === 'coursera.org' || lower === 'www.coursera.org') return true;
+  if (!lower.endsWith('.coursera.org')) return false;
+  const sub = lower.slice(0, -'.coursera.org'.length);
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(sub);
+}
+
+/**
+ * Strictly validates Coursera-owned HTTPS course and lesson URLs locally without
+ * network calls, scraping, login automation, or credential handling.
+ */
+export function validateCourseraUrl(
+  rawUrl: string,
+  options: { requireCoursePath?: boolean } = {}
+): CourseraUrlValidationResult {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { valid: false, reason: 'Paste a Coursera HTTPS course URL.' };
+  }
+  if (/[\s<>]/.test(trimmed)) {
+    return { valid: false, reason: 'URL must not contain spaces or invalid characters.' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, reason: 'Enter a valid HTTPS URL (for example https://www.coursera.org/learn/...).' };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, reason: 'Only HTTPS Coursera links are permitted.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'URL must not contain embedded credentials.' };
+  }
+  if (parsed.port && parsed.port !== '443') {
+    return { valid: false, reason: 'Non-standard URL ports are not permitted.' };
+  }
+  if (!isCourseraHostname(parsed.hostname)) {
+    return { valid: false, reason: 'Enter an official coursera.org URL.' };
+  }
+
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '') || '/';
+  const lowerPath = normalizedPath.toLowerCase();
+  if (DISALLOWED_PATHS.some((prefix) => lowerPath === prefix || lowerPath.startsWith(`${prefix}/`))) {
+    return { valid: false, reason: 'Account, payment, and login links cannot be added as courses.' };
+  }
+
+  const isCoursePath = COURSERA_COURSE_PREFIXES.some((prefix) => lowerPath.startsWith(prefix));
+  const segments = normalizedPath.split('/').filter(Boolean);
+  if ((options.requireCoursePath ?? true) && (!isCoursePath || segments.length < 2)) {
+    return {
+      valid: false,
+      reason: 'Use a specific Coursera course link such as https://www.coursera.org/learn/course-name.',
+    };
+  }
+
+  const keptParams = new URLSearchParams();
+  for (const [k, v] of parsed.searchParams.entries()) {
+    const lk = k.toLowerCase();
+    if (!TRACKING_QUERY_PREFIXES.some((p) => lk === p || lk.startsWith(p))) {
+      keptParams.append(k, v);
+    }
+  }
+  const canonicalHost = parsed.hostname.toLowerCase() === 'coursera.org'
+    ? 'www.coursera.org'
+    : parsed.hostname.toLowerCase();
+  const querySuffix = keptParams.toString() ? `?${keptParams.toString()}` : '';
+  const canonicalUrl = `https://${canonicalHost}${normalizedPath}${querySuffix}`;
+  const slug = segments[1] ?? null;
+
+  return {
+    valid: true,
+    canonicalUrl,
+    normalizedCourseKey: `coursera:${lowerPath}`,
+    slug,
+    isCourseHome: segments.length === 2 && isCoursePath,
+  };
+}
+
+export function deriveTitleFromCourseraSlug(slug: string | null): string {
+  if (!slug) return '';
+  return slug
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+/**
+ * Calculates honest manual Coursera progress. Uses duration-weighted progress
+ * when every lesson has a positive estimated duration; otherwise uses lesson counts.
+ */
+export function calculateCourseraProgress(
+  modules: readonly CourseraModuleDto[],
+  fallbackCourseEstimatedMinutes?: number | null
+): CourseraProgressMetrics {
+  const lessons = modules.flatMap((m) => m.lessons);
+  const totalLessonsCount = lessons.length;
+  let completedLessonsCount = 0;
+  let skippedLessonsCount = 0;
+  let inProgressLessonsCount = 0;
+  let remainingLessonsCount = 0;
+  let actualStudyMinutesTotal = 0;
+
+  let allHaveDuration = totalLessonsCount > 0;
+  let totalDurationMinutes = 0;
+  let completedDurationMinutes = 0;
+  let remainingDurationMinutes = 0;
+
+  for (const lesson of lessons) {
+    actualStudyMinutesTotal += Math.max(0, Math.round(lesson.actualStudyMinutes ?? 0));
+    const est = lesson.estimatedMinutes != null && lesson.estimatedMinutes > 0
+      ? Math.round(lesson.estimatedMinutes)
+      : null;
+    if (est == null) {
+      allHaveDuration = false;
+    } else {
+      totalDurationMinutes += est;
+    }
+
+    switch (lesson.progressStatus) {
+      case 'completed':
+        completedLessonsCount += 1;
+        if (est != null) completedDurationMinutes += est;
+        break;
+      case 'skipped':
+        skippedLessonsCount += 1;
+        break;
+      case 'in_progress':
+        inProgressLessonsCount += 1;
+        remainingLessonsCount += 1;
+        if (est != null) remainingDurationMinutes += est;
+        break;
+      case 'not_started':
+      default:
+        remainingLessonsCount += 1;
+        if (est != null) remainingDurationMinutes += est;
+        break;
+    }
+  }
+
+  let progressBasis: 'duration_weighted' | 'lesson_count' = 'lesson_count';
+  let progressPercent = 0;
+  if (totalLessonsCount > 0) {
+    if (allHaveDuration && totalDurationMinutes > 0) {
+      progressBasis = 'duration_weighted';
+      progressPercent = Math.round((completedDurationMinutes / totalDurationMinutes) * 100);
+    } else {
+      progressPercent = Math.round((completedLessonsCount / totalLessonsCount) * 100);
+    }
+  }
+
+  let remainingEstimatedMinutes = remainingDurationMinutes;
+  if (!allHaveDuration && remainingLessonsCount > 0) {
+    if (fallbackCourseEstimatedMinutes && fallbackCourseEstimatedMinutes > 0 && totalLessonsCount > 0) {
+      const prorated = Math.round(
+        (fallbackCourseEstimatedMinutes * remainingLessonsCount) / totalLessonsCount
+      );
+      remainingEstimatedMinutes = Math.max(remainingDurationMinutes, prorated);
+    } else if (remainingDurationMinutes === 0) {
+      remainingEstimatedMinutes = remainingLessonsCount * DEFAULT_FALLBACK_LESSON_MINUTES;
+    }
+  }
+
+  return {
+    completedLessonsCount,
+    skippedLessonsCount,
+    inProgressLessonsCount,
+    remainingLessonsCount,
+    totalLessonsCount,
+    progressPercent: Math.max(0, Math.min(100, progressPercent)),
+    progressBasis,
+    remainingEstimatedMinutes,
+    actualStudyMinutesTotal,
+  };
+}
+
+export function localDateTimeToEpochSec(dateLocal: LocalDateString, timeLocal: string): number {
+  const [y, m, d] = dateLocal.split('-').map(Number);
+  const [hh, mm] = timeLocal.split(':').map(Number);
+  const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+  return Math.floor(dt.getTime() / 1000);
+}
+
+export function epochSecToLocalDate(epochSec: number): LocalDateString {
+  const dt = new Date(epochSec * 1000);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function epochSecToLocalTime(epochSec: number): string {
+  const dt = new Date(epochSec * 1000);
+  return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+}
+
+export interface ExistingPlanWindowBlock {
+  readonly id: string;
+  readonly title: string;
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly category: string;
+  readonly completed?: boolean;
+  readonly courseId?: string | null;
+  readonly externalCourseId?: string | null;
+}
+
+export interface BuildCourseraScheduleInput {
+  readonly courseId?: string;
+  readonly modules: readonly CourseraModuleDto[];
+  readonly dailyMinutes: number;
+  readonly preferredTimeLocal: string;
+  readonly selectedWeekdays: readonly WeekdayIndex[];
+  readonly startDateLocal: LocalDateString;
+  readonly deadlineDateLocal?: LocalDateString | null;
+  readonly estimatedTotalMinutes?: number | null;
+  readonly existingBlocks: readonly ExistingPlanWindowBlock[];
+  readonly overridesBySessionIndex?: Readonly<Record<number, { dateLocal?: string; timeLocal?: string }>>;
+  readonly nowEpochSec?: number;
+}
+
+function findFreeSlotTimesForDate(
+  dateLocal: LocalDateString,
+  durationMinutes: number,
+  existingBlocks: readonly ExistingPlanWindowBlock[],
+  courseId?: string,
+  nowEpochSec?: number
+): string[] {
+  const out: string[] = [];
+  const durSec = Math.max(15, durationMinutes) * 60;
+  for (let minute = 7 * 60; minute + durationMinutes <= 22 * 60 + 30; minute += 30) {
+    const timeLocal = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+    const startSec = localDateTimeToEpochSec(dateLocal, timeLocal);
+    const endSec = startSec + durSec;
+    if (nowEpochSec != null && startSec < nowEpochSec) continue;
+    const collides = existingBlocks.some((block) => {
+      if (courseId && block.externalCourseId === courseId && !block.completed) return false;
+      if (block.courseId && block.completed) return false;
+      return startSec < block.endSec && block.startSec < endSec;
+    });
+    if (!collides) out.push(timeLocal);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+function nextEligibleStudyDates(
+  startDateLocal: LocalDateString,
+  weekdays: readonly WeekdayIndex[],
+  count: number
+): LocalDateString[] {
+  const validDays = weekdays.length > 0 ? new Set(weekdays) : new Set<WeekdayIndex>([1, 2, 3, 4, 5]);
+  const baseDate = isValidLocalDateString(startDateLocal) ? startDateLocal : epochSecToLocalDate(Math.floor(Date.now() / 1000));
+  const dates: LocalDateString[] = [];
+  for (let offset = 0; offset < 730 && dates.length < count; offset += 1) {
+    const candidate = addDaysToLocalDate(baseDate, offset);
+    const [y, m, d] = candidate.split('-').map(Number);
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay() as WeekdayIndex;
+    if (validDays.has(dow)) dates.push(candidate);
+  }
+  return dates;
+}
+
+/**
+ * Generates a confirm-before-save study schedule proposal for remaining incomplete
+ * Coursera lessons, integrating conflict checks against existing Plan & YouTube items.
+ */
+export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): CourseraSchedulePlanSummary {
+  const dailyMinutes = Math.max(15, Math.min(360, Math.round(input.dailyMinutes || 45)));
+  const preferredTimeLocal = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.preferredTimeLocal)
+    ? input.preferredTimeLocal
+    : '19:00';
+  const remainingLessons = input.modules
+    .flatMap((m) => m.lessons)
+    .filter((l) => l.progressStatus === 'not_started' || l.progressStatus === 'in_progress');
+
+  const estimatedTotalForCourse = input.estimatedTotalMinutes && input.estimatedTotalMinutes > 0
+    ? Math.round(input.estimatedTotalMinutes)
+    : null;
+
+  const grouped: { lessonIds: string[]; lessonTitles: string[]; durationMinutes: number }[] = [];
+
+  if (remainingLessons.length > 0) {
+    const missingCount = remainingLessons.filter((l) => !l.estimatedMinutes || l.estimatedMinutes <= 0).length;
+    const knownMinutes = remainingLessons.reduce((acc, l) => acc + (l.estimatedMinutes && l.estimatedMinutes > 0 ? l.estimatedMinutes : 0), 0);
+    const remainingBudget = estimatedTotalForCourse != null && estimatedTotalForCourse > knownMinutes && missingCount > 0
+      ? Math.max(15, Math.round((estimatedTotalForCourse - knownMinutes) / missingCount))
+      : DEFAULT_FALLBACK_LESSON_MINUTES;
+
+    let currentIds: string[] = [];
+    let currentTitles: string[] = [];
+    let currentMinutes = 0;
+
+    for (const lesson of remainingLessons) {
+      const dur = lesson.estimatedMinutes && lesson.estimatedMinutes > 0
+        ? Math.round(lesson.estimatedMinutes)
+        : remainingBudget;
+      if (currentIds.length > 0 && currentMinutes + dur > dailyMinutes * 1.15) {
+        grouped.push({
+          lessonIds: currentIds,
+          lessonTitles: currentTitles,
+          durationMinutes: Math.max(15, Math.min(360, currentMinutes)),
+        });
+        currentIds = [];
+        currentTitles = [];
+        currentMinutes = 0;
+      }
+      currentIds.push(lesson.id);
+      currentTitles.push(lesson.title);
+      currentMinutes += dur;
+    }
+
+    if (currentIds.length > 0) {
+      grouped.push({
+        lessonIds: currentIds,
+        lessonTitles: currentTitles,
+        durationMinutes: Math.max(15, Math.min(360, currentMinutes)),
+      });
+    }
+  } else if (estimatedTotalForCourse != null && input.modules.every((m) => m.lessons.length === 0)) {
+    // Allow scheduling even before curriculum lessons are populated if total course hours are supplied.
+    let remainingMin = estimatedTotalForCourse;
+    let idx = 1;
+    while (remainingMin > 0 && grouped.length < 180) {
+      const chunk = Math.min(dailyMinutes, remainingMin);
+      grouped.push({
+        lessonIds: [],
+        lessonTitles: [`Study session ${String(idx).padStart(2, '0')}`],
+        durationMinutes: Math.max(15, chunk),
+      });
+      remainingMin -= chunk;
+      idx += 1;
+    }
+  }
+
+  const dates = nextEligibleStudyDates(input.startDateLocal, input.selectedWeekdays, grouped.length);
+  const sessions: CourseraScheduleProposalItem[] = grouped.map((bucket, idx) => {
+    const override = input.overridesBySessionIndex?.[idx];
+    const dateLocal = override?.dateLocal && isValidLocalDateString(override.dateLocal)
+      ? override.dateLocal
+      : (dates[idx] ?? input.startDateLocal);
+    const timeLocal = override?.timeLocal && /^([01]\d|2[0-3]):[0-5]\d$/.test(override.timeLocal)
+      ? override.timeLocal
+      : preferredTimeLocal;
+
+    const startSec = localDateTimeToEpochSec(dateLocal, timeLocal);
+    const endSec = startSec + bucket.durationMinutes * 60;
+
+    const conflicts: CourseraScheduleConflictItem[] = input.existingBlocks
+      .filter((block) => {
+        if (input.courseId && block.externalCourseId === input.courseId && !block.completed) return false;
+        if (block.courseId && block.completed) return false;
+        return startSec < block.endSec && block.startSec < endSec;
+      })
+      .map((block) => ({
+        id: block.id,
+        title: block.title,
+        startSec: block.startSec,
+        endSec: block.endSec,
+        category: block.category,
+      }));
+
+    const suggestedAlternativeTimes = conflicts.length > 0
+      ? findFreeSlotTimesForDate(dateLocal, bucket.durationMinutes, input.existingBlocks, input.courseId, input.nowEpochSec)
+      : [];
+
+    return {
+      id: `proposal_${idx + 1}`,
+      sessionNumber: idx + 1,
+      scheduledDateLocal: dateLocal,
+      preferredTimeLocal: timeLocal,
+      startSec,
+      endSec,
+      durationMinutes: bucket.durationMinutes,
+      lessonIds: bucket.lessonIds,
+      lessonTitles: bucket.lessonTitles,
+      conflicts,
+      suggestedAlternativeTimes,
+    };
+  });
+
+  const totalEstimatedMinutes = grouped.reduce((acc, g) => acc + g.durationMinutes, 0);
+  const estimatedCompletionDateLocal = sessions.length > 0
+    ? sessions[sessions.length - 1].scheduledDateLocal
+    : null;
+  const activeWeekdays = input.selectedWeekdays.length > 0 ? input.selectedWeekdays.length : 5;
+  const weeklyMinutes = dailyMinutes * activeWeekdays;
+
+  let deadlineFit: 'fits' | 'exceeds_deadline' | 'no_deadline' = 'no_deadline';
+  if (input.deadlineDateLocal && isValidLocalDateString(input.deadlineDateLocal)) {
+    if (!estimatedCompletionDateLocal || estimatedCompletionDateLocal <= input.deadlineDateLocal) {
+      deadlineFit = 'fits';
+    } else {
+      deadlineFit = 'exceeds_deadline';
+    }
+  }
+
+  return {
+    totalEstimatedMinutes,
+    remainingLessonsCount: remainingLessons.length,
+    requiredSessionsCount: sessions.length,
+    estimatedCompletionDateLocal,
+    dailyMinutes,
+    weeklyMinutes,
+    deadlineFit,
+    sessions,
+  };
+}
+
+export function findOverdueCourseraSessions(
+  course: Pick<CourseraCourseAggregateDto, 'sessions'>,
+  nowEpochSec: number
+): CourseraStudySessionDto[] {
+  return course.sessions.filter(
+    (s) => s.status === 'scheduled' && s.scheduledEndSec < nowEpochSec
+  );
+}
+
+export function suggestCourseraRecoverySlots(
+  durationMinutes: number,
+  fromDateLocal: LocalDateString,
+  existingBlocks: readonly ExistingPlanWindowBlock[],
+  courseId?: string,
+  nowEpochSec?: number
+): { dateLocal: LocalDateString; timeLocal: string; startSec: number; endSec: number }[] {
+  const candidates: { dateLocal: LocalDateString; timeLocal: string; startSec: number; endSec: number }[] = [];
+  const durSec = Math.max(15, durationMinutes) * 60;
+  for (let offset = 0; offset < 7 && candidates.length < 4; offset += 1) {
+    const dateLocal = addDaysToLocalDate(fromDateLocal, offset);
+    const freeTimes = findFreeSlotTimesForDate(dateLocal, durationMinutes, existingBlocks, courseId, nowEpochSec);
+    for (const timeLocal of freeTimes) {
+      const startSec = localDateTimeToEpochSec(dateLocal, timeLocal);
+      candidates.push({
+        dateLocal,
+        timeLocal,
+        startSec,
+        endSec: startSec + durSec,
+      });
+      if (candidates.length >= 4) break;
+    }
+  }
+  return candidates;
+}

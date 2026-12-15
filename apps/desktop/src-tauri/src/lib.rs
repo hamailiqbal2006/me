@@ -1,3 +1,4 @@
+mod coursera_store;
 mod cs50_provider;
 mod exam_store;
 mod learn_store;
@@ -618,6 +619,76 @@ fn open_external_link(url: String) -> Result<(), String> {
     links_store::open_external_link(&url)
 }
 
+#[tauri::command]
+fn list_coursera_courses(state: State<'_, AppLearningState>) -> Result<Vec<coursera_store::CourseraCourseAggregateDto>, String> {
+    coursera_store::list_coursera_courses(&state.store)
+}
+
+#[tauri::command]
+fn get_coursera_course(state: State<'_, AppLearningState>, course_id: String) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::get_coursera_course(&state.store, &course_id)
+}
+
+#[tauri::command]
+fn create_coursera_course(state: State<'_, AppLearningState>, input: coursera_store::CreateCourseraCourseInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::create_coursera_course(&state.store, input)
+}
+
+#[tauri::command]
+fn update_coursera_course(state: State<'_, AppLearningState>, input: coursera_store::UpdateCourseraCourseInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::update_coursera_course(&state.store, input)
+}
+
+#[tauri::command]
+fn delete_coursera_course(state: State<'_, AppLearningState>, course_id: String, confirmed: bool) -> Result<(), String> {
+    coursera_store::delete_coursera_course(&state.store, &course_id, confirmed)
+}
+
+#[tauri::command]
+fn upsert_coursera_module(state: State<'_, AppLearningState>, input: coursera_store::UpsertCourseraModuleInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::upsert_coursera_module(&state.store, input)
+}
+
+#[tauri::command]
+fn delete_coursera_module(state: State<'_, AppLearningState>, course_id: String, module_id: String) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::delete_coursera_module(&state.store, &course_id, &module_id)
+}
+
+#[tauri::command]
+fn reorder_coursera_modules(state: State<'_, AppLearningState>, input: coursera_store::ReorderCourseraModulesInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::reorder_coursera_modules(&state.store, input)
+}
+
+#[tauri::command]
+fn upsert_coursera_lesson(state: State<'_, AppLearningState>, input: coursera_store::UpsertCourseraLessonInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::upsert_coursera_lesson(&state.store, input)
+}
+
+#[tauri::command]
+fn delete_coursera_lesson(state: State<'_, AppLearningState>, course_id: String, lesson_id: String) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::delete_coursera_lesson(&state.store, &course_id, &lesson_id)
+}
+
+#[tauri::command]
+fn reorder_coursera_lessons(state: State<'_, AppLearningState>, input: coursera_store::ReorderCourseraLessonsInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::reorder_coursera_lessons(&state.store, input)
+}
+
+#[tauri::command]
+fn update_coursera_lesson_progress(state: State<'_, AppLearningState>, input: coursera_store::UpdateCourseraLessonProgressInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::update_coursera_lesson_progress(&state.store, input)
+}
+
+#[tauri::command]
+fn confirm_coursera_schedule(state: State<'_, AppLearningState>, input: coursera_store::ConfirmCourseraScheduleInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::confirm_coursera_schedule(&state.store, input)
+}
+
+#[tauri::command]
+fn reschedule_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::RescheduleCourseraSessionInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::reschedule_coursera_session(&state.store, input)
+}
+
 #[cfg(test)]
 mod s01_sqlcipher_tests {
     use rusqlite::Connection;
@@ -758,6 +829,20 @@ pub fn run() {
             delete_saved_link,
             refresh_link_icon,
             open_external_link,
+            list_coursera_courses,
+            get_coursera_course,
+            create_coursera_course,
+            update_coursera_course,
+            delete_coursera_course,
+            upsert_coursera_module,
+            delete_coursera_module,
+            reorder_coursera_modules,
+            upsert_coursera_lesson,
+            delete_coursera_lesson,
+            reorder_coursera_lessons,
+            update_coursera_lesson_progress,
+            confirm_coursera_schedule,
+            reschedule_coursera_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ME. desktop application");

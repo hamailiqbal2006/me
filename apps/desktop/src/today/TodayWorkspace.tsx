@@ -642,7 +642,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   );
 
   const openCourseOrLearn = useCallback(
-    (courseId?: string, sessionId?: string, preferView?: 'player' | 'exam' | 'course') => {
+    (courseId?: string, sessionId?: string, preferView?: 'player' | 'exam' | 'course' | 'coursera') => {
       if (courseId) {
         setLearnNavRequest({
           requestId: `nav_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -762,9 +762,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         ) : activeRoute === 'plan' ? (
           <PlanWorkspace
             initialAdd={planQuickAdd}
-            onOpenLearning={(courseId, sessionId, state) => {
+            onOpenLearning={(courseId, sessionId, state, externalCourseId, externalSessionId) => {
               setPlanQuickAdd(false);
-              openCourseOrLearn(courseId, sessionId, ['exam_ready','exam_active','content_complete','completed'].includes(state ?? '') ? 'exam' : 'player');
+              if (externalCourseId) {
+                openCourseOrLearn(externalCourseId, externalSessionId ?? undefined, 'coursera');
+              } else {
+                openCourseOrLearn(courseId, sessionId, ['exam_ready','exam_active','content_complete','completed'].includes(state ?? '') ? 'exam' : 'player');
+              }
             }}
             onChanged={() => void refreshPersonalPlan()}
           />
@@ -1248,6 +1252,50 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       return combined.map((entry) => {
                         if (entry.kind === 'personal') {
                           const item = entry.item;
+                          if (item.externalCourseId) {
+                            return (
+                              <button
+                                key={entry.key}
+                                type="button"
+                                className="me-day-row me-day-learning-row"
+                                data-completed={item.completed}
+                                title={`${item.title} · Open in ME.`}
+                                onClick={() =>
+                                  openCourseOrLearn(
+                                    item.externalCourseId ?? undefined,
+                                    item.externalSessionId ?? undefined,
+                                    'coursera'
+                                  )
+                                }
+                              >
+                                <span
+                                  className="type-timer me-day-time"
+                                  style={{ color: item.completed ? 'var(--ink-muted)' : 'var(--accent-learn)' }}
+                                >
+                                  {formatClock(new Date(item.startSec * 1000).toISOString())}
+                                </span>
+                                <span
+                                  style={{
+                                    width: 22,
+                                    height: 22,
+                                    borderRadius: '8px',
+                                    background: item.completed ? 'var(--surface-wash-complete)' : 'var(--notif-tint-cobalt)',
+                                    color: item.completed ? 'var(--accent-complete)' : 'var(--accent-learn)',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <MeIcon name={item.completed ? 'complete' : 'learn'} size={14} color={item.completed ? 'var(--accent-complete)' : 'var(--accent-learn)'} />
+                                </span>
+                                <span className="me-day-row-copy">
+                                  <span className="me-day-row-title" style={{ textDecoration: item.completed ? 'line-through' : 'none', color: item.completed ? 'var(--ink-muted)' : undefined }}>{item.title}</span>
+                                  <span className="me-day-row-detail">Coursera · Open lesson</span>
+                                </span>
+                                <span className="me-day-duration">{Math.round((item.endSec - item.startSec) / 60)}m</span>
+                              </button>
+                            );
+                          }
                           return (
                             <button key={entry.key} type="button" className="me-day-row me-day-task-row"
                               aria-pressed={item.completed} title={item.title}

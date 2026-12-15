@@ -13,6 +13,8 @@ export interface PlanItem extends PlanBlock {
   completed: boolean;
   courseId: string | null;
   sessionId: string | null;
+  externalCourseId?: string | null;
+  externalSessionId?: string | null;
   state: string | null;
   lectureEndSec: number | null;
   actualElapsedSec: number;

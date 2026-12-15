@@ -57,6 +57,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0009_plan_time_tracking",
         sql: include_str!("../migrations/0009_plan_time_tracking.sql"),
     },
+    Migration {
+        version: 10,
+        name: "0010_coursera_companion",
+        sql: include_str!("../migrations/0010_coursera_companion.sql"),
+    },
 ];
 
 fn epoch_utc_iso_now() -> String {
