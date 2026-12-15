@@ -41,6 +41,25 @@ describe('Coursera Companion domain engine', () => {
       assert.equal(deriveTitleFromCourseraSlug(validLearn.slug), 'Machine Learning');
     }
 
+    const providedLecture = validateCourseraUrl(
+      'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai'
+    );
+    assert.equal(providedLecture.valid, true);
+    if (providedLecture.valid) {
+      assert.equal(providedLecture.canonicalUrl, 'https://www.coursera.org/learn/dlai-agentic-ai');
+    }
+    const preservedLecture = validateCourseraUrl(
+      'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai',
+      { requireCoursePath: false }
+    );
+    assert.equal(preservedLecture.valid, true);
+    if (preservedLecture.valid) {
+      assert.equal(
+        preservedLecture.canonicalUrl,
+        'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai'
+      );
+    }
+
     const validSpec = validateCourseraUrl('https://www.coursera.org/specializations/deep-learning?ref=home');
     assert.equal(validSpec.valid, true);
 
@@ -184,6 +203,70 @@ describe('Coursera Companion domain engine', () => {
     assert.equal(plan.sessions[0].conflicts.length, 1);
     assert.ok(plan.sessions[0].suggestedAlternativeTimes.length > 0);
     assert.equal(plan.deadlineFit, 'exceeds_deadline');
+  });
+
+  it('packs lessons using a different study-minute budget for each weekday', () => {
+    const modules: CourseraModuleDto[] = [{
+      id: 'm1',
+      courseId: 'c1',
+      orderIndex: 0,
+      title: 'Agentic AI',
+      lessons: [
+        makeLesson({ id: 'l1', title: 'Lesson 1', estimatedMinutes: 20 }),
+        makeLesson({ id: 'l2', title: 'Lesson 2', estimatedMinutes: 15 }),
+        makeLesson({ id: 'l3', title: 'Lesson 3', estimatedMinutes: 40 }),
+        makeLesson({ id: 'l4', title: 'Lesson 4', estimatedMinutes: 30 }),
+      ],
+    }];
+
+    const plan = buildCourseraSchedulePlan({
+      courseId: 'c1',
+      modules,
+      dailyMinutes: 45,
+      dailyMinutesByWeekday: { 1: 30, 2: 30, 3: 60 },
+      preferredTimeLocal: '19:00',
+      selectedWeekdays: [1, 2, 3],
+      startDateLocal: '2026-12-15',
+      existingBlocks: [],
+    });
+
+    assert.equal(plan.requiredSessionsCount, 3);
+    assert.equal(plan.dailyMinutes, 40);
+    assert.equal(plan.weeklyMinutes, 120);
+    assert.deepEqual(plan.sessions.map((session) => session.scheduledDateLocal), [
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-21',
+    ]);
+    assert.deepEqual(plan.sessions.map((session) => session.lessonIds), [
+      ['l1'],
+      ['l2', 'l3'],
+      ['l4'],
+    ]);
+    assert.deepEqual(plan.sessions.map((session) => session.durationMinutes), [20, 55, 30]);
+  });
+
+  it('keeps a lesson intact when it is longer than the selected daily budget', () => {
+    const plan = buildCourseraSchedulePlan({
+      courseId: 'c1',
+      modules: [{
+        id: 'm1',
+        courseId: 'c1',
+        orderIndex: 0,
+        title: 'Long lesson',
+        lessons: [makeLesson({ id: 'long', title: 'Long lecture', estimatedMinutes: 75 })],
+      }],
+      dailyMinutes: 30,
+      dailyMinutesByWeekday: { 2: 30 },
+      preferredTimeLocal: '19:00',
+      selectedWeekdays: [2],
+      startDateLocal: '2026-12-15',
+      existingBlocks: [],
+    });
+
+    assert.equal(plan.requiredSessionsCount, 1);
+    assert.deepEqual(plan.sessions[0].lessonIds, ['long']);
+    assert.equal(plan.sessions[0].durationMinutes, 75);
   });
 
   it('identifies overdue sessions and suggests recovery slots cleanly', () => {
