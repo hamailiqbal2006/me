@@ -170,6 +170,14 @@ pub struct CreateCourseraCourseInput {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ImportCourseraCurriculumInput {
+    pub course_id: String,
+    pub modules: Vec<InitialCourseraModuleInput>,
+    pub replace_existing: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateCourseraCourseInput {
     pub course_id: String,
     pub title: Option<String>,
@@ -854,6 +862,154 @@ pub fn create_coursera_course(
 
     tx.commit().map_err(|e| e.to_string())?;
     assemble_course_aggregate(&conn, &course_id)
+}
+
+pub fn import_coursera_curriculum(
+    store: &LearningStore,
+    input: ImportCourseraCurriculumInput,
+) -> Result<CourseraCourseAggregateDto, String> {
+    if input.modules.is_empty() || input.modules.len() > 250 {
+        return Err("Import between 1 and 250 Coursera modules.".into());
+    }
+
+    let mut lesson_total = 0usize;
+    for module in &input.modules {
+        let module_title = module.title.trim();
+        if module_title.is_empty() || module_title.chars().count() > 200 {
+            return Err("Every imported module needs a title of 1–200 characters.".into());
+        }
+        lesson_total += module.lessons.len();
+        if lesson_total > 5_000 {
+            return Err("A Coursera curriculum can contain at most 5,000 lessons.".into());
+        }
+        for lesson in &module.lessons {
+            let title = lesson.title.trim();
+            if title.is_empty() || title.chars().count() > 200 {
+                return Err("Every imported lesson needs a title of 1–200 characters.".into());
+            }
+            let kind = lesson.lesson_type.trim().to_ascii_lowercase();
+            if !VALID_LESSON_TYPES.contains(&kind.as_str()) {
+                return Err("Unsupported Coursera lesson type.".into());
+            }
+            if let Some(raw_url) = lesson.external_url.as_deref().filter(|url| !url.trim().is_empty()) {
+                validate_and_normalize_coursera_url(raw_url, false)?;
+            }
+            if let Some(minutes) = lesson.estimated_minutes {
+                if minutes < 1 || minutes > 10_000 {
+                    return Err("Lesson duration must be between 1 and 10,000 minutes.".into());
+                }
+            }
+        }
+    }
+
+    let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
+    let mut conn = store.open_conn()?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+    let course_exists: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM external_courses WHERE id = ?1",
+            params![&input.course_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if course_exists == 0 {
+        return Err("Coursera course not found.".into());
+    }
+
+    let base_order: i64 = if input.replace_existing {
+        let progress_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM external_course_lessons
+                 WHERE course_id = ?1
+                   AND (progress_status <> 'not_started' OR actual_study_minutes IS NOT NULL OR completed_at_utc IS NOT NULL)",
+                params![&input.course_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let session_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM external_course_sessions WHERE course_id = ?1",
+                params![&input.course_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if progress_count > 0 || session_count > 0 {
+            return Err("This course already has learning history or scheduled sessions. Import the new outline as additional modules to preserve that history.".into());
+        }
+        tx.execute(
+            "DELETE FROM external_course_modules WHERE course_id = ?1",
+            params![&input.course_id],
+        )
+        .map_err(|e| e.to_string())?;
+        0
+    } else {
+        tx.query_row(
+            "SELECT COALESCE(MAX(order_index) + 1, 0)
+             FROM external_course_modules WHERE course_id = ?1",
+            params![&input.course_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?
+    };
+
+    if base_order + input.modules.len() as i64 > 250 {
+        return Err("This course can contain at most 250 modules.".into());
+    }
+
+    let now = now_utc_iso();
+    for (module_index, module) in input.modules.into_iter().enumerate() {
+        let module_id = new_entity_id("extmod");
+        let module_title = module.title.trim().to_string();
+        tx.execute(
+            "INSERT INTO external_course_modules
+             (id, course_id, order_index, title, created_at_utc, updated_at_utc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+            params![&module_id, &input.course_id, base_order + module_index as i64, &module_title, &now],
+        )
+        .map_err(|e| e.to_string())?;
+
+        for (lesson_index, lesson) in module.lessons.into_iter().enumerate() {
+            let lesson_id = new_entity_id("extles");
+            let lesson_title = lesson.title.trim().to_string();
+            let lesson_type = lesson.lesson_type.trim().to_ascii_lowercase();
+            let external_url = match lesson.external_url {
+                Some(raw_url) if !raw_url.trim().is_empty() => {
+                    Some(validate_and_normalize_coursera_url(&raw_url, false)?.0)
+                }
+                _ => None,
+            };
+            let estimated_minutes = lesson.estimated_minutes.filter(|minutes| *minutes > 0);
+            tx.execute(
+                "INSERT INTO external_course_lessons (
+                    id, course_id, module_id, order_index, title, lesson_type, estimated_minutes,
+                    external_url, progress_status, completed_at_utc, actual_study_minutes,
+                    created_at_utc, updated_at_utc
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'not_started', NULL, NULL, ?9, ?9)",
+                params![
+                    &lesson_id,
+                    &input.course_id,
+                    &module_id,
+                    lesson_index as i64,
+                    &lesson_title,
+                    &lesson_type,
+                    &estimated_minutes,
+                    &external_url,
+                    &now,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    tx.execute(
+        "UPDATE external_courses SET updated_at_utc = ?1 WHERE id = ?2",
+        params![&now, &input.course_id],
+    )
+    .map_err(|e| e.to_string())?;
+
+    tx.commit().map_err(|e| e.to_string())?;
+    assemble_course_aggregate(&conn, &input.course_id)
 }
 
 pub fn update_coursera_course(
