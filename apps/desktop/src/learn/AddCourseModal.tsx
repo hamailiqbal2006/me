@@ -758,7 +758,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         zIndex: 92,
       }}
     >
-      <div className="me-import-shell"
+      <div className={sourceKind === 'coursera' ? 'me-import-shell me-import-shell-coursera' : 'me-import-shell'}
         style={{
           width: 'min(620px, 100%)',
           maxHeight: 'calc(100vh - 64px)',
