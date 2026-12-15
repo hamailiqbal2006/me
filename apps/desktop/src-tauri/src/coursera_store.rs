@@ -1494,11 +1494,22 @@ pub fn update_coursera_lesson_progress(
         rows
     };
 
+    let mut session_counts_by_lesson: HashMap<String, usize> = HashMap::new();
+    for (_, _, lids_json, _, _) in &incomplete_sessions {
+        let lesson_ids: Vec<String> = serde_json::from_str(lids_json).unwrap_or_default();
+        for lesson_id in lesson_ids {
+            *session_counts_by_lesson.entry(lesson_id).or_insert(0) += 1;
+        }
+    }
+
     for (sess_id, pb_id, lids_json, scheduled_start_sec, plan_block_completed) in incomplete_sessions {
         let lids: Vec<String> = serde_json::from_str(&lids_json).unwrap_or_default();
         if lids.is_empty() {
             continue;
         }
+        let is_split_part = lids.iter().any(|lesson_id| {
+            session_counts_by_lesson.get(lesson_id).copied().unwrap_or(0) > 1
+        });
         let mut remaining_in_session = 0i64;
         for lid in &lids {
             let st: Option<String> = tx
@@ -1515,7 +1526,7 @@ pub fn update_coursera_lesson_progress(
         }
 
         if remaining_in_session == 0 {
-            if scheduled_start_sec <= now_sec || plan_block_completed > 0 {
+            if !is_split_part || scheduled_start_sec <= now_sec || plan_block_completed > 0 {
                 tx.execute(
                     "UPDATE external_course_sessions SET status = 'completed', updated_at_utc = ?1 WHERE id = ?2",
                     params![&now, &sess_id],
