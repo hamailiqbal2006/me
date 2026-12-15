@@ -364,6 +364,16 @@ export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): Co
       : DEFAULT_FALLBACK_LESSON_MINUTES;
 
     let lessonIndex = 0;
+    const remainingMinutesByLessonId = new Map<string, number>(
+      remainingLessons.map((lesson) => [
+        lesson.id,
+        lesson.estimatedMinutes && lesson.estimatedMinutes > 0
+          ? Math.round(lesson.estimatedMinutes)
+          : remainingBudget,
+      ])
+    );
+    const partNumberByLessonId = new Map<string, number>();
+
     for (let offset = 0; offset < 730 && lessonIndex < remainingLessons.length && grouped.length < 366; offset += 1) {
       const dateLocal = addDaysToLocalDate(baseDate, offset);
       const weekday = weekdayForDate(dateLocal);
@@ -380,17 +390,42 @@ export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): Co
 
       while (lessonIndex < remainingLessons.length) {
         const lesson = remainingLessons[lessonIndex];
-        const lessonMinutes = lesson.estimatedMinutes && lesson.estimatedMinutes > 0
-          ? Math.round(lesson.estimatedMinutes)
-          : remainingBudget;
+        const lessonMinutes = remainingMinutesByLessonId.get(lesson.id) ?? remainingBudget;
+        const previousPartNumber = partNumberByLessonId.get(lesson.id) ?? 0;
+        const needsOwnSession = lessonMinutes > dayCapacity || previousPartNumber > 0;
+
+        if (needsOwnSession) {
+          // Long readings, assignments and labs become resumable time-boxed
+          // sessions. The same lesson ID is retained so one final completion
+          // action records the actual Coursera item only once.
+          if (lessonIds.length > 0) break;
+
+          const partNumber = previousPartNumber + 1;
+          const chunkMinutes = Math.min(dayCapacity, lessonMinutes);
+          lessonIds.push(lesson.id);
+          lessonTitles.push(`${lesson.title} · Part ${partNumber}`);
+          durationMinutes += chunkMinutes;
+
+          const minutesLeft = lessonMinutes - chunkMinutes;
+          if (minutesLeft > 0) {
+            remainingMinutesByLessonId.set(lesson.id, minutesLeft);
+            partNumberByLessonId.set(lesson.id, partNumber);
+          } else {
+            remainingMinutesByLessonId.delete(lesson.id);
+            partNumberByLessonId.delete(lesson.id);
+            lessonIndex += 1;
+          }
+          break;
+        }
+
         if (lessonIds.length > 0 && durationMinutes + lessonMinutes > dayCapacity) break;
 
         lessonIds.push(lesson.id);
         lessonTitles.push(lesson.title);
         durationMinutes += lessonMinutes;
+        remainingMinutesByLessonId.delete(lesson.id);
         lessonIndex += 1;
 
-        // Keep a lesson whole, even when it exceeds this day's preferred budget.
         if (durationMinutes >= dayCapacity) break;
       }
 
