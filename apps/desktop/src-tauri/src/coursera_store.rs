@@ -2196,4 +2196,110 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn completing_a_split_long_lesson_cancels_unused_future_parts() {
+        let dir = temp_vault_dir("split_lesson_parts");
+        let store = LearningStore::new(&dir);
+        let created = create_coursera_course(
+            &store,
+            CreateCourseraCourseInput {
+                url: "https://www.coursera.org/learn/dlai-agentic-ai".into(),
+                title: "Agentic AI".into(),
+                instructor: Some("Andrew Ng".into()),
+                description: None,
+                estimated_total_minutes: Some(180),
+                daily_minutes: Some(60),
+                preferred_time_local: Some("19:00".into()),
+                selected_weekdays: Some(vec![1, 2, 3]),
+                start_date_local: Some("2026-12-15".into()),
+                deadline_date_local: None,
+                initial_modules: Some(vec![InitialCourseraModuleInput {
+                    title: "Reflection Design Pattern".into(),
+                    lessons: vec![InitialCourseraLessonInput {
+                        title: "M2 Graded Lab".into(),
+                        lesson_type: "assignment".into(),
+                        estimated_minutes: Some(180),
+                        external_url: None,
+                    }],
+                }]),
+            },
+        )
+        .unwrap();
+
+        let lesson_id = created.modules[0].lessons[0].id.clone();
+        let now = current_epoch_sec();
+        let first_start = now - 7_200;
+        let second_start = now + 3_600;
+        let third_start = now + 86_400 + 3_600;
+
+        let scheduled = confirm_coursera_schedule(
+            &store,
+            ConfirmCourseraScheduleInput {
+                course_id: created.id.clone(),
+                daily_minutes: 60,
+                preferred_time_local: "19:00".into(),
+                selected_weekdays: vec![1, 2, 3],
+                start_date_local: "2026-12-15".into(),
+                deadline_date_local: None,
+                sessions: vec![
+                    SaveCourseraScheduleBlockInput {
+                        session_number: 1,
+                        lesson_ids: vec![lesson_id.clone()],
+                        lesson_titles: vec!["M2 Graded Lab · Part 1".into()],
+                        start_sec: first_start,
+                        end_sec: first_start + 3_600,
+                        scheduled_date_local: "2026-12-15".into(),
+                        duration_minutes: 60,
+                    },
+                    SaveCourseraScheduleBlockInput {
+                        session_number: 2,
+                        lesson_ids: vec![lesson_id.clone()],
+                        lesson_titles: vec!["M2 Graded Lab · Part 2".into()],
+                        start_sec: second_start,
+                        end_sec: second_start + 3_600,
+                        scheduled_date_local: "2026-12-16".into(),
+                        duration_minutes: 60,
+                    },
+                    SaveCourseraScheduleBlockInput {
+                        session_number: 3,
+                        lesson_ids: vec![lesson_id.clone()],
+                        lesson_titles: vec!["M2 Graded Lab · Part 3".into()],
+                        start_sec: third_start,
+                        end_sec: third_start + 3_600,
+                        scheduled_date_local: "2026-12-17".into(),
+                        duration_minutes: 60,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        assert_eq!(scheduled.sessions.len(), 3);
+
+        let completed = update_coursera_lesson_progress(
+            &store,
+            UpdateCourseraLessonProgressInput {
+                course_id: created.id.clone(),
+                lesson_id,
+                progress_status: "completed".into(),
+                actual_study_minutes: Some(180),
+                confirm_completion: true,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(completed.sessions[0].status, "completed");
+        assert_eq!(completed.sessions[1].status, "skipped");
+        assert_eq!(completed.sessions[2].status, "skipped");
+
+        let plan_window = list_window(&store, now - 86_400, now + 3 * 86_400).unwrap();
+        let course_blocks: Vec<_> = plan_window
+            .iter()
+            .filter(|block| block.external_course_id.as_deref() == Some(created.id.as_str()))
+            .collect();
+        assert_eq!(course_blocks.len(), 1, "only the already-started part remains in Plan history");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }
