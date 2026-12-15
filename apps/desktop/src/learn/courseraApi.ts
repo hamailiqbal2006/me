@@ -41,6 +41,7 @@ export interface UpdateCourseraCoursePayload {
   selectedWeekdays?: WeekdayIndex[];
   startDateLocal?: string;
   deadlineDateLocal?: string | null;
+  entryUrl?: string | null;
 }
 
 export interface SaveCourseraScheduleBlockPayload {
