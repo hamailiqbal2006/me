@@ -255,7 +255,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
       <div className="me-coursera-import-intro">
         <div className="me-coursera-step">COURSE COMPANION <span>·</span> 01 / 02</div>
         <h3>Add your Coursera course</h3>
-        <p>Keep your course structure, study progress and ME. schedule together. Your Coursera account stays in your browser.</p>
+        <p>Keep your course structure, study progress and ME. schedule together. Without Coursera-approved API access, ME. cannot fetch a full module list from a URL, so use a CSV/JSON outline for one-step curriculum import. ME. never signs in or scrapes Coursera.</p>
       </div>
 
       <section className="me-coursera-panel">
@@ -341,7 +341,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             <span className="me-coursera-section-number">02</span>
             <div>
               <h4>Course curriculum</h4>
-              <p>Import every module at once from a CSV or JSON outline, or build the structure here.</p>
+              <p>Import all modules and lessons together from a CSV/JSON outline, or build the structure here.</p>
             </div>
           </div>
           <div className="me-coursera-actions">
