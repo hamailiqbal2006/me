@@ -11,6 +11,7 @@ import {
   buildCourseraSchedulePlan,
   findOverdueCourseraSessions,
   suggestCourseraRecoverySlots,
+  parseCourseraCurriculumImport,
   validateCourseraUrl,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
@@ -19,6 +20,7 @@ import { addDays, dateKey, listPlanWindow, timeLabel } from '../plan/planApi';
 import { toUserFriendlyError } from './learningApi';
 import {
   confirmCourseraSchedule,
+  importCourseraCurriculum,
   deleteCourseraCourse,
   deleteCourseraLesson,
   deleteCourseraModule,
@@ -134,6 +136,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   } | null>(null);
 
   const lessonRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const curriculumFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setEditTitle(course.title);
@@ -314,6 +317,55 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       setErrorMsg(toUserFriendlyError(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleCurriculumFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setErrorMsg(null);
+    try {
+      if (file.size > 2_000_000) throw new Error('Curriculum files must be 2 MB or smaller.');
+      const parsed = parseCourseraCurriculumImport(file.name, await file.text());
+      const replaceExisting = course.totalLessonsCount === 0 && course.sessions.length === 0;
+
+      if (!replaceExisting) {
+        const accepted = window.confirm(
+          'Add ' + parsed.modules.length + ' imported modules (' + parsed.lessonCount +
+          ' lessons) after the existing curriculum? Existing progress will be preserved.'
+        );
+        if (!accepted) return;
+      }
+
+      setBusy(true);
+      const updated = await importCourseraCurriculum({
+        courseId: course.id,
+        replaceExisting,
+        modules: parsed.modules.map((module) => ({
+          title: module.title,
+          lessons: module.lessons.map((lesson) => ({
+            title: lesson.title,
+            lessonType: lesson.lessonType,
+            estimatedMinutes: lesson.estimatedMinutes,
+            externalUrl: lesson.externalUrl,
+          })),
+        })),
+      });
+      onCourseUpdated(updated);
+      setExpandedModules(Object.fromEntries(updated.modules.map((module) => [module.id, true])));
+      onNotify?.(
+        'success',
+        'Curriculum imported.',
+        updated.modules.length + ' modules · ' + updated.totalLessonsCount + ' lessons added to ' + updated.title + '.',
+        { dedupeKey: 'coursera:curriculum-import:' + updated.id }
+      );
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+      input.value = '';
     }
   };
 
@@ -708,41 +760,43 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           <div>
             <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>LESSONS</div>
             <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.completedLessonsCount}/{course.totalLessonsCount}
+              {course.totalLessonsCount === 0 ? '—' : `${course.completedLessonsCount}/${course.totalLessonsCount}`}
             </div>
             <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              {remainingLessonsCount} remaining
+              {course.totalLessonsCount === 0 ? 'Curriculum not added' : `${remainingLessonsCount} remaining`}
             </div>
           </div>
           <div>
             <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>MODULES</div>
             <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.modules.length}
+              {course.modules.length || '—'}
             </div>
             <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              {course.actualStudyMinutesTotal}m logged
+              {course.totalLessonsCount === 0 ? 'Ready for outline' : course.actualStudyMinutesTotal + 'm logged'}
             </div>
           </div>
           <div>
             <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>REMAINING EST.</div>
             <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.remainingEstimatedMinutes >= 60
+              {course.totalLessonsCount === 0 ? '—' : course.remainingEstimatedMinutes >= 60
                 ? `${Math.floor(course.remainingEstimatedMinutes / 60)}h ${course.remainingEstimatedMinutes % 60}m`
                 : `${course.remainingEstimatedMinutes}m`}
             </div>
             <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              Manual tracking
+              {course.totalLessonsCount === 0 ? 'Add curriculum to estimate' : 'Manual study tracking'}
             </div>
           </div>
           <div>
             <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>NEXT SESSION</div>
             <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--ink-primary)', marginTop: '4px' }}>
-              {course.nextScheduledStartSec
-                ? `${course.nextScheduledDateLocal} · ${timeLabel(course.nextScheduledStartSec)}`
-                : 'Not scheduled'}
+              {course.totalLessonsCount === 0
+                ? 'Curriculum needed'
+                : course.nextScheduledStartSec
+                  ? `${course.nextScheduledDateLocal} · ${timeLabel(course.nextScheduledStartSec)}`
+                  : 'Not scheduled'}
             </div>
             <div className="type-caption" style={{ color: 'var(--ink-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {course.nextLessonTitle ?? 'Open curriculum to add lessons'}
+              {course.nextLessonTitle ?? 'Import an outline or add your first lesson'}
             </div>
           </div>
         </div>
@@ -759,7 +813,9 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         </div>
 
         <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-          Manual external study tracking — completion requires your confirmation and never fabricates verified watch telemetry or automated YouTube XP.
+          {course.totalLessonsCount === 0
+            ? 'Your course is saved. Add its curriculum to start tracking lessons and planning study sessions.'
+            : 'External study progress is self-reported. ME. never invents verified watch telemetry or YouTube XP.'}
         </div>
       </div>
 
@@ -861,7 +917,9 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           aria-pressed={section === 'curriculum'}
           className="me-learn-filter"
         >
-          Curriculum ({course.modules.length} modules · {course.totalLessonsCount} lessons)
+          {course.totalLessonsCount === 0
+            ? 'Curriculum · Not set up'
+            : `Curriculum · ${course.modules.length} modules · ${course.totalLessonsCount} lessons`}
         </button>
         <button
           type="button"
@@ -941,12 +999,64 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       {/* CURRICULUM VIEW */}
       {section === 'curriculum' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h2 className="type-section" style={{ margin: 0 }}>Modules & Lessons</h2>
-            <MeButton variant="learn" size="sm" icon="add" onClick={() => setAddingModule((v) => !v)}>
-              Add Module
-            </MeButton>
+          <input
+            ref={curriculumFileRef}
+            type="file"
+            accept=".csv,.json,text/csv,application/json"
+            onChange={(event) => void handleCurriculumFile(event)}
+            style={{ display: 'none' }}
+          />
+          <div className="me-coursera-curriculum-toolbar">
+            <div>
+              <h2 className="type-section" style={{ margin: 0 }}>Your curriculum</h2>
+              <p>{course.totalLessonsCount === 0
+                ? 'Import your complete course outline or add modules and lessons below.'
+                : 'Work through each module and keep your ME. progress up to date.'}</p>
+            </div>
+            <div className="me-coursera-actions">
+              <MeButton
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => curriculumFileRef.current?.click()}
+              >
+                Import outline
+              </MeButton>
+              <MeButton variant="learn" size="sm" icon="add" disabled={busy} onClick={() => setAddingModule((v) => !v)}>
+                Add module
+              </MeButton>
+            </div>
           </div>
+
+          {course.totalLessonsCount === 0 && (
+            <div className="me-coursera-workspace-empty">
+              <div className="me-coursera-empty-mark">＋</div>
+              <div>
+                <strong>Your course is in ME. — its curriculum is not.</strong>
+                <p>Import a CSV or JSON outline to add every module and lesson at once. Your existing course link and settings will stay intact.</p>
+              </div>
+              <div className="me-coursera-actions">
+                <MeButton variant="learn" size="sm" disabled={busy} onClick={() => curriculumFileRef.current?.click()}>
+                  Choose curriculum file
+                </MeButton>
+                {course.modules.length > 0 && (
+                  <button
+                    type="button"
+                    className="me-coursera-text-button"
+                    onClick={() => setLessonForm({
+                      moduleId: course.modules[0].id,
+                      title: '',
+                      lessonType: 'video',
+                      estimatedMinutes: '',
+                      externalUrl: '',
+                    })}
+                  >
+                    Add first lesson manually
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {addingModule && (
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -973,19 +1083,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             </div>
           )}
 
-          {course.modules.length === 0 ? (
-            <div
-              style={{
-                padding: '24px',
-                borderRadius: '12px',
-                background: 'var(--surface-elevated)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--ink-muted)',
-              }}
-            >
-              No modules added yet. Add your first module above to structure lessons and generate Plan sessions.
-            </div>
-          ) : (
+          {course.modules.length === 0 ? null : (
             course.modules.map((mod, mIdx) => {
               const expanded = Boolean(expandedModules[mod.id]);
               const modDone = mod.lessons.filter((l) => l.progressStatus === 'completed').length;
