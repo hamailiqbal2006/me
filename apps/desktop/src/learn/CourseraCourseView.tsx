@@ -2028,7 +2028,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                               onClick={() => lesson && openLessonInStudy(lesson)}
                               disabled={!lesson}
                             >
-                              {lesson?.title ?? s.lessonTitles[lessonIndex] ?? 'Open lesson'} ↗
+                              {s.lessonTitles[lessonIndex] ?? lesson?.title ?? 'Open lesson'} ↗
                             </button>
                           );
                         })}
