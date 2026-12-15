@@ -22,11 +22,15 @@ function describeError(error: unknown): string {
 
 export interface CourseraEmbeddedPlayerProps {
   readonly url: string;
+  readonly lessonTitle?: string;
+  readonly onBackToCurriculum?: () => void;
   readonly onOpenExternal: () => void;
 }
 
 export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
   url,
+  lessonTitle,
+  onBackToCurriculum,
   onOpenExternal,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -152,9 +156,14 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
       <div className="me-coursera-player-heading">
         <div>
           <span className="me-coursera-player-eyebrow">COURSERA · LEARNING SESSION</span>
-          <h2>Course workspace</h2>
+          <h2>{lessonTitle || 'Course workspace'}</h2>
         </div>
         <div className="me-coursera-player-actions">
+          {onBackToCurriculum && (
+            <MeButton variant="secondary" size="sm" onClick={onBackToCurriculum}>
+              Curriculum
+            </MeButton>
+          )}
           <span className="me-coursera-player-status">
             <span className={status === 'ready' ? 'is-ready' : ''} />
             {status === 'ready' ? 'Connected' : status === 'opening' ? 'Opening' : 'Not connected'}
