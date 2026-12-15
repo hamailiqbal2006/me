@@ -1,10 +1,11 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CourseraCourseAggregateDto,
   CourseraLessonType,
 } from '@me/contracts';
 import {
   deriveTitleFromCourseraSlug,
+  getKnownCourseraCourseSnapshot,
   parseCourseraCurriculumImport,
   validateCourseraUrl,
 } from '@me/learn';
@@ -84,16 +85,56 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const urlCheck = useMemo(() => validateCourseraUrl(urlInput), [urlInput]);
+  const knownSnapshot = useMemo(
+    () => urlCheck.valid ? getKnownCourseraCourseSnapshot(urlCheck.normalizedCourseKey) : null,
+    [urlCheck]
+  );
+  const autoLoadedCatalogKeyRef = useRef<string | null>(null);
   const duplicateCourse = useMemo(() => {
     if (!urlCheck.valid) return null;
     return existingCourses.find((course) => course.normalizedCourseKey === urlCheck.normalizedCourseKey) ?? null;
   }, [existingCourses, urlCheck]);
 
   const lessonCount = modules.reduce((total, module) => total + module.lessons.filter((lesson) => lesson.title.trim()).length, 0);
+
+  useEffect(() => {
+    if (!knownSnapshot) {
+      if (autoLoadedCatalogKeyRef.current && curriculumFileName === 'Verified course outline') {
+        setModules([]);
+        setCurriculumFileName(null);
+      }
+      autoLoadedCatalogKeyRef.current = null;
+      return;
+    }
+    if (autoLoadedCatalogKeyRef.current === knownSnapshot.courseKey) return;
+
+    autoLoadedCatalogKeyRef.current = knownSnapshot.courseKey;
+    if (modules.length === 0 || curriculumFileName === 'Verified course outline') {
+      setModules(knownSnapshot.modules.map((module) => ({
+        id: makeId('mod'),
+        title: module.title,
+        lessons: module.lessons.map((lesson) => ({
+          id: makeId('les'),
+          title: lesson.title,
+          lessonType: lesson.lessonType,
+          estimatedMinutes: lesson.estimatedMinutes == null ? '' : String(lesson.estimatedMinutes),
+          externalUrl: lesson.externalUrl ?? '',
+        })),
+      })));
+      setCurriculumFileName('Verified course outline');
+    }
+    if (!titleWasEdited) setTitleInput(knownSnapshot.title);
+    setInstructorInput(knownSnapshot.instructor);
+    setDescriptionInput(knownSnapshot.description);
+    setEstHoursInput(String(Math.round((knownSnapshot.estimatedTotalMinutes / 60) * 100) / 100));
+  }, [knownSnapshot?.courseKey]);
   const estimatedTotalMinutes = useMemo(() => {
+    if (knownSnapshot && lessonCount === knownSnapshot.lessonCount) {
+      return knownSnapshot.estimatedTotalMinutes;
+    }
     const parsed = Number.parseFloat(estHoursInput);
     return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 60) : null;
-  }, [estHoursInput]);
+  }, [estHoursInput, knownSnapshot, lessonCount]);
 
   const handleUrlChange = (nextUrl: string) => {
     setUrlInput(nextUrl);
@@ -370,6 +411,11 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
           </div>
           {curriculumFileName && <small>Imported from {curriculumFileName}</small>}
         </div>
+        {knownSnapshot && (
+          <small className="me-coursera-hint">
+            Verified outline loaded · {knownSnapshot.modules.length} modules · {knownSnapshot.lessonCount} learning items · no file needed.
+          </small>
+        )}
 
         {modules.length === 0 ? (
           <div className="me-coursera-empty">
