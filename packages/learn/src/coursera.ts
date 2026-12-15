@@ -135,7 +135,6 @@ export function deriveTitleFromCourseraSlug(slug: string | null): string {
     devops: 'DevOps',
     gcp: 'GCP',
     ibm: 'IBM',
-    aws: 'AWS',
   };
   return slug
     .split(/[-_]+/)
