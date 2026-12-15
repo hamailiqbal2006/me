@@ -13,6 +13,7 @@ import {
   findOverdueCourseraSessions,
   suggestCourseraRecoverySlots,
   parseCourseraCurriculumImport,
+  getKnownCourseraCourseSnapshot,
   validateCourseraUrl,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
@@ -166,6 +167,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
   const lessonRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const curriculumFileRef = useRef<HTMLInputElement | null>(null);
+  const autoSeededCourseIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setEditTitle(course.title);
@@ -181,6 +183,79 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     setStartDateLocal(course.startDateLocal || dateKey(new Date()));
     setDeadlineDateLocal(course.deadlineDateLocal ?? '');
   }, [course]);
+
+  // Populate the one verified course snapshot automatically when the learner
+  // opens a saved course that still contains only empty placeholder modules.
+  // This is local, versioned syllabus data; ME does not scrape Coursera pages.
+  useEffect(() => {
+    const snapshot = getKnownCourseraCourseSnapshot(course.normalizedCourseKey);
+    if (!snapshot || course.totalLessonsCount > 0 || course.sessions.length > 0) return;
+    if (!course.modules.every((module) => module.lessons.length === 0)) return;
+    const placeholdersOnly = course.modules.every((module) =>
+      !module.title.trim() || /^module\s*0*\d+$/i.test(module.title.trim())
+    );
+    if (!placeholdersOnly || autoSeededCourseIdsRef.current.has(course.id)) return;
+
+    autoSeededCourseIdsRef.current.add(course.id);
+    setBusy(true);
+    setErrorMsg(null);
+
+    void importCourseraCurriculum({
+      courseId: course.id,
+      replaceExisting: course.modules.length > 0,
+      modules: snapshot.modules.map((module) => ({
+        title: module.title,
+        lessons: module.lessons.map((lesson) => ({
+          title: lesson.title,
+          lessonType: lesson.lessonType,
+          estimatedMinutes: lesson.estimatedMinutes,
+          externalUrl: lesson.externalUrl,
+        })),
+      })),
+    })
+      .then(async (imported) => {
+        onCourseUpdated(imported);
+        const enriched = await updateCourseraCourse({
+          courseId: course.id,
+          instructor: course.instructor ?? snapshot.instructor,
+          description: course.description ?? snapshot.description,
+          estimatedTotalMinutes: snapshot.estimatedTotalMinutes,
+          // The supplied lecture deep link currently resolves to Coursera's
+          // 404 page, so use the verified course home as the safe entry point.
+          entryUrl: snapshot.courseUrl,
+        });
+        onCourseUpdated(enriched);
+        const firstLesson = enriched.modules
+          .flatMap((module) => module.lessons)
+          .find((lesson) => lesson.title.toLowerCase() === 'what is agentic ai?')
+          ?? enriched.modules[0]?.lessons[0]
+          ?? null;
+        setSelectedLessonId(firstLesson?.id ?? null);
+        setExpandedModules(Object.fromEntries(enriched.modules.map((module) => [module.id, true])));
+        setSection('schedule');
+        onNotify?.(
+          'success',
+          'Course outline loaded.',
+          `${snapshot.modules.length} modules · ${snapshot.lessonCount} learning items · ready to plan.`,
+          { dedupeKey: `coursera:outline:${course.id}` }
+        );
+      })
+      .catch((err) => {
+        setErrorMsg(toUserFriendlyError(err));
+      })
+      .finally(() => setBusy(false));
+  }, [
+    course.id,
+    course.normalizedCourseKey,
+    course.totalLessonsCount,
+    course.sessions.length,
+    course.modules,
+    course.instructor,
+    course.description,
+    course.canonicalUrl,
+    onCourseUpdated,
+    onNotify,
+  ]);
 
   useEffect(() => {
     if (!highlightedLessonId) return;
