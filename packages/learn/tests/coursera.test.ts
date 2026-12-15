@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CourseraLessonDto, CourseraModuleDto, CourseraStudySessionDto } from '@me/contracts';
 import {
+  advanceCourseraTimerClock,
   buildCourseraSchedulePlan,
   calculateCourseraProgress,
   deriveTitleFromCourseraSlug,
@@ -309,6 +310,18 @@ describe('Coursera Companion domain engine', () => {
     assert.ok(plan.sessions.every((session) => session.durationMinutes <= 60));
   });
 
+
+
+  it('accrues real elapsed time when timer intervals are delayed or throttled', () => {
+    assert.deepEqual(advanceCourseraTimerClock(120, 1_000, 6_500), {
+      elapsedSeconds: 125,
+      lastTickAtMs: 6_500,
+    });
+    assert.deepEqual(advanceCourseraTimerClock(125, 6_500, 6_000), {
+      elapsedSeconds: 125,
+      lastTickAtMs: 6_500,
+    });
+  });
 
   it('selects the current calendar block rather than pinning Today to an old selected lesson', () => {
     const makeSession = (

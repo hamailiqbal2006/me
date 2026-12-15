@@ -315,7 +315,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             <span className="me-coursera-section-number">01</span>
             <div>
               <h4>Course details</h4>
-              <p>Paste the course link. A lecture link can also be used as the starting page.</p>
+              <p>Paste the course page URL. Add direct lesson links from Curriculum when available.</p>
             </div>
           </div>
         </div>

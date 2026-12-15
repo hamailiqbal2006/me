@@ -565,6 +565,21 @@ export function selectCourseraStudySession(
     ?? null;
 }
 
+/** Accrues a timer from real elapsed milliseconds, including delayed background ticks. */
+export function advanceCourseraTimerClock(
+  elapsedSeconds: number,
+  lastTickAtMs: number,
+  nowMs: number
+): { elapsedSeconds: number; lastTickAtMs: number } {
+  const elapsed = Number.isFinite(elapsedSeconds) ? Math.max(0, Math.floor(elapsedSeconds)) : 0;
+  const lastTick = Number.isFinite(lastTickAtMs) ? Math.max(0, Math.floor(lastTickAtMs)) : 0;
+  const now = Number.isFinite(nowMs) ? Math.max(lastTick, Math.floor(nowMs)) : lastTick;
+  return {
+    elapsedSeconds: elapsed + Math.floor((now - lastTick) / 1000),
+    lastTickAtMs: now,
+  };
+}
+
 export function suggestCourseraRecoverySlots(
   durationMinutes: number,
   fromDateLocal: LocalDateString,

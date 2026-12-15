@@ -68,7 +68,8 @@ function hasRecentCourseraAccessConfirmation(): boolean {
 type WeekdayMinuteMap = Record<WeekdayIndex, number>;
 
 function loadCourseDayMinutes(courseId: string, fallback: number): WeekdayMinuteMap {
-  const base = Math.max(15, Math.min(360, Math.round(fallback || 45)));
+  const defaultMinutes = fallback === 45 ? 30 : fallback || 30;
+  const base = Math.max(15, Math.min(360, Math.round(defaultMinutes)));
   const values: WeekdayMinuteMap = { 0: base, 1: base, 2: base, 3: base, 4: base, 5: base, 6: base };
   try {
     const raw = localStorage.getItem(`me.coursera.day-minutes.${courseId}`);

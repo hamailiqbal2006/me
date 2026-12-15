@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CourseraStudySessionDto } from '@me/contracts';
+import { advanceCourseraTimerClock } from '@me/learn';
 import { addPlanElapsed } from '../plan/planApi';
 
 type TimerStatus = 'idle' | 'running' | 'paused' | 'finished';
@@ -12,6 +13,7 @@ let courseraPlanFlushQueue: Promise<void> = Promise.resolve();
 interface TimerState {
   elapsedSeconds: number;
   status: TimerStatus;
+  lastTickAtMs?: number;
 }
 
 interface CourseraStudyTimerProps {
@@ -157,9 +159,16 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   useEffect(() => {
     if (timer.status !== 'running') return;
     const interval = window.setInterval(() => {
-      setTimer((previous) => previous.status === 'running'
-        ? { ...previous, elapsedSeconds: previous.elapsedSeconds + 1 }
-        : previous);
+      const now = Date.now();
+      setTimer((previous) => {
+        if (previous.status !== 'running') return previous;
+        const clock = advanceCourseraTimerClock(
+          previous.elapsedSeconds,
+          previous.lastTickAtMs ?? now,
+          now
+        );
+        return { ...previous, ...clock };
+      });
     }, 1000);
     return () => window.clearInterval(interval);
   }, [timer.status]);
@@ -175,7 +184,10 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   const pauseAndFlush = useCallback(async (nextStatus: 'paused' | 'finished', notify = true) => {
     const current = stateRef.current;
     if (current.status !== 'running' && current.status !== 'paused' && current.status !== 'finished') return;
-    const next = { ...current, status: nextStatus };
+    const elapsedSeconds = current.status === 'running' && current.lastTickAtMs != null
+      ? advanceCourseraTimerClock(current.elapsedSeconds, current.lastTickAtMs, Date.now()).elapsedSeconds
+      : current.elapsedSeconds;
+    const next: TimerState = { elapsedSeconds, status: nextStatus };
     stateRef.current = next;
     setTimer(next);
     persist(next);
@@ -192,7 +204,10 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
     const handlePageHide = () => {
       const current = stateRef.current;
       if (current.status !== 'running') return;
-      const next: TimerState = { ...current, status: 'paused' };
+      const elapsedSeconds = current.lastTickAtMs != null
+        ? advanceCourseraTimerClock(current.elapsedSeconds, current.lastTickAtMs, Date.now()).elapsedSeconds
+        : current.elapsedSeconds;
+      const next: TimerState = { elapsedSeconds, status: 'paused' };
       stateRef.current = next;
       persist(next);
       void flushPending(next.elapsedSeconds)
@@ -212,7 +227,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
       setError('This study block is no longer linked to ME Plan. Rebuild your study schedule.');
       return;
     }
-    const next: TimerState = { ...stateRef.current, status: 'running' };
+    const next: TimerState = { ...stateRef.current, status: 'running', lastTickAtMs: Date.now() };
     stateRef.current = next;
     setTimer(next);
     setError(null);
