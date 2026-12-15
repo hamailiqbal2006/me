@@ -6,6 +6,8 @@ import { MeButton } from '../components/primitives/BrandAndButtons';
 import { isTauriRuntime } from './learningApi';
 
 const PLAYER_LABEL = 'coursera-player';
+// Stable Tauri WebView2 profile: Coursera cookies survive player remounts and app restarts.
+const COURSERA_PROFILE_IDENTIFIER = [0x4d, 0x45, 0x2d, 0x43, 0x4f, 0x55, 0x52, 0x53, 0x45, 0x52, 0x41, 0x2d, 0x56, 0x31, 0x00, 0x01];
 
 let playerQueue: Promise<void> = Promise.resolve();
 
@@ -95,6 +97,8 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
           const rect = host.getBoundingClientRect();
           child = new Webview(getCurrentWindow(), PLAYER_LABEL, {
             url,
+            profileIdentifier: [...COURSERA_PROFILE_IDENTIFIER],
+            incognito: false,
             x: Math.round(rect.left),
             y: Math.round(rect.top),
             width: Math.max(1, Math.round(rect.width)),
@@ -166,7 +170,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
           )}
           <span className="me-coursera-player-status">
             <span className={status === 'ready' ? 'is-ready' : ''} />
-            {status === 'ready' ? 'Ready' : status === 'opening' ? 'Opening' : 'Not connected'}
+            {status === 'ready' ? 'Browser ready' : status === 'opening' ? 'Opening' : 'Unavailable'}
           </span>
           <MeButton variant="secondary" size="sm" onClick={onOpenExternal}>
             Open in browser ↗
