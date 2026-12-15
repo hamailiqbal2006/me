@@ -267,6 +267,8 @@ export interface BuildCourseraScheduleInput {
   readonly courseId?: string;
   readonly modules: readonly CourseraModuleDto[];
   readonly dailyMinutes: number;
+  /** Optional per-weekday capacity; weekday keys use JS Sunday=0 through Saturday=6. */
+  readonly dailyMinutesByWeekday?: Readonly<Partial<Record<WeekdayIndex, number>>>;
   readonly preferredTimeLocal: string;
   readonly selectedWeekdays: readonly WeekdayIndex[];
   readonly startDateLocal: LocalDateString;
@@ -302,108 +304,142 @@ function findFreeSlotTimesForDate(
   return out;
 }
 
-function nextEligibleStudyDates(
-  startDateLocal: LocalDateString,
-  weekdays: readonly WeekdayIndex[],
-  count: number
-): LocalDateString[] {
-  const validDays = weekdays.length > 0 ? new Set(weekdays) : new Set<WeekdayIndex>([1, 2, 3, 4, 5]);
-  const baseDate = isValidLocalDateString(startDateLocal) ? startDateLocal : epochSecToLocalDate(Math.floor(Date.now() / 1000));
-  const dates: LocalDateString[] = [];
-  for (let offset = 0; offset < 730 && dates.length < count; offset += 1) {
-    const candidate = addDaysToLocalDate(baseDate, offset);
-    const [y, m, d] = candidate.split('-').map(Number);
-    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay() as WeekdayIndex;
-    if (validDays.has(dow)) dates.push(candidate);
-  }
-  return dates;
+function weekdayForDate(dateLocal: LocalDateString): WeekdayIndex {
+  const [year, month, day] = dateLocal.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay() as WeekdayIndex;
 }
 
 /**
- * Generates a confirm-before-save study schedule proposal for remaining incomplete
- * Coursera lessons, integrating conflict checks against existing Plan & YouTube items.
+ * Builds one study block per selected study day, packing whole lessons up to
+ * that weekday's available minutes. A single lesson longer than the selected
+ * budget remains intact in its own block so its video can be resumed on Coursera.
  */
 export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): CourseraSchedulePlanSummary {
-  const dailyMinutes = Math.max(15, Math.min(360, Math.round(input.dailyMinutes || 45)));
-  const preferredTimeLocal = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.preferredTimeLocal)
+  const fallbackDailyMinutes = Math.max(15, Math.min(360, Math.round(input.dailyMinutes || 45)));
+  const preferredTimeLocal = /^([01]\\d|2[0-3]):[0-5]\\d$/.test(input.preferredTimeLocal)
     ? input.preferredTimeLocal
     : '19:00';
-  const remainingLessons = input.modules
-    .flatMap((m) => m.lessons)
-    .filter((l) => l.progressStatus === 'not_started' || l.progressStatus === 'in_progress');
+  const selectedDays = [...new Set(input.selectedWeekdays.filter((day) =>
+    Number.isInteger(day) && day >= 0 && day <= 6
+  ))];
+  const activeWeekdays: WeekdayIndex[] = selectedDays.length > 0
+    ? selectedDays
+    : [1, 2, 3, 4, 5];
+  const activeDaySet = new Set<WeekdayIndex>(activeWeekdays);
+  const minutesForDay = (weekday: WeekdayIndex) => {
+    const configured = input.dailyMinutesByWeekday?.[weekday];
+    return Math.max(15, Math.min(360, Math.round(
+      Number.isFinite(configured) && configured != null ? configured : fallbackDailyMinutes
+    )));
+  };
+  const weeklyMinutes = activeWeekdays.reduce((sum, day) => sum + minutesForDay(day), 0);
+  const averageDailyMinutes = Math.round(weeklyMinutes / activeWeekdays.length);
 
+  const remainingLessons = input.modules
+    .flatMap((module) => module.lessons)
+    .filter((lesson) => lesson.progressStatus === 'not_started' || lesson.progressStatus === 'in_progress');
   const estimatedTotalForCourse = input.estimatedTotalMinutes && input.estimatedTotalMinutes > 0
     ? Math.round(input.estimatedTotalMinutes)
     : null;
+  const grouped: {
+    lessonIds: string[];
+    lessonTitles: string[];
+    durationMinutes: number;
+    dateLocal: LocalDateString;
+  }[] = [];
 
-  const grouped: { lessonIds: string[]; lessonTitles: string[]; durationMinutes: number }[] = [];
+  const baseDate = isValidLocalDateString(input.startDateLocal)
+    ? input.startDateLocal
+    : epochSecToLocalDate(Math.floor(Date.now() / 1000));
 
   if (remainingLessons.length > 0) {
-    const missingCount = remainingLessons.filter((l) => !l.estimatedMinutes || l.estimatedMinutes <= 0).length;
-    const knownMinutes = remainingLessons.reduce((acc, l) => acc + (l.estimatedMinutes && l.estimatedMinutes > 0 ? l.estimatedMinutes : 0), 0);
+    const missingCount = remainingLessons.filter((lesson) =>
+      !lesson.estimatedMinutes || lesson.estimatedMinutes <= 0
+    ).length;
+    const knownMinutes = remainingLessons.reduce((sum, lesson) =>
+      sum + (lesson.estimatedMinutes && lesson.estimatedMinutes > 0 ? lesson.estimatedMinutes : 0), 0
+    );
     const remainingBudget = estimatedTotalForCourse != null && estimatedTotalForCourse > knownMinutes && missingCount > 0
-      ? Math.max(15, Math.round((estimatedTotalForCourse - knownMinutes) / missingCount))
+      ? Math.max(1, Math.round((estimatedTotalForCourse - knownMinutes) / missingCount))
       : DEFAULT_FALLBACK_LESSON_MINUTES;
 
-    let currentIds: string[] = [];
-    let currentTitles: string[] = [];
-    let currentMinutes = 0;
+    let lessonIndex = 0;
+    for (let offset = 0; offset < 730 && lessonIndex < remainingLessons.length && grouped.length < 366; offset += 1) {
+      const dateLocal = addDaysToLocalDate(baseDate, offset);
+      const weekday = weekdayForDate(dateLocal);
+      if (!activeDaySet.has(weekday)) continue;
+      if (
+        input.nowEpochSec != null &&
+        localDateTimeToEpochSec(dateLocal, preferredTimeLocal) < input.nowEpochSec
+      ) continue;
 
-    for (const lesson of remainingLessons) {
-      const dur = lesson.estimatedMinutes && lesson.estimatedMinutes > 0
-        ? Math.round(lesson.estimatedMinutes)
-        : remainingBudget;
-      if (currentIds.length > 0 && currentMinutes + dur > dailyMinutes * 1.15) {
-        grouped.push({
-          lessonIds: currentIds,
-          lessonTitles: currentTitles,
-          durationMinutes: Math.max(15, Math.min(360, currentMinutes)),
-        });
-        currentIds = [];
-        currentTitles = [];
-        currentMinutes = 0;
+      const dayCapacity = minutesForDay(weekday);
+      const lessonIds: string[] = [];
+      const lessonTitles: string[] = [];
+      let durationMinutes = 0;
+
+      while (lessonIndex < remainingLessons.length) {
+        const lesson = remainingLessons[lessonIndex];
+        const lessonMinutes = lesson.estimatedMinutes && lesson.estimatedMinutes > 0
+          ? Math.round(lesson.estimatedMinutes)
+          : remainingBudget;
+        if (lessonIds.length > 0 && durationMinutes + lessonMinutes > dayCapacity) break;
+
+        lessonIds.push(lesson.id);
+        lessonTitles.push(lesson.title);
+        durationMinutes += lessonMinutes;
+        lessonIndex += 1;
+
+        // Keep a lesson whole, even when it exceeds this day's preferred budget.
+        if (durationMinutes >= dayCapacity) break;
       }
-      currentIds.push(lesson.id);
-      currentTitles.push(lesson.title);
-      currentMinutes += dur;
+
+      if (lessonIds.length > 0) {
+        grouped.push({ lessonIds, lessonTitles, durationMinutes, dateLocal });
+      }
     }
 
-    if (currentIds.length > 0) {
-      grouped.push({
-        lessonIds: currentIds,
-        lessonTitles: currentTitles,
-        durationMinutes: Math.max(15, Math.min(360, currentMinutes)),
-      });
+    if (lessonIndex < remainingLessons.length) {
+      throw new Error('This curriculum needs more than 366 study sessions. Increase your daily study time or select more study days.');
     }
-  } else if (estimatedTotalForCourse != null && input.modules.every((m) => m.lessons.length === 0)) {
-    // Allow scheduling even before curriculum lessons are populated if total course hours are supplied.
-    let remainingMin = estimatedTotalForCourse;
-    let idx = 1;
-    while (remainingMin > 0 && grouped.length < 180) {
-      const chunk = Math.min(dailyMinutes, remainingMin);
+  } else if (estimatedTotalForCourse != null && input.modules.every((module) => module.lessons.length === 0)) {
+    let remainingMinutes = estimatedTotalForCourse;
+    let sessionIndex = 1;
+    for (let offset = 0; offset < 730 && remainingMinutes > 0 && grouped.length < 366; offset += 1) {
+      const dateLocal = addDaysToLocalDate(baseDate, offset);
+      const weekday = weekdayForDate(dateLocal);
+      if (!activeDaySet.has(weekday)) continue;
+      if (
+        input.nowEpochSec != null &&
+        localDateTimeToEpochSec(dateLocal, preferredTimeLocal) < input.nowEpochSec
+      ) continue;
+
+      const durationMinutes = Math.min(minutesForDay(weekday), remainingMinutes);
       grouped.push({
         lessonIds: [],
-        lessonTitles: [`Study session ${String(idx).padStart(2, '0')}`],
-        durationMinutes: Math.max(15, chunk),
+        lessonTitles: [`Study session ${String(sessionIndex).padStart(2, '0')}`],
+        durationMinutes,
+        dateLocal,
       });
-      remainingMin -= chunk;
-      idx += 1;
+      remainingMinutes -= durationMinutes;
+      sessionIndex += 1;
+    }
+    if (remainingMinutes > 0) {
+      throw new Error('The estimated course duration needs more than 366 study sessions. Increase your daily study time or select more study days.');
     }
   }
 
-  const dates = nextEligibleStudyDates(input.startDateLocal, input.selectedWeekdays, grouped.length);
   const sessions: CourseraScheduleProposalItem[] = grouped.map((bucket, idx) => {
     const override = input.overridesBySessionIndex?.[idx];
     const dateLocal = override?.dateLocal && isValidLocalDateString(override.dateLocal)
       ? override.dateLocal
-      : (dates[idx] ?? input.startDateLocal);
-    const timeLocal = override?.timeLocal && /^([01]\d|2[0-3]):[0-5]\d$/.test(override.timeLocal)
+      : bucket.dateLocal;
+    const timeLocal = override?.timeLocal && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(override.timeLocal)
       ? override.timeLocal
       : preferredTimeLocal;
 
     const startSec = localDateTimeToEpochSec(dateLocal, timeLocal);
     const endSec = startSec + bucket.durationMinutes * 60;
-
     const conflicts: CourseraScheduleConflictItem[] = input.existingBlocks
       .filter((block) => {
         if (input.courseId && block.externalCourseId === input.courseId && !block.completed) return false;
@@ -417,7 +453,6 @@ export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): Co
         endSec: block.endSec,
         category: block.category,
       }));
-
     const suggestedAlternativeTimes = conflicts.length > 0
       ? findFreeSlotTimesForDate(dateLocal, bucket.durationMinutes, input.existingBlocks, input.courseId, input.nowEpochSec)
       : [];
@@ -437,20 +472,15 @@ export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): Co
     };
   });
 
-  const totalEstimatedMinutes = grouped.reduce((acc, g) => acc + g.durationMinutes, 0);
+  const totalEstimatedMinutes = grouped.reduce((sum, group) => sum + group.durationMinutes, 0);
   const estimatedCompletionDateLocal = sessions.length > 0
     ? sessions[sessions.length - 1].scheduledDateLocal
     : null;
-  const activeWeekdays = input.selectedWeekdays.length > 0 ? input.selectedWeekdays.length : 5;
-  const weeklyMinutes = dailyMinutes * activeWeekdays;
-
   let deadlineFit: 'fits' | 'exceeds_deadline' | 'no_deadline' = 'no_deadline';
   if (input.deadlineDateLocal && isValidLocalDateString(input.deadlineDateLocal)) {
-    if (!estimatedCompletionDateLocal || estimatedCompletionDateLocal <= input.deadlineDateLocal) {
-      deadlineFit = 'fits';
-    } else {
-      deadlineFit = 'exceeds_deadline';
-    }
+    deadlineFit = !estimatedCompletionDateLocal || estimatedCompletionDateLocal <= input.deadlineDateLocal
+      ? 'fits'
+      : 'exceeds_deadline';
   }
 
   return {
@@ -458,7 +488,7 @@ export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): Co
     remainingLessonsCount: remainingLessons.length,
     requiredSessionsCount: sessions.length,
     estimatedCompletionDateLocal,
-    dailyMinutes,
+    dailyMinutes: averageDailyMinutes,
     weeklyMinutes,
     deadlineFit,
     sessions,
