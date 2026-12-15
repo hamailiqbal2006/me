@@ -72,6 +72,15 @@ export const getCourseraCourse = (courseId: string) =>
 export const createCourseraCourse = (input: CreateCourseraCoursePayload) =>
   invoke<CourseraCourseAggregateDto>('create_coursera_course', { input });
 
+export interface ImportCourseraCurriculumPayload {
+  courseId: string;
+  replaceExisting: boolean;
+  modules: NonNullable<CreateCourseraCoursePayload['initialModules']>;
+}
+
+export const importCourseraCurriculum = (input: ImportCourseraCurriculumPayload) =>
+  invoke<CourseraCourseAggregateDto>('import_coursera_curriculum', { input });
+
 export const updateCourseraCourse = (input: UpdateCourseraCoursePayload) =>
   invoke<CourseraCourseAggregateDto>('update_coursera_course', { input });
 
