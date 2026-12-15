@@ -391,3 +391,15 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
   .me-coursera-draft-module-heading small { display:none; }
   .me-coursera-draft-module-heading .me-coursera-remove-button { grid-column:2/-1; justify-self:end; }
 }
+
+
+.me-coursera-curriculum-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.me-coursera-curriculum-toolbar p { margin:4px 0 0; color:var(--ink-secondary); font-size:.8rem; line-height:1.45; }
+.me-coursera-workspace-empty { display:grid; grid-template-columns:42px minmax(0,1fr) auto; align-items:center; gap:12px; padding:16px; border:1px solid var(--border-hairline); border-radius:13px; background:var(--surface-sunken); }
+.me-coursera-workspace-empty>div:nth-child(2) { min-width:0; }
+.me-coursera-workspace-empty strong { font:750 .92rem var(--font-display); }
+.me-coursera-workspace-empty p { margin:4px 0 0; color:var(--ink-secondary); font-size:.78rem; line-height:1.45; }
+@media(max-width:760px) {
+  .me-coursera-workspace-empty { grid-template-columns:38px minmax(0,1fr); }
+  .me-coursera-workspace-empty>.me-coursera-actions { grid-column:1/-1; }
+}
