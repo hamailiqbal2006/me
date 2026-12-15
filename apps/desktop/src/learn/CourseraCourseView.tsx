@@ -45,6 +45,28 @@ const WEEKDAYS: { index: WeekdayIndex; short: string }[] = [
   { index: 0, short: 'Sun' },
 ];
 
+const DAY_MINUTE_PRESETS = [15, 30, 45, 60, 90, 120, 180, 240, 360] as const;
+type WeekdayMinuteMap = Record<WeekdayIndex, number>;
+
+function loadCourseDayMinutes(courseId: string, fallback: number): WeekdayMinuteMap {
+  const base = Math.max(15, Math.min(360, Math.round(fallback || 45)));
+  const values: WeekdayMinuteMap = { 0: base, 1: base, 2: base, 3: base, 4: base, 5: base, 6: base };
+  try {
+    const raw = localStorage.getItem(`me.coursera.day-minutes.${courseId}`);
+    if (!raw) return values;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    for (const day of WEEKDAYS) {
+      const value = parsed[String(day.index)];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        values[day.index] = Math.max(15, Math.min(360, Math.round(value)));
+      }
+    }
+  } catch {
+    // Keep sensible defaults when local preferences are unavailable or malformed.
+  }
+  return values;
+}
+
 const LESSON_TYPES: { id: CourseraLessonType; label: string }[] = [
   { id: 'video', label: 'Video' },
   { id: 'reading', label: 'Reading' },
@@ -124,7 +146,12 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   } | null>(null);
 
   // Schedule planning state
-  const [dailyMinutes, setDailyMinutes] = useState(course.dailyMinutes);
+  const [dailyMinutesByWeekday, setDailyMinutesByWeekday] = useState<WeekdayMinuteMap>(
+    () => loadCourseDayMinutes(course.id, course.dailyMinutes)
+  );
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
+    highlightedLessonId ?? course.nextLessonId
+  );
   const [preferredTime, setPreferredTime] = useState(course.preferredTimeLocal);
   const [selectedWeekdays, setSelectedWeekdays] = useState<WeekdayIndex[]>([...course.selectedWeekdays]);
   const [startDateLocal, setStartDateLocal] = useState(course.startDateLocal || dateKey(new Date()));
@@ -146,7 +173,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     setEditEstHours(
       course.estimatedTotalMinutes ? String(Math.round((course.estimatedTotalMinutes / 60) * 10) / 10) : ''
     );
-    setDailyMinutes(course.dailyMinutes);
+    setDailyMinutesByWeekday(loadCourseDayMinutes(course.id, course.dailyMinutes));
     setPreferredTime(course.preferredTimeLocal);
     setSelectedWeekdays([...course.selectedWeekdays]);
     setStartDateLocal(course.startDateLocal || dateKey(new Date()));
@@ -155,13 +182,13 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
   useEffect(() => {
     if (!highlightedLessonId) return;
-    const mod = course.modules.find((m) => m.lessons.some((l) => l.id === highlightedLessonId));
+    const mod = course.modules.find((module) =>
+      module.lessons.some((lesson) => lesson.id === highlightedLessonId)
+    );
     if (mod) {
       setExpandedModules((prev) => ({ ...prev, [mod.id]: true }));
-      setSection('curriculum');
-      window.setTimeout(() => {
-        lessonRowRefs.current[highlightedLessonId]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }, 80);
+      setSelectedLessonId(highlightedLessonId);
+      setSection('study');
     }
   }, [highlightedLessonId, course.modules]);
 
@@ -172,12 +199,55 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     course.totalLessonsCount - course.completedLessonsCount - course.skippedLessonsCount
   );
 
+  const courseLessons = useMemo(
+    () => course.modules.flatMap((module) => module.lessons),
+    [course.modules]
+  );
+  const activeLesson = useMemo(
+    () => courseLessons.find((lesson) => lesson.id === selectedLessonId)
+      ?? courseLessons.find((lesson) => lesson.id === highlightedLessonId)
+      ?? courseLessons.find((lesson) => lesson.progressStatus === 'not_started' || lesson.progressStatus === 'in_progress')
+      ?? null,
+    [courseLessons, selectedLessonId, highlightedLessonId]
+  );
+  const activeLessonIndex = activeLesson
+    ? courseLessons.findIndex((lesson) => lesson.id === activeLesson.id)
+    : -1;
+  const nextLesson = activeLessonIndex >= 0
+    ? courseLessons.slice(activeLessonIndex + 1).find((lesson) =>
+        lesson.progressStatus === 'not_started' || lesson.progressStatus === 'in_progress'
+      ) ?? null
+    : courseLessons.find((lesson) => lesson.progressStatus === 'not_started' || lesson.progressStatus === 'in_progress') ?? null;
+  const activeLessonModule = activeLesson
+    ? course.modules.find((module) => module.id === activeLesson.moduleId) ?? null
+    : null;
+  const selectedDayMinutes = selectedWeekdays.map((day) => dailyMinutesByWeekday[day] ?? course.dailyMinutes);
+  const averageDailyMinutes = selectedDayMinutes.length > 0
+    ? Math.round(selectedDayMinutes.reduce((sum, minutes) => sum + minutes, 0) / selectedDayMinutes.length)
+    : course.dailyMinutes;
   const workloadEstimate = useMemo(() => {
-    const mins = Math.max(15, dailyMinutes);
-    const weekly = mins * Math.max(1, selectedWeekdays.length);
-    const sessionsNeeded = Math.max(1, Math.ceil(Math.max(1, course.remainingEstimatedMinutes) / mins));
+    const weekly = selectedDayMinutes.reduce((sum, minutes) => sum + minutes, 0);
+    const sessionsNeeded = Math.max(1, Math.ceil(
+      Math.max(1, course.remainingEstimatedMinutes) / Math.max(15, averageDailyMinutes)
+    ));
     return { weekly, sessionsNeeded };
-  }, [dailyMinutes, selectedWeekdays.length, course.remainingEstimatedMinutes]);
+  }, [selectedDayMinutes.join(','), averageDailyMinutes, course.remainingEstimatedMinutes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `me.coursera.day-minutes.${course.id}`,
+        JSON.stringify(dailyMinutesByWeekday)
+      );
+    } catch {
+      // Scheduling remains usable if local preferences cannot be persisted.
+    }
+  }, [course.id, dailyMinutesByWeekday]);
+
+  const openLessonInStudy = (lesson: CourseraLessonDto) => {
+    setSelectedLessonId(lesson.id);
+    setSection('study');
+  };
 
   const handleOpenExternal = async (url?: string | null) => {
     const target = url?.trim() || course.canonicalUrl;
@@ -462,7 +532,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       const planSummary = buildCourseraSchedulePlan({
         courseId: course.id,
         modules: course.modules,
-        dailyMinutes,
+        dailyMinutes: averageDailyMinutes,
+        dailyMinutesByWeekday,
         preferredTimeLocal: preferredTime,
         selectedWeekdays,
         startDateLocal,
@@ -491,7 +562,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     try {
       const updated = await confirmCourseraSchedule({
         courseId: course.id,
-        dailyMinutes,
+        dailyMinutes: averageDailyMinutes,
         preferredTimeLocal: preferredTime,
         selectedWeekdays,
         startDateLocal,
