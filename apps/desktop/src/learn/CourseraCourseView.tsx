@@ -814,47 +814,43 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             {course.title}
           </h1>
 
-          {(course.instructor || course.description) && (
-            <p className="type-caption" style={{ margin: 0, color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
-              {course.instructor ? `${course.instructor}` : ''}
-              {course.instructor && course.description ? ' · ' : ''}
-              {course.description ?? ''}
-            </p>
+          {course.instructor && (
+            <p className="type-caption" style={{ margin: 0, color: 'var(--ink-secondary)' }}>By {course.instructor}</p>
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="me-coursera-header-actions">
           <MeButton variant="learn" size="md" onClick={() => {
             setSelectedLessonId(course.nextLessonId ?? activeLesson?.id ?? null);
             setSection('study');
           }}>
             Continue learning
           </MeButton>
-          <MeButton variant="secondary" size="sm" onClick={() => setEditingCourse((v) => !v)}>
-            {editingCourse ? 'Close Edit' : 'Edit'}
-          </MeButton>
-          {course.status === 'active' ? (
-            <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('paused')}>
-              Pause
-            </MeButton>
-          ) : (
-            <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('active')}>
-              Resume
-            </MeButton>
-          )}
-          {course.status !== 'archived' && (
-            <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('archived')}>
-              Archive
-            </MeButton>
-          )}
-          <MeButton
-            variant="primary"
-            size="sm"
-            disabled={busy}
-            onClick={() => setConfirmDeleteCourse(true)}
-          >
-            Delete
-          </MeButton>
+          <details className="me-coursera-more-actions">
+            <summary>More</summary>
+            <div>
+              <MeButton variant="secondary" size="sm" onClick={() => setEditingCourse((v) => !v)}>
+                {editingCourse ? 'Close edit' : 'Edit course'}
+              </MeButton>
+              {course.status === 'active' ? (
+                <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('paused')}>
+                  Pause course
+                </MeButton>
+              ) : (
+                <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('active')}>
+                  Resume course
+                </MeButton>
+              )}
+              {course.status !== 'archived' && (
+                <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('archived')}>
+                  Archive course
+                </MeButton>
+              )}
+              <MeButton variant="primary" size="sm" disabled={busy} onClick={() => setConfirmDeleteCourse(true)}>
+                Delete course
+              </MeButton>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -960,98 +956,6 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         </div>
       )}
 
-      {/* Overview Metrics Strip */}
-      <div
-        style={{
-          padding: '16px 18px',
-          borderRadius: '14px',
-          background: 'var(--surface-elevated)',
-          border: '1px solid var(--border-hairline)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '12px',
-        }}
-      >
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-            gap: '12px',
-          }}
-        >
-          <div>
-            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>PROGRESS</div>
-            <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.totalLessonsCount === 0 ? '—' : course.progressPercent + '%'}
-            </div>
-            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              {course.totalLessonsCount === 0
-                ? 'Awaiting curriculum'
-                : course.progressBasis === 'duration_weighted' ? 'Duration-weighted' : 'Lesson count'}
-            </div>
-          </div>
-          <div>
-            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>LESSONS</div>
-            <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.totalLessonsCount === 0 ? '—' : `${course.completedLessonsCount}/${course.totalLessonsCount}`}
-            </div>
-            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              {course.totalLessonsCount === 0 ? 'Curriculum not added' : `${remainingLessonsCount} remaining`}
-            </div>
-          </div>
-          <div>
-            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>MODULES</div>
-            <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.modules.filter((module) => module.lessons.length > 0).length || '—'}
-            </div>
-            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              {course.totalLessonsCount === 0 ? 'Ready for outline' : course.actualStudyMinutesTotal + 'm logged'}
-            </div>
-          </div>
-          <div>
-            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>REMAINING EST.</div>
-            <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.totalLessonsCount === 0 ? '—' : course.remainingEstimatedMinutes >= 60
-                ? `${Math.floor(course.remainingEstimatedMinutes / 60)}h ${course.remainingEstimatedMinutes % 60}m`
-                : `${course.remainingEstimatedMinutes}m`}
-            </div>
-            <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              {course.totalLessonsCount === 0 ? 'Add curriculum to estimate' : 'Manual study tracking'}
-            </div>
-          </div>
-          <div>
-            <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>NEXT SESSION</div>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--ink-primary)', marginTop: '4px' }}>
-              {course.totalLessonsCount === 0
-                ? 'Curriculum needed'
-                : course.nextScheduledStartSec
-                  ? `${course.nextScheduledDateLocal} · ${timeLabel(course.nextScheduledStartSec)}`
-                  : 'Not scheduled'}
-            </div>
-            <div className="type-caption" style={{ color: 'var(--ink-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {course.nextLessonTitle ?? 'Import an outline or add your first lesson'}
-            </div>
-          </div>
-        </div>
-
-        <div style={{ height: '6px', borderRadius: '999px', background: 'var(--surface-sunken)', overflow: 'hidden' }}>
-          <div
-            style={{
-              height: '100%',
-              width: `${Math.min(100, course.progressPercent)}%`,
-              background: course.progressPercent >= 100 ? 'var(--me-mineral)' : 'var(--me-cobalt)',
-              transition: 'width 200ms ease',
-            }}
-          />
-        </div>
-
-        <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-          {course.totalLessonsCount === 0
-            ? 'Your course is saved. Add its curriculum to start tracking lessons and planning study sessions.'
-            : "Coursera records its own progress; ME's optional progress is separate."}
-        </div>
-      </div>
-
       {/* Overdue Sessions Alert */}
       {overdueSessions.length > 0 && (
         <div
@@ -1144,12 +1048,12 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
       {/* Compact learning workspace navigation */}
       <nav className="me-coursera-tabs" aria-label="Course workspace">
-        <button type="button" onClick={() => setSection('study')} aria-pressed={section === 'study'}>Study</button>
+        <button type="button" onClick={() => setSection('study')} aria-pressed={section === 'study'}>Today</button>
         <button type="button" onClick={() => setSection('curriculum')} aria-pressed={section === 'curriculum'}>
           Curriculum <span>{course.totalLessonsCount || '—'}</span>
         </button>
         <button type="button" onClick={() => setSection('schedule')} aria-pressed={section === 'schedule'}>
-          Schedule <span>{course.sessions.filter((session) => session.status === 'scheduled').length}</span>
+          Plan <span>{course.sessions.filter((session) => session.status === 'scheduled').length}</span>
         </button>
       </nav>
 
@@ -1176,7 +1080,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           <section className="me-coursera-access-card">
             <div className="me-coursera-access-copy">
               <span>COURSERA ACCOUNT</span>
-              <strong>{courseraAccessConfirmed ? 'Course access confirmed' : 'Sign in to your existing Coursera account'}</strong>
+              <strong>{courseraAccessConfirmed ? 'Access confirmed by you' : 'Sign in to your existing Coursera account'}</strong>
               <p>
                 Sign in inside ME, then check My Learning to confirm this course is already enrolled.
                 ME never reads your Coursera password or copies protected course content.
@@ -1191,7 +1095,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                     setCourseraPlayerPage('my-learning');
                   }}>Check My Learning</MeButton>
                   <MeButton variant="secondary" size="sm" disabled={!hasCheckedMyLearning} onClick={confirmCourseraAccess}>
-                    I've confirmed enrollment
+                    I can see the course in My Learning
                   </MeButton>
                 </>
               ) : (
