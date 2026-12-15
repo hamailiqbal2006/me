@@ -14,7 +14,7 @@ import { addDaysToLocalDate, isValidLocalDateString } from './scheduler.ts';
 
 const TRACKING_QUERY_PREFIXES = ['utm_', 'trk', 'fbclid', 'gclid', 'mc_', 'ref', 'referrer'];
 const DISALLOWED_PATHS = ['/login', '/signup', '/register', '/account', '/payments', '/cart', '/checkout', '/oauth'];
-const COURSERA_COURSE_PREFIXES = [
+const COURSERA_COURSE_ROOT_PREFIXES = [
   '/learn/',
   '/specializations/',
   '/professional-certificates/',
@@ -22,11 +22,6 @@ const COURSERA_COURSE_PREFIXES = [
   '/degrees/',
   '/mastertrack/',
   '/programs/',
-  '/lecture/',
-  '/supplement/',
-  '/exam/',
-  '/assignment/',
-  '/lab/',
 ];
 
 const DEFAULT_FALLBACK_LESSON_MINUTES = 30;
@@ -82,14 +77,22 @@ export function validateCourseraUrl(
     return { valid: false, reason: 'Account, payment, and login links cannot be added as courses.' };
   }
 
-  const isCoursePath = COURSERA_COURSE_PREFIXES.some((prefix) => lowerPath.startsWith(prefix));
+  const isCoursePath = COURSERA_COURSE_ROOT_PREFIXES.some((prefix) => lowerPath.startsWith(prefix));
   const segments = normalizedPath.split('/').filter(Boolean);
-  if ((options.requireCoursePath ?? true) && (!isCoursePath || segments.length < 2)) {
+  const requireCoursePath = options.requireCoursePath ?? true;
+  if (requireCoursePath && (!isCoursePath || segments.length < 2)) {
     return {
       valid: false,
       reason: 'Use a specific Coursera course link such as https://www.coursera.org/learn/course-name.',
     };
   }
+
+  // Course imports always point to the course home, even when the user pasted
+  // a deep link to one lecture. Lesson URLs remain unchanged when validation is
+  // called with requireCoursePath:false.
+  const canonicalPath = requireCoursePath && isCoursePath
+    ? '/' + segments[0] + '/' + segments[1]
+    : normalizedPath;
 
   const keptParams = new URLSearchParams();
   for (const [k, v] of parsed.searchParams.entries()) {
@@ -102,13 +105,13 @@ export function validateCourseraUrl(
     ? 'www.coursera.org'
     : parsed.hostname.toLowerCase();
   const querySuffix = keptParams.toString() ? `?${keptParams.toString()}` : '';
-  const canonicalUrl = `https://${canonicalHost}${normalizedPath}${querySuffix}`;
+  const canonicalUrl = `https://${canonicalHost}${canonicalPath}${querySuffix}`;
   const slug = segments[1] ?? null;
 
   return {
     valid: true,
     canonicalUrl,
-    normalizedCourseKey: `coursera:${lowerPath}`,
+    normalizedCourseKey: `coursera:${canonicalPath.toLowerCase()}`,
     slug,
     isCourseHome: segments.length === 2 && isCoursePath,
   };
@@ -116,10 +119,28 @@ export function validateCourseraUrl(
 
 export function deriveTitleFromCourseraSlug(slug: string | null): string {
   if (!slug) return '';
+  const acronyms: Record<string, string> = {
+    ai: 'AI',
+    ml: 'ML',
+    dl: 'DL',
+    dlai: 'DLAI',
+    api: 'API',
+    aws: 'AWS',
+    llm: 'LLM',
+    gpt: 'GPT',
+    sql: 'SQL',
+    nlp: 'NLP',
+    ux: 'UX',
+    ui: 'UI',
+    devops: 'DevOps',
+    gcp: 'GCP',
+    ibm: 'IBM',
+    aws: 'AWS',
+  };
   return slug
     .split(/[-_]+/)
     .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .map((word) => acronyms[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 }
 
