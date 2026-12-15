@@ -751,10 +751,12 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           <div>
             <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>PROGRESS</div>
             <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.progressPercent}%
+              {course.totalLessonsCount === 0 ? '—' : course.progressPercent + '%'}
             </div>
             <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              {course.progressBasis === 'duration_weighted' ? 'Duration-weighted' : 'Lesson count'}
+              {course.totalLessonsCount === 0
+                ? 'Awaiting curriculum'
+                : course.progressBasis === 'duration_weighted' ? 'Duration-weighted' : 'Lesson count'}
             </div>
           </div>
           <div>
@@ -926,6 +928,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           onClick={() => setSection('schedule')}
           aria-pressed={section === 'schedule'}
           className="me-learn-filter"
+          disabled={course.totalLessonsCount === 0}
+          title={course.totalLessonsCount === 0 ? 'Add curriculum before creating study sessions.' : undefined}
         >
           Learning Schedule ({course.sessions.filter((s) => s.status === 'scheduled').length} upcoming)
         </button>
