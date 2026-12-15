@@ -118,6 +118,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   const [editTitle, setEditTitle] = useState(course.title);
   const [editInstructor, setEditInstructor] = useState(course.instructor ?? '');
   const [editDescription, setEditDescription] = useState(course.description ?? '');
+  const [editEntryUrl, setEditEntryUrl] = useState(course.entryUrl ?? course.canonicalUrl);
   const [editEstHours, setEditEstHours] = useState(
     course.estimatedTotalMinutes ? String(Math.round((course.estimatedTotalMinutes / 60) * 10) / 10) : ''
   );
@@ -170,6 +171,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     setEditTitle(course.title);
     setEditInstructor(course.instructor ?? '');
     setEditDescription(course.description ?? '');
+    setEditEntryUrl(course.entryUrl ?? course.canonicalUrl);
     setEditEstHours(
       course.estimatedTotalMinutes ? String(Math.round((course.estimatedTotalMinutes / 60) * 10) / 10) : ''
     );
@@ -278,6 +280,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         title: editTitle.trim(),
         instructor: editInstructor.trim() || null,
         description: editDescription.trim() || null,
+        entryUrl: editEntryUrl.trim() || null,
         estimatedTotalMinutes: estMinutes,
       });
       onCourseUpdated(updated);
@@ -790,6 +793,16 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               type="text"
               value={editDescription}
               onChange={(e) => setEditDescription(e.target.value)}
+              style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
+            />
+          </label>
+          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+            Starting lecture URL
+            <input
+              type="url"
+              value={editEntryUrl}
+              onChange={(e) => setEditEntryUrl(e.target.value)}
+              placeholder="Paste a specific Coursera lecture link"
               style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
             />
           </label>
