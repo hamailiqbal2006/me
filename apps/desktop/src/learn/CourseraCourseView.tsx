@@ -1148,13 +1148,13 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
           {!activeLesson && (
             <div className="me-coursera-study-footer">
-              <span>Import a curriculum to get individual lesson buttons and progress tracking.</span>
+              <span>Your course outline is ready. Generate a weekly plan to get a button for every study session.</span>
               <button type="button" onClick={() => setSection('curriculum')}>Open curriculum →</button>
             </div>
           )}
           {activeLesson && !activeLesson.externalUrl && (
             <div className="me-coursera-study-footer">
-              <span>No direct lesson link saved. Coursera opened at the course entry page.</span>
+              <span>This lesson has no verified direct link yet. ME opens the Coursera course page so you can select it there.</span>
               <button type="button" onClick={() => setSection('curriculum')}>View curriculum →</button>
             </div>
           )}
@@ -1755,9 +1755,9 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <div>
-                <h2 className="type-section" style={{ margin: 0 }}>Plan Integration & Regeneration</h2>
+                <h2 className="type-section" style={{ margin: 0 }}>Build your weekly study plan</h2>
                 <p className="type-caption" style={{ margin: '2px 0 0', color: 'var(--ink-muted)' }}>
-                  Completed lessons and historical study blocks are always preserved.
+                  Choose your available time each day. ME fits the remaining videos, readings, quizzes and labs into those sessions.
                 </p>
               </div>
               <MeButton
@@ -1766,7 +1766,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 disabled={busy || (course.totalLessonsCount === 0 && !course.estimatedTotalMinutes)}
                 onClick={() => void handlePreviewSchedule()}
               >
-                {proposal ? 'Refresh Proposal' : 'Preview Proposed Schedule'}
+                {proposal ? 'Refresh Study Plan' : 'Generate Study Plan'}
               </MeButton>
             </div>
 
@@ -1850,7 +1850,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
             {course.totalLessonsCount === 0 && !course.estimatedTotalMinutes && (
               <p className="me-coursera-schedule-hint">
-                Add an estimated course duration or import a curriculum before generating study sessions.
+                Load the course curriculum before generating your daily study plan.
               </p>
             )}
             <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
@@ -1927,7 +1927,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                               onClick={() => lesson && openLessonInStudy(lesson)}
                               disabled={!lesson}
                             >
-                              {lesson?.title ?? s.lessonTitles[lessonIndex] ?? 'Open lesson'} ↗
+                              {s.lessonTitles[lessonIndex] ?? lesson?.title ?? 'Open lesson'} ↗
                             </button>
                           );
                         })}
