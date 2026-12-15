@@ -459,33 +459,43 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
                     style={inputStyle}
                   />
                   <small>{module.lessons.filter((lesson) => lesson.title.trim()).length} lessons</small>
-                  <button
-                    type="button"
-                    className="me-coursera-icon-button"
-                    aria-label="Move module up"
-                    disabled={moduleIndex === 0}
-                    onClick={() => setModules((previous) => {
-                      const next = [...previous];
-                      [next[moduleIndex - 1], next[moduleIndex]] = [next[moduleIndex], next[moduleIndex - 1]];
-                      return next;
-                    })}
-                  >↑</button>
-                  <button
-                    type="button"
-                    className="me-coursera-icon-button"
-                    aria-label="Move module down"
-                    disabled={moduleIndex === modules.length - 1}
-                    onClick={() => setModules((previous) => {
-                      const next = [...previous];
-                      [next[moduleIndex + 1], next[moduleIndex]] = [next[moduleIndex], next[moduleIndex + 1]];
-                      return next;
-                    })}
-                  >↓</button>
-                  <button
-                    type="button"
-                    className="me-coursera-remove-button"
-                    onClick={() => setModules((previous) => previous.filter((item) => item.id !== module.id))}
-                  >Remove</button>
+                  <details className="me-coursera-module-actions">
+                    <summary aria-label="Module actions">···</summary>
+                    <div>
+                      <button
+                        type="button"
+                        className="me-coursera-icon-button"
+                        disabled={moduleIndex === 0}
+                        onClick={() => setModules((previous) => {
+                          const next = [...previous];
+                          [next[moduleIndex - 1], next[moduleIndex]] = [next[moduleIndex], next[moduleIndex - 1]];
+                          return next;
+                        })}
+                      >Move up</button>
+                      <button
+                        type="button"
+                        className="me-coursera-icon-button"
+                        disabled={moduleIndex === modules.length - 1}
+                        onClick={() => setModules((previous) => {
+                          const next = [...previous];
+                          [next[moduleIndex + 1], next[moduleIndex]] = [next[moduleIndex], next[moduleIndex + 1]];
+                          return next;
+                        })}
+                      >Move down</button>
+                      <button
+                        type="button"
+                        className="me-coursera-remove-button"
+                        onClick={() => {
+                          setModules((previous) => previous.filter((item) => item.id !== module.id));
+                          setExpandedDraftModules((previous) => {
+                            const next = { ...previous };
+                            delete next[module.id];
+                            return next;
+                          });
+                        }}
+                      >Remove module</button>
+                    </div>
+                  </details>
                 </div>
 
                 {expandedDraftModules[module.id] && (

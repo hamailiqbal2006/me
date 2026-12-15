@@ -49,7 +49,7 @@ const WEEKDAYS: { index: WeekdayIndex; short: string }[] = [
 ];
 
 const DAY_MINUTE_PRESETS = [15, 30, 45, 60, 90, 120, 180, 240, 360] as const;
-const COURSERA_LOGIN_URL = 'https://www.coursera.org/login';
+const COURSERA_LOGIN_URL = 'https://www.coursera.org/?authMode=login';
 const COURSERA_MY_LEARNING_URL = 'https://www.coursera.org/my-learning';
 type WeekdayMinuteMap = Record<WeekdayIndex, number>;
 
@@ -999,7 +999,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 <button
                   key={`${slot.dateLocal}_${slot.timeLocal}`}
                   type="button"
-                  disabled={busy}
+                  disabled={busy || studyTimerLocked}
                   onClick={async () => {
                     setBusy(true);
                     try {
@@ -1090,14 +1090,14 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               <span>COURSERA ACCOUNT</span>
               <strong>{courseraAccessConfirmed ? 'Access confirmed by you' : 'Sign in to your existing Coursera account'}</strong>
               <p>
-                Sign in inside ME, then check My Learning to confirm this course is already enrolled.
+                Sign in inside ME, then check My Learning to confirm this course is already enrolled. To switch accounts, sign out in Coursera first.
                 ME never reads your Coursera password or copies protected course content.
               </p>
             </div>
             <div className="me-coursera-access-actions">
               {!courseraAccessConfirmed ? (
                 <>
-                  <MeButton variant="learn" size="sm" onClick={() => setCourseraPlayerPage('login')}>Sign in</MeButton>
+                  <MeButton variant="learn" size="sm" onClick={() => { setHasCheckedMyLearning(false); setCourseraPlayerPage('login'); }}>Sign in</MeButton>
                   <MeButton variant="secondary" size="sm" onClick={() => {
                     setHasCheckedMyLearning(true);
                     setCourseraPlayerPage('my-learning');
@@ -1487,7 +1487,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || studyTimerLocked}
                         onClick={() => void handleDeleteModule(mod)}
                         className="type-caption"
                         style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', cursor: 'pointer' }}
@@ -2030,7 +2030,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   <MeButton
                     variant="complete"
                     size="md"
-                    disabled={busy || proposal.sessions.some((s) => s.conflicts.length > 0)}
+                    disabled={busy || studyTimerLocked || proposal.sessions.some((s) => s.conflicts.length > 0)}
                     onClick={() => void handleConfirmSchedule()}
                   >
                     Confirm & Save Schedule to Plan
