@@ -126,15 +126,23 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       return;
     }
     try {
-      const [courseList, todayOv, extList] = await Promise.all([
+      const [courseList, todayOv] = await Promise.all([
         listCourses(),
         getTodayLearningOverview(),
-        listCourseraCourses().catch(() => [] as CourseraCourseAggregateDto[]),
       ]);
+      let extList: CourseraCourseAggregateDto[] | null = null;
+      let courseraLoadError: string | null = null;
+      try {
+        extList = await listCourseraCourses();
+      } catch (err) {
+        courseraLoadError = 'Coursera library could not be refreshed: ' + toUserFriendlyError(err);
+      }
       setCourses(courseList);
-      setCourseraCourses(extList);
+      // Keep the last known Coursera list if the external-course query fails;
+      // silently replacing it with [] made saved courses appear to disappear.
+      if (extList) setCourseraCourses(extList);
       setOverview(todayOv);
-      setLoadError(null);
+      setLoadError(courseraLoadError);
       onOverviewRefreshedRef.current?.(todayOv);
     } catch (err) {
       setLoadError(toUserFriendlyError(err));
