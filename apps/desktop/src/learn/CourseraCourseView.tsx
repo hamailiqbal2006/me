@@ -678,7 +678,10 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <MeButton variant="learn" size="md" onClick={() => setSection('study')}>
+          <MeButton variant="learn" size="md" onClick={() => {
+            setSelectedLessonId(course.nextLessonId ?? activeLesson?.id ?? null);
+            setSection('study');
+          }}>
             Continue learning
           </MeButton>
           <MeButton variant="secondary" size="sm" onClick={() => setEditingCourse((v) => !v)}>
@@ -989,8 +992,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         <button type="button" onClick={() => setSection('curriculum')} aria-pressed={section === 'curriculum'}>
           Curriculum <span>{course.totalLessonsCount || '—'}</span>
         </button>
-        <button type="button" onClick={() => setSection('schedule')} aria-pressed={section === 'schedule'} disabled={course.totalLessonsCount === 0}>
-          Schedule <span>{course.sessions.filter((s) => s.status === 'scheduled').length}</span>
+        <button type="button" onClick={() => setSection('schedule')} aria-pressed={section === 'schedule'}>
+          Schedule <span>{course.sessions.filter((session) => session.status === 'scheduled').length}</span>
         </button>
       </nav>
 
@@ -1003,16 +1006,70 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             </div>
             <div className="me-coursera-study-progress">
               <strong>{course.totalLessonsCount ? `${course.progressPercent}%` : '—'}</strong>
-              <span>{course.totalLessonsCount ? `${course.completedLessonsCount} of ${course.totalLessonsCount} lessons in ME` : 'Progress is recorded by Coursera'}</span>
+              <span>{course.totalLessonsCount
+                ? `${course.completedLessonsCount} of ${course.totalLessonsCount} lessons in ME`
+                : 'Course activity stays on Coursera'}</span>
             </div>
           </div>
+
+          {activeLesson && (
+            <div className="me-coursera-active-lesson">
+              <div className="me-coursera-active-lesson-copy">
+                <span>NOW STUDYING</span>
+                <strong>{activeLesson.title}</strong>
+                <small>
+                  {activeLessonModule?.title ?? 'Course lesson'}
+                  {activeLesson.estimatedMinutes ? ` · ${activeLesson.estimatedMinutes} min` : ''}
+                  {activeLesson.progressStatus === 'completed' ? ' · Completed' : ''}
+                </small>
+              </div>
+              <div className="me-coursera-active-lesson-actions">
+                {activeLesson.progressStatus === 'not_started' && (
+                  <MeButton variant="secondary" size="sm" disabled={busy}
+                    onClick={() => void handleLessonProgress(activeLesson, 'in_progress')}>
+                    Start lesson
+                  </MeButton>
+                )}
+                {activeLesson.progressStatus !== 'completed' && (
+                  <MeButton variant="complete" size="sm" disabled={busy}
+                    onClick={() => setCompletePrompt({
+                      lesson: activeLesson,
+                      actualMinutes: activeLesson.estimatedMinutes ? String(activeLesson.estimatedMinutes) : '',
+                    })}>
+                    Mark complete
+                  </MeButton>
+                )}
+                {nextLesson && (
+                  <MeButton variant="learn" size="sm" onClick={() => openLessonInStudy(nextLesson)}>
+                    Next lesson →
+                  </MeButton>
+                )}
+              </div>
+            </div>
+          )}
+
           <CourseraEmbeddedPlayer
-            url={course.canonicalUrl}
-            onOpenExternal={() => void handleOpenExternal(course.canonicalUrl)}
+            url={activeLesson?.externalUrl ?? course.entryUrl ?? course.canonicalUrl}
+            lessonTitle={activeLesson?.title ?? course.title}
+            onBackToCurriculum={() => setSection('curriculum')}
+            onOpenExternal={() => void handleOpenExternal(activeLesson?.externalUrl ?? course.entryUrl ?? course.canonicalUrl)}
           />
+
+          {!activeLesson && (
+            <div className="me-coursera-study-footer">
+              <span>Import a curriculum to get individual lesson buttons and progress tracking.</span>
+              <button type="button" onClick={() => setSection('curriculum')}>Open curriculum →</button>
+            </div>
+          )}
+          {activeLesson && !activeLesson.externalUrl && (
+            <div className="me-coursera-study-footer">
+              <span>No direct lesson link saved. Coursera opened at the course entry page.</span>
+              <button type="button" onClick={() => setSection('curriculum')}>View curriculum →</button>
+            </div>
+          )}
           <div className="me-coursera-study-footer">
-            <span>Coursera is the source of truth for course completion.</span>
-            <button type="button" onClick={() => setSection('curriculum')}>View ME curriculum →</button>
+            <span>Coursera records its own activity. ME lesson progress is tracked separately.</span>
+            <button type="button" onClick={() => setSection('curriculum')}>View curriculum →</button>
           </div>
         </div>
       )}
@@ -1612,101 +1669,102 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   Completed lessons and historical study blocks are always preserved.
                 </p>
               </div>
-              <MeButton variant="learn" size="md" disabled={busy} onClick={() => void handlePreviewSchedule()}>
+              <MeButton
+                variant="learn"
+                size="md"
+                disabled={busy || (course.totalLessonsCount === 0 && !course.estimatedTotalMinutes)}
+                onClick={() => void handlePreviewSchedule()}
+              >
                 {proposal ? 'Refresh Proposal' : 'Preview Proposed Schedule'}
               </MeButton>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
-              <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                Daily duration (m)
-                <input
-                  type="number"
-                  min="15"
-                  max="360"
-                  value={dailyMinutes}
-                  onChange={(e) => {
-                    setDailyMinutes(Math.max(15, Math.min(360, Number(e.target.value) || 45)));
-                    setProposal(null);
-                  }}
-                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
-                />
-              </label>
-              <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                Preferred time
-                <input
-                  type="time"
-                  value={preferredTime}
-                  onChange={(e) => {
-                    setPreferredTime(e.target.value);
-                    setProposal(null);
-                  }}
-                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
-                />
-              </label>
-              <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                Start date
-                <input
-                  type="date"
-                  value={startDateLocal}
-                  onChange={(e) => {
-                    setStartDateLocal(e.target.value);
-                    setProposal(null);
-                  }}
-                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
-                />
-              </label>
-              <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                Optional deadline
-                <input
-                  type="date"
-                  value={deadlineDateLocal}
-                  onChange={(e) => {
-                    setDeadlineDateLocal(e.target.value);
-                    setProposal(null);
-                  }}
-                  style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
-                />
-              </label>
-            </div>
-
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {WEEKDAYS.map((wd) => {
-                const active = selectedWeekdays.includes(wd.index);
+            <div className="me-coursera-day-budget-grid" aria-label="Choose study days and daily time">
+              {WEEKDAYS.map((day) => {
+                const active = selectedWeekdays.includes(day.index);
                 return (
-                  <button
-                    key={wd.index}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setSelectedWeekdays((prev) =>
-                        prev.includes(wd.index)
-                          ? prev.length > 1
-                            ? prev.filter((x) => x !== wd.index)
-                            : prev
-                          : [...prev, wd.index]
-                      );
-                      setProposal(null);
-                    }}
-                    className="type-caption"
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: '8px',
-                      border: active ? '1px solid var(--accent-learn)' : '1px solid var(--border-hairline)',
-                      background: active ? 'var(--notif-tint-cobalt)' : 'var(--surface-sunken)',
-                      color: active ? 'var(--accent-learn)' : 'var(--ink-secondary)',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {wd.short}
-                  </button>
+                  <div className={`me-coursera-day-budget${active ? ' is-active' : ''}`} key={day.index}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={active}
+                        onChange={(event) => {
+                          setSelectedWeekdays((previous) => {
+                            if (event.target.checked) return [...previous, day.index];
+                            return previous.length > 1
+                              ? previous.filter((value) => value !== day.index)
+                              : previous;
+                          });
+                          setProposal(null);
+                        }}
+                      />
+                      <span>{day.short}</span>
+                    </label>
+                    <select
+                      aria-label={`${day.short} study duration`}
+                      value={dailyMinutesByWeekday[day.index]}
+                      disabled={!active}
+                      onChange={(event) => {
+                        const minutes = Number(event.target.value);
+                        setDailyMinutesByWeekday((previous) => ({ ...previous, [day.index]: minutes }));
+                        setProposal(null);
+                      }}
+                    >
+                      {DAY_MINUTE_PRESETS.map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes} min`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 );
               })}
             </div>
 
+            <div className="me-coursera-schedule-options">
+              <label className="type-caption">
+                Study time
+                <input
+                  type="time"
+                  value={preferredTime}
+                  onChange={(event) => {
+                    setPreferredTime(event.target.value);
+                    setProposal(null);
+                  }}
+                />
+              </label>
+              <label className="type-caption">
+                Start date
+                <input
+                  type="date"
+                  value={startDateLocal}
+                  onChange={(event) => {
+                    setStartDateLocal(event.target.value);
+                    setProposal(null);
+                  }}
+                />
+              </label>
+              <label className="type-caption">
+                Deadline <span>Optional</span>
+                <input
+                  type="date"
+                  value={deadlineDateLocal}
+                  onChange={(event) => {
+                    setDeadlineDateLocal(event.target.value);
+                    setProposal(null);
+                  }}
+                />
+              </label>
+            </div>
+
+            {course.totalLessonsCount === 0 && !course.estimatedTotalMinutes && (
+              <p className="me-coursera-schedule-hint">
+                Add an estimated course duration or import a curriculum before generating study sessions.
+              </p>
+            )}
             <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
-              Workload: {dailyMinutes}m/session · {workloadEstimate.weekly}m/week · ~{workloadEstimate.sessionsNeeded} sessions needed ({course.remainingEstimatedMinutes}m remaining across {remainingLessonsCount} lessons)
+              {averageDailyMinutes} min average/day · {workloadEstimate.weekly} min/week · ~{workloadEstimate.sessionsNeeded} sessions
+              {course.totalLessonsCount > 0 ? ` · ${remainingLessonsCount} lessons left` : ''}
             </div>
 
             {proposal && (
