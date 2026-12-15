@@ -124,6 +124,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     catch { return 'login'; }
   });
   const [hasCheckedMyLearning, setHasCheckedMyLearning] = useState(false);
+  const [studyTimerLocked, setStudyTimerLocked] = useState(false);
 
   // Course edit / delete state
   const [editingCourse, setEditingCourse] = useState(false);
@@ -296,10 +297,18 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     const pending = course.sessions
       .filter((session) => session.status === 'scheduled')
       .sort((a, b) => a.scheduledStartSec - b.scheduledStartSec);
-    return pending.find((session) => session.scheduledDateLocal === todayKey)
+    const selectedSession = pending.find((session) =>
+      selectedLessonId ? session.lessonIds.includes(selectedLessonId) : false
+    );
+    const highlightedSession = pending.find((session) =>
+      highlightedLessonId ? session.lessonIds.includes(highlightedLessonId) : false
+    );
+    return selectedSession
+      ?? highlightedSession
+      ?? pending.find((session) => session.scheduledDateLocal === todayKey)
       ?? pending[0]
       ?? null;
-  }, [course.sessions, todayKey]);
+  }, [course.sessions, todayKey, selectedLessonId, highlightedLessonId]);
   const currentSessionLesson = currentStudySession
     ? currentStudySession.lessonIds
         .map((lessonId) => courseLessons.find((lesson) => lesson.id === lessonId) ?? null)
@@ -832,20 +841,20 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 {editingCourse ? 'Close edit' : 'Edit course'}
               </MeButton>
               {course.status === 'active' ? (
-                <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('paused')}>
+                <MeButton variant="secondary" size="sm" disabled={busy || studyTimerLocked} onClick={() => void handleStatusChange('paused')}>
                   Pause course
                 </MeButton>
               ) : (
-                <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('active')}>
+                <MeButton variant="secondary" size="sm" disabled={busy || studyTimerLocked} onClick={() => void handleStatusChange('active')}>
                   Resume course
                 </MeButton>
               )}
               {course.status !== 'archived' && (
-                <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleStatusChange('archived')}>
+                <MeButton variant="secondary" size="sm" disabled={busy || studyTimerLocked} onClick={() => void handleStatusChange('archived')}>
                   Archive course
                 </MeButton>
               )}
-              <MeButton variant="primary" size="sm" disabled={busy} onClick={() => setConfirmDeleteCourse(true)}>
+              <MeButton variant="primary" size="sm" disabled={busy || studyTimerLocked} onClick={() => setConfirmDeleteCourse(true)}>
                 Delete course
               </MeButton>
             </div>
@@ -876,7 +885,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             <MeButton variant="secondary" size="sm" onClick={() => setConfirmDeleteCourse(false)}>
               Cancel
             </MeButton>
-            <MeButton variant="primary" size="sm" disabled={busy} onClick={() => void handleDeleteCourse()}>
+            <MeButton variant="primary" size="sm" disabled={busy || studyTimerLocked} onClick={() => void handleDeleteCourse()}>
               Confirm Delete
             </MeButton>
           </div>
@@ -1115,6 +1124,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               disabled={!courseraAccessConfirmed}
               sessionLabel={sessionLabel}
               sessionDateLabel={sessionDateLabel}
+              onRunningChange={setStudyTimerLocked}
               onStart={() => {
                 if (currentSessionLesson) {
                   setSelectedLessonId(currentSessionLesson.id);
@@ -1158,7 +1168,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               </div>
               <div className="me-coursera-active-lesson-actions">
                 {activeLesson.progressStatus !== 'completed' && (
-                  <MeButton variant="complete" size="sm" disabled={busy}
+                  <MeButton variant="complete" size="sm" disabled={busy || studyTimerLocked}
                     onClick={() => setCompletePrompt({
                       lesson: activeLesson,
                       actualMinutes: activeLesson.estimatedMinutes ? String(activeLesson.estimatedMinutes) : '',
@@ -1257,7 +1267,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 variant="complete"
                 size="sm"
                 data-testid="coursera-confirm-lesson-complete-btn"
-                disabled={busy}
+                disabled={busy || studyTimerLocked}
                 onClick={() => {
                   const mins = Number.parseInt(completePrompt.actualMinutes, 10);
                   void handleLessonProgress(
@@ -1673,7 +1683,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                                 {les.progressStatus !== 'completed' ? (
                                   <button
                                     type="button"
-                                    disabled={busy}
+                                    disabled={busy || studyTimerLocked}
                                     onClick={() =>
                                       setCompletePrompt({
                                         lesson: les,
@@ -1714,7 +1724,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                                 {les.progressStatus !== 'skipped' && les.progressStatus !== 'completed' && (
                                   <button
                                     type="button"
-                                    disabled={busy}
+                                    disabled={busy || studyTimerLocked}
                                     onClick={() => void handleLessonProgress(les, 'skipped')}
                                     className="type-caption"
                                     style={{
@@ -1764,7 +1774,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={busy}
+                                  disabled={busy || studyTimerLocked}
                                   onClick={() => void deleteCourseraLesson(course.id, les.id).then(onCourseUpdated).catch((e) => setErrorMsg(toUserFriendlyError(e)))}
                                   className="type-caption"
                                   style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', cursor: 'pointer' }}
@@ -1809,7 +1819,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               <MeButton
                 variant="learn"
                 size="md"
-                disabled={busy || (course.totalLessonsCount === 0 && !course.estimatedTotalMinutes)}
+                disabled={busy || studyTimerLocked || (course.totalLessonsCount === 0 && !course.estimatedTotalMinutes)}
                 onClick={() => void handlePreviewSchedule()}
               >
                 {proposal ? 'Refresh Study Plan' : 'Generate Study Plan'}

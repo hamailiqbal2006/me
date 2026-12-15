@@ -14,6 +14,7 @@ interface CourseraStudyTimerProps {
   readonly session: CourseraStudySessionDto;
   readonly disabled?: boolean;
   readonly onStart?: () => void;
+  readonly onRunningChange?: (running: boolean) => void;
   readonly onSaved?: () => void | Promise<void>;
   readonly sessionLabel?: string;
   readonly sessionDateLabel?: string;
@@ -51,6 +52,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   session,
   disabled = false,
   onStart,
+  onRunningChange,
   onSaved,
   sessionLabel = "TODAY'S STUDY SESSION",
   sessionDateLabel,
@@ -121,9 +123,12 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
     if (recoveredRef.current) return;
     recoveredRef.current = true;
     if (timer.elapsedSeconds > session.actualElapsedSeconds) {
-      void flushPending(timer.elapsedSeconds).catch(() => undefined);
+      onRunningChange?.(true);
+      void flushPending(timer.elapsedSeconds)
+        .then(() => onRunningChange?.(false))
+        .catch(() => undefined);
     }
-  }, [flushPending, session.actualElapsedSeconds, timer.elapsedSeconds]);
+  }, [flushPending, onRunningChange, session.actualElapsedSeconds, timer.elapsedSeconds]);
 
   useEffect(() => {
     if (timer.status !== 'running') return;
@@ -152,11 +157,12 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
     persist(next);
     try {
       await flushPending(next.elapsedSeconds);
+      onRunningChange?.(false);
       if (notify) await onSaved?.();
     } catch {
       // The pending delta remains in local storage and is retried when the view opens.
     }
-  }, [flushPending, onSaved, persist]);
+  }, [flushPending, onRunningChange, onSaved, persist]);
 
   useEffect(() => {
     const handlePageHide = () => {
@@ -165,14 +171,16 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
       const next: TimerState = { ...current, status: 'paused' };
       stateRef.current = next;
       persist(next);
-      void flushPending(next.elapsedSeconds).catch(() => undefined);
+      void flushPending(next.elapsedSeconds)
+        .then(() => onRunningChange?.(false))
+        .catch(() => undefined);
     };
     window.addEventListener('pagehide', handlePageHide);
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
       handlePageHide();
     };
-  }, [flushPending, persist]);
+  }, [flushPending, onRunningChange, persist]);
 
   const start = () => {
     if (disabled) return;
@@ -184,6 +192,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
     stateRef.current = next;
     setTimer(next);
     setError(null);
+    onRunningChange?.(true);
     onStart?.();
   };
 
