@@ -6,7 +6,7 @@ export interface KnownCourseraCourseSnapshot {
   readonly title: string;
   readonly instructor: string;
   readonly description: string;
-  readonly sourceUpdatedAt: string;
+  readonly verifiedAt: string;
   readonly estimatedTotalMinutes: number;
   readonly modules: readonly CourseraCurriculumImportModule[];
   readonly lessonCount: number;
@@ -26,7 +26,7 @@ const DLAI_AGENTIC_AI_SNAPSHOT: KnownCourseraCourseSnapshot = {
   title: 'Agentic AI',
   instructor: 'Andrew Ng',
   description: 'Build agentic AI workflows with reflection, tool use, planning and multi-agent patterns; connect LLMs to external tools and evaluate reliable systems.',
-  sourceUpdatedAt: '2026-12-15',
+  verifiedAt: '2026-12-15',
   estimatedTotalMinutes: 1384,
   modules: [
     {
