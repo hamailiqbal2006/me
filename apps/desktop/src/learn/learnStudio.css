@@ -790,3 +790,43 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
   .me-coursera-access-actions { justify-content:flex-start; }
   .me-coursera-timer-card { padding:14px; }
 }
+
+
+.me-coursera-header-actions {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.me-coursera-more-actions { position:relative; z-index:5; }
+.me-coursera-more-actions>summary {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:34px;
+  padding:7px 12px;
+  border:1px solid var(--border-hairline);
+  border-radius:9px;
+  background:var(--surface-elevated);
+  color:var(--ink-secondary);
+  cursor:pointer;
+  font:650 .76rem var(--font-body);
+  list-style:none;
+}
+.me-coursera-more-actions>summary::-webkit-details-marker { display:none; }
+.me-coursera-more-actions>summary::after { content:'⌄'; margin-left:8px; color:var(--ink-muted); }
+.me-coursera-more-actions[open]>summary { border-color:var(--accent-learn); color:var(--ink-primary); }
+.me-coursera-more-actions>div {
+  position:absolute;
+  top:calc(100% + 7px);
+  right:0;
+  display:grid;
+  gap:6px;
+  min-width:160px;
+  padding:8px;
+  border:1px solid var(--border-hairline);
+  border-radius:11px;
+  background:var(--surface-elevated);
+  box-shadow:0 12px 32px rgba(0,0,0,.28);
+}
+.me-coursera-more-actions>div button { width:100%; justify-content:flex-start; }
