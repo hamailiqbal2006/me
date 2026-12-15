@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CourseraEmbeddedPlayer } from './CourseraEmbeddedPlayer';
 import type {
   CourseraCourseAggregateDto,
   CourseraLessonDto,
@@ -75,7 +76,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   onCourseDeleted,
   onNotify,
 }) => {
-  const [section, setSection] = useState<'curriculum' | 'schedule'>('curriculum');
+  const [section, setSection] = useState<'study' | 'curriculum' | 'schedule'>('study');
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
     for (const m of course.modules) {
@@ -606,8 +607,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <MeButton variant="learn" size="md" onClick={() => void handleOpenExternal(course.canonicalUrl)}>
-            Open on Coursera ↗
+          <MeButton variant="learn" size="md" onClick={() => setSection('study')}>
+            Continue learning
           </MeButton>
           <MeButton variant="secondary" size="sm" onClick={() => setEditingCourse((v) => !v)}>
             {editingCourse ? 'Close Edit' : 'Edit'}
@@ -911,29 +912,39 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         </div>
       )}
 
-      {/* Section Switcher: Curriculum vs Plan Schedule */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-hairline)', paddingBottom: '10px' }}>
-        <button
-          type="button"
-          onClick={() => setSection('curriculum')}
-          aria-pressed={section === 'curriculum'}
-          className="me-learn-filter"
-        >
-          {course.totalLessonsCount === 0
-            ? 'Curriculum · Not set up'
-            : `Curriculum · ${course.modules.length} modules · ${course.totalLessonsCount} lessons`}
+      {/* Compact learning workspace navigation */}
+      <nav className="me-coursera-tabs" aria-label="Course workspace">
+        <button type="button" onClick={() => setSection('study')} aria-pressed={section === 'study'}>Study</button>
+        <button type="button" onClick={() => setSection('curriculum')} aria-pressed={section === 'curriculum'}>
+          Curriculum <span>{course.totalLessonsCount || '—'}</span>
         </button>
-        <button
-          type="button"
-          onClick={() => setSection('schedule')}
-          aria-pressed={section === 'schedule'}
-          className="me-learn-filter"
-          disabled={course.totalLessonsCount === 0}
-          title={course.totalLessonsCount === 0 ? 'Add curriculum before creating study sessions.' : undefined}
-        >
-          Learning Schedule ({course.sessions.filter((s) => s.status === 'scheduled').length} upcoming)
+        <button type="button" onClick={() => setSection('schedule')} aria-pressed={section === 'schedule'} disabled={course.totalLessonsCount === 0}>
+          Schedule <span>{course.sessions.filter((s) => s.status === 'scheduled').length}</span>
         </button>
-      </div>
+      </nav>
+
+      {section === 'study' && (
+        <div className="me-coursera-study-layout">
+          <div className="me-coursera-study-summary">
+            <div>
+              <span>YOUR COURSE</span>
+              <strong>{course.title}</strong>
+            </div>
+            <div className="me-coursera-study-progress">
+              <strong>{course.totalLessonsCount ? `${course.progressPercent}%` : '—'}</strong>
+              <span>{course.totalLessonsCount ? `${course.completedLessonsCount} of ${course.totalLessonsCount} lessons in ME` : 'Progress is recorded by Coursera'}</span>
+            </div>
+          </div>
+          <CourseraEmbeddedPlayer
+            url={course.canonicalUrl}
+            onOpenExternal={() => void handleOpenExternal(course.canonicalUrl)}
+          />
+          <div className="me-coursera-study-footer">
+            <span>Coursera is the source of truth for course completion.</span>
+            <button type="button" onClick={() => setSection('curriculum')}>View ME curriculum →</button>
+          </div>
+        </div>
+      )}
 
       {/* Completion Confirmation Prompt */}
       {completePrompt && (
@@ -1087,8 +1098,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             </div>
           )}
 
-          {course.modules.length === 0 ? null : (
-            course.modules.map((mod, mIdx) => {
+          {course.modules.filter((module) => module.lessons.length > 0).length === 0 ? null : (
+            course.modules.filter((module) => module.lessons.length > 0).map((mod, mIdx) => {
               const expanded = Boolean(expandedModules[mod.id]);
               const modDone = mod.lessons.filter((l) => l.progressStatus === 'completed').length;
               return (
