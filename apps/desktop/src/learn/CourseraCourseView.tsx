@@ -818,7 +818,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
           {course.totalLessonsCount === 0
             ? 'Your course is saved. Add its curriculum to start tracking lessons and planning study sessions.'
-            : 'Coursera records its own progress; ME's optional progress is separate.'}
+            : "Coursera records its own progress; ME's optional progress is separate."}
         </div>
       </div>
 
