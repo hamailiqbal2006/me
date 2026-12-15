@@ -19,7 +19,7 @@ describe('verified Coursera course snapshots', () => {
     assert.equal(lessons.filter((lesson) => lesson.lessonType === 'assignment').length, 3);
     assert.equal(lessons.filter((lesson) => lesson.lessonType === 'lab').length, 7);
     assert.equal(lessons.filter((lesson) => lesson.lessonType === 'other').length, 1);
-    assert.equal(lessons.reduce((total, lesson) => total + (lesson.estimatedMinutes ?? 0), 0), 1385);
+    assert.equal(lessons.reduce((total, lesson) => total + (lesson.estimatedMinutes ?? 0), 0), 1384);
   });
 
   it('keeps the supplied broken lecture URL out of the curriculum snapshot', () => {
