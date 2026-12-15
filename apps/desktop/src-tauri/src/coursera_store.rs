@@ -1752,6 +1752,21 @@ mod tests {
         assert_eq!(ok.0, "https://www.coursera.org/learn/supervised-learning");
         assert_eq!(ok.1, "coursera:/learn/supervised-learning");
 
+        let deep_link = validate_and_normalize_coursera_url(
+            "https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5I/what-is-agentic-ai",
+            true,
+        )
+        .unwrap();
+        assert_eq!(deep_link.0, "https://www.coursera.org/learn/dlai-agentic-ai");
+        assert_eq!(deep_link.1, "coursera:/learn/dlai-agentic-ai");
+
+        let lesson_link = validate_and_normalize_coursera_url(
+            "https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5I/what-is-agentic-ai",
+            false,
+        )
+        .unwrap();
+        assert!(lesson_link.0.ends_with("/lecture/q9A5I/what-is-agentic-ai"));
+
         for bad in [
             "http://www.coursera.org/learn/ml",
             "https://coursera.org.evil.com/learn/ml",
@@ -1765,6 +1780,123 @@ mod tests {
                 "expected rejection for {bad}"
             );
         }
+    }
+
+    #[test]
+    fn bulk_curriculum_import_replaces_empty_placeholders_and_preserves_progress() {
+        let dir = temp_vault_dir("bulk_import");
+        let store = LearningStore::new(&dir);
+        let created = create_coursera_course(
+            &store,
+            CreateCourseraCourseInput {
+                url: "https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5I/what-is-agentic-ai".into(),
+                title: "DLAI Agentic AI".into(),
+                instructor: None,
+                description: None,
+                estimated_total_minutes: None,
+                daily_minutes: None,
+                preferred_time_local: None,
+                selected_weekdays: None,
+                start_date_local: None,
+                deadline_date_local: None,
+                initial_modules: Some(vec![InitialCourseraModuleInput {
+                    title: "Empty placeholder".into(),
+                    lessons: vec![],
+                }]),
+            },
+        )
+        .unwrap();
+        assert_eq!(created.canonical_url, "https://www.coursera.org/learn/dlai-agentic-ai");
+
+        let imported = import_coursera_curriculum(
+            &store,
+            ImportCourseraCurriculumInput {
+                course_id: created.id.clone(),
+                replace_existing: true,
+                modules: vec![
+                    InitialCourseraModuleInput {
+                        title: "Module 1 · Foundations".into(),
+                        lessons: vec![
+                            InitialCourseraLessonInput {
+                                title: "What is Agentic AI?".into(),
+                                lesson_type: "video".into(),
+                                estimated_minutes: Some(12),
+                                external_url: None,
+                            },
+                            InitialCourseraLessonInput {
+                                title: "Core concepts".into(),
+                                lesson_type: "reading".into(),
+                                estimated_minutes: Some(8),
+                                external_url: None,
+                            },
+                        ],
+                    },
+                    InitialCourseraModuleInput {
+                        title: "Module 2 · Agent workflows".into(),
+                        lessons: vec![InitialCourseraLessonInput {
+                            title: "Agent loops".into(),
+                            lesson_type: "video".into(),
+                            estimated_minutes: Some(20),
+                            external_url: None,
+                        }],
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        assert_eq!(imported.modules.len(), 2);
+        assert_eq!(imported.total_lessons_count, 3);
+        assert_eq!(imported.remaining_estimated_minutes, 40);
+
+        let first_lesson_id = imported.modules[0].lessons[0].id.clone();
+        let completed = update_coursera_lesson_progress(
+            &store,
+            UpdateCourseraLessonProgressInput {
+                course_id: created.id.clone(),
+                lesson_id: first_lesson_id,
+                progress_status: "completed".into(),
+                actual_study_minutes: Some(12),
+                confirm_completion: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(completed.completed_lessons_count, 1);
+
+        let unsafe_replace = import_coursera_curriculum(
+            &store,
+            ImportCourseraCurriculumInput {
+                course_id: created.id.clone(),
+                replace_existing: true,
+                modules: vec![InitialCourseraModuleInput {
+                    title: "Replacement".into(),
+                    lessons: vec![],
+                }],
+            },
+        );
+        assert!(unsafe_replace.is_err(), "replacement must not erase learning history");
+
+        let appended = import_coursera_curriculum(
+            &store,
+            ImportCourseraCurriculumInput {
+                course_id: created.id.clone(),
+                replace_existing: false,
+                modules: vec![InitialCourseraModuleInput {
+                    title: "Module 3 · Applied practice".into(),
+                    lessons: vec![InitialCourseraLessonInput {
+                        title: "Build an agent".into(),
+                        lesson_type: "lab".into(),
+                        estimated_minutes: Some(30),
+                        external_url: None,
+                    }],
+                }],
+            },
+        )
+        .unwrap();
+        assert_eq!(appended.modules.len(), 3);
+        assert_eq!(appended.total_lessons_count, 4);
+        assert_eq!(appended.completed_lessons_count, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
