@@ -403,3 +403,42 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
   .me-coursera-workspace-empty { grid-template-columns:38px minmax(0,1fr); }
   .me-coursera-workspace-empty>.me-coursera-actions { grid-column:1/-1; }
 }
+
+
+/* Coursera study workspace — compact, quiet and content-first. */
+.me-coursera-tabs { display:flex; align-items:center; gap:6px; padding:4px; width:max-content; max-width:100%; border:1px solid var(--border-hairline); border-radius:12px; background:var(--surface-sunken); }
+.me-coursera-tabs button { display:inline-flex; align-items:center; gap:8px; border:0; border-radius:8px; padding:9px 14px; background:transparent; color:var(--ink-secondary); font:650 .82rem var(--font-body); cursor:pointer; }
+.me-coursera-tabs button[aria-pressed=true] { background:var(--surface-elevated); color:var(--ink-primary); box-shadow:0 1px 3px rgba(0,0,0,.18); }
+.me-coursera-tabs button:disabled { opacity:.4; cursor:not-allowed; }
+.me-coursera-tabs button span { color:var(--ink-muted); font:600 .72rem var(--font-mono); }
+.me-coursera-study-layout { display:grid; gap:14px; min-width:0; }
+.me-coursera-study-summary { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 17px; border:1px solid var(--border-hairline); border-radius:14px; background:var(--surface-elevated); }
+.me-coursera-study-summary>div:first-child { display:grid; gap:4px; min-width:0; }
+.me-coursera-study-summary>div:first-child span,.me-coursera-player-eyebrow { color:var(--ink-muted); font:700 .64rem var(--font-mono); letter-spacing:.09em; }
+.me-coursera-study-summary>div:first-child strong { color:var(--ink-primary); font:750 1rem var(--font-display); overflow-wrap:anywhere; }
+.me-coursera-study-progress { display:grid; gap:2px; text-align:right; flex:0 0 auto; }
+.me-coursera-study-progress strong { color:var(--accent-learn); font:800 1.3rem var(--font-mono); }
+.me-coursera-study-progress span { color:var(--ink-muted); font-size:.7rem; }
+.me-coursera-player { display:grid; gap:10px; min-width:0; }
+.me-coursera-player-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.me-coursera-player-heading>div:first-child { display:grid; gap:3px; }
+.me-coursera-player-heading h2 { margin:0; color:var(--ink-primary); font:750 1.05rem var(--font-display); letter-spacing:-.025em; }
+.me-coursera-player-actions { display:flex; align-items:center; gap:12px; }
+.me-coursera-player-status { display:inline-flex; align-items:center; gap:7px; color:var(--ink-muted); font-size:.72rem; }
+.me-coursera-player-status>span { width:7px; height:7px; border-radius:50%; background:var(--ink-muted); }
+.me-coursera-player-status>span.is-ready { background:var(--me-mineral); box-shadow:0 0 0 3px color-mix(in srgb,var(--me-mineral) 18%,transparent); }
+.me-coursera-player-frame { position:relative; min-height:clamp(440px,66vh,760px); overflow:hidden; border:1px solid var(--border-hairline); border-radius:14px; background:#101114; }
+.me-coursera-player-viewport { position:absolute; inset:0; }
+.me-coursera-player-placeholder { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:24px; text-align:center; color:#f4f4f4; }
+.me-coursera-player-placeholder strong { font:700 1rem var(--font-display); }
+.me-coursera-player-placeholder>span { max-width:430px; color:#a7a8ad; font-size:.78rem; line-height:1.5; overflow-wrap:anywhere; }
+.me-coursera-player-mark { display:grid; place-items:center; width:48px; height:48px; border-radius:14px; background:#2b62e8; color:white; font:900 1.4rem var(--font-display); }
+.me-coursera-player-footnote,.me-coursera-study-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; color:var(--ink-muted); font-size:.72rem; }
+.me-coursera-study-footer button { border:0; background:transparent; color:var(--accent-learn); font:650 .75rem var(--font-body); cursor:pointer; }
+@media(max-width:600px) {
+ .me-coursera-study-summary { align-items:flex-start; flex-direction:column; }
+ .me-coursera-study-progress { text-align:left; }
+ .me-coursera-player-frame { min-height:420px; }
+ .me-coursera-tabs { width:100%; }
+ .me-coursera-tabs button { flex:1; justify-content:center; padding-inline:8px; }
+}
