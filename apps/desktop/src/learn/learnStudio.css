@@ -442,3 +442,131 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
  .me-coursera-tabs { width:100%; }
  .me-coursera-tabs button { flex:1; justify-content:center; padding-inline:8px; }
 }
+
+/* Per-day Coursera planning and lesson-level actions. */
+.me-coursera-day-budget-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(112px,1fr));
+  gap:8px;
+}
+.me-coursera-day-budget {
+  display:grid;
+  gap:9px;
+  min-width:0;
+  padding:10px;
+  border:1px solid var(--border-hairline);
+  border-radius:11px;
+  background:var(--surface-sunken);
+}
+.me-coursera-day-budget.is-active {
+  border-color:var(--accent-learn);
+  background:var(--surface-elevated);
+}
+.me-coursera-day-budget label {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:var(--ink-primary);
+  font-size:.78rem;
+  font-weight:750;
+}
+.me-coursera-day-budget input[type=checkbox] { accent-color:var(--accent-learn); }
+.me-coursera-day-budget select,
+.me-coursera-schedule-options input {
+  width:100%;
+  min-width:0;
+  min-height:36px;
+  padding:7px 9px;
+  border:1px solid var(--border-hairline);
+  border-radius:8px;
+  background:var(--surface-elevated);
+  color:var(--ink-primary);
+  font:600 .78rem var(--font-body);
+}
+.me-coursera-day-budget select:disabled { opacity:.42; }
+.me-coursera-schedule-options {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  gap:10px;
+}
+.me-coursera-schedule-options label {
+  display:grid;
+  gap:5px;
+  color:var(--ink-secondary);
+  font-weight:650;
+}
+.me-coursera-schedule-options label span {
+  display:inline;
+  color:var(--ink-muted);
+  font-weight:450;
+}
+.me-coursera-schedule-hint {
+  margin:0;
+  padding:10px 12px;
+  border:1px solid var(--border-hairline);
+  border-radius:9px;
+  color:var(--ink-muted);
+  font-size:.76rem;
+  line-height:1.45;
+}
+.me-coursera-active-lesson {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  padding:13px 15px;
+  border:1px solid var(--border-hairline);
+  border-radius:12px;
+  background:var(--surface-elevated);
+}
+.me-coursera-active-lesson-copy {
+  display:grid;
+  gap:4px;
+  min-width:0;
+}
+.me-coursera-active-lesson-copy>span {
+  color:var(--ink-muted);
+  font:700 .62rem var(--font-mono);
+  letter-spacing:.09em;
+}
+.me-coursera-active-lesson-copy strong {
+  color:var(--ink-primary);
+  font:750 .95rem var(--font-display);
+  overflow-wrap:anywhere;
+}
+.me-coursera-active-lesson-copy small {
+  color:var(--ink-muted);
+  font-size:.72rem;
+}
+.me-coursera-active-lesson-actions {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  flex-wrap:wrap;
+}
+.me-coursera-session-lesson-links {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-top:8px;
+}
+.me-coursera-session-lesson-links button {
+  min-height:30px;
+  padding:5px 9px;
+  border:1px solid var(--border-hairline);
+  border-radius:7px;
+  background:var(--surface-elevated);
+  color:var(--accent-learn);
+  font:650 .72rem var(--font-body);
+  cursor:pointer;
+}
+.me-coursera-session-lesson-links button:disabled {
+  opacity:.45;
+  cursor:not-allowed;
+}
+@media(max-width:600px) {
+  .me-coursera-day-budget-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .me-coursera-active-lesson { align-items:flex-start; flex-direction:column; }
+  .me-coursera-active-lesson-actions { width:100%; }
+}
