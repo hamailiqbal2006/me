@@ -106,6 +106,7 @@ pub struct CourseraCourseAggregateDto {
     pub id: String,
     pub platform: String,
     pub canonical_url: String,
+    pub entry_url: Option<String>,
     pub normalized_course_key: String,
     pub title: String,
     pub instructor: Option<String>,
@@ -190,6 +191,7 @@ pub struct UpdateCourseraCourseInput {
     pub selected_weekdays: Option<Vec<u8>>,
     pub start_date_local: Option<String>,
     pub deadline_date_local: Option<Option<String>>,
+    pub entry_url: Option<Option<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -444,7 +446,7 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
         .query_row(
             "SELECT id, platform, canonical_url, normalized_course_key, title, instructor, description,
                     estimated_total_minutes, status, daily_minutes, preferred_time_local, selected_weekdays_json,
-                    start_date_local, deadline_date_local, created_at_utc, updated_at_utc
+                    start_date_local, deadline_date_local, created_at_utc, updated_at_utc, entry_url
              FROM external_courses WHERE id = ?1",
             params![course_id],
             |r| {
@@ -465,6 +467,7 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
                     r.get::<_, Option<String>>(13)?,
                     r.get::<_, String>(14)?,
                     r.get::<_, String>(15)?,
+                    r.get::<_, Option<String>>(16)?,
                 ))
             },
         )
@@ -694,6 +697,7 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
         id: row.0,
         platform: row.1,
         canonical_url: row.2,
+        entry_url: row.16,
         normalized_course_key: row.3,
         title: row.4,
         instructor: row.5,
@@ -754,6 +758,12 @@ pub fn create_coursera_course(
     input: CreateCourseraCourseInput,
 ) -> Result<CourseraCourseAggregateDto, String> {
     let (canonical_url, normalized_key) = validate_and_normalize_coursera_url(&input.url, true)?;
+    let (normalized_entry_url, _) = validate_and_normalize_coursera_url(&input.url, false)?;
+    let entry_url = if normalized_entry_url != canonical_url {
+        Some(normalized_entry_url)
+    } else {
+        None
+    };
     let title = input.title.trim().to_string();
     if title.is_empty() || title.chars().count() > 200 {
         return Err("Enter a course title between 1 and 200 characters.".into());
@@ -797,8 +807,8 @@ pub fn create_coursera_course(
         "INSERT INTO external_courses (
             id, platform, canonical_url, normalized_course_key, title, instructor, description,
             estimated_total_minutes, status, daily_minutes, preferred_time_local, selected_weekdays_json,
-            start_date_local, deadline_date_local, created_at_utc, updated_at_utc
-        ) VALUES (?1, 'coursera', ?2, ?3, ?4, ?5, ?6, ?7, 'active', ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+            start_date_local, deadline_date_local, created_at_utc, updated_at_utc, entry_url
+        ) VALUES (?1, 'coursera', ?2, ?3, ?4, ?5, ?6, ?7, 'active', ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)",
         params![
             &course_id,
             &canonical_url,
@@ -813,6 +823,7 @@ pub fn create_coursera_course(
             &start_date_local,
             &deadline_date_local,
             &now,
+            &entry_url,
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -1042,6 +1053,19 @@ pub fn update_coursera_course(
         conn.execute(
             "UPDATE external_courses SET description = ?1, updated_at_utc = ?2 WHERE id = ?3",
             params![clean_opt_text(desc, 2000), &now, &input.course_id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(entry_url) = input.entry_url {
+        let normalized = match entry_url {
+            Some(raw) if !raw.trim().is_empty() => {
+                Some(validate_and_normalize_coursera_url(&raw, false)?.0)
+            }
+            _ => None,
+        };
+        conn.execute(
+            "UPDATE external_courses SET entry_url = ?1, updated_at_utc = ?2 WHERE id = ?3",
+            params![normalized, &now, &input.course_id],
         )
         .map_err(|e| e.to_string())?;
     }
@@ -1789,7 +1813,7 @@ mod tests {
         let created = create_coursera_course(
             &store,
             CreateCourseraCourseInput {
-                url: "https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5I/what-is-agentic-ai".into(),
+                url: "https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai".into(),
                 title: "DLAI Agentic AI".into(),
                 instructor: None,
                 description: None,
@@ -1807,6 +1831,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(created.canonical_url, "https://www.coursera.org/learn/dlai-agentic-ai");
+        assert_eq!(
+            created.entry_url.as_deref(),
+            Some("https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai")
+        );
 
         let imported = import_coursera_curriculum(
             &store,
