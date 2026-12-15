@@ -1501,7 +1501,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                                 <button
                                   type="button"
-                                  onClick={() => void handleOpenExternal(les.externalUrl ?? course.canonicalUrl)}
+                                  onClick={() => openLessonInStudy(les)}
                                   className="type-caption"
                                   style={{
                                     padding: '4px 9px',
@@ -1513,7 +1513,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                                     cursor: 'pointer',
                                   }}
                                 >
-                                  Open ↗
+                                  Study in ME
                                 </button>
                                 {les.progressStatus !== 'in_progress' && les.progressStatus !== 'completed' && (
                                   <button
@@ -1825,6 +1825,24 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                       </div>
                     </div>
 
+                    {s.lessonIds.length > 0 && (
+                      <div className="me-coursera-session-lesson-links">
+                        {s.lessonIds.map((lessonId, lessonIndex) => {
+                          const lesson = courseLessons.find((item) => item.id === lessonId);
+                          return (
+                            <button
+                              key={lessonId}
+                              type="button"
+                              onClick={() => lesson && openLessonInStudy(lesson)}
+                              disabled={!lesson}
+                            >
+                              {lesson?.title ?? s.lessonTitles[lessonIndex] ?? 'Open lesson'} ↗
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {s.conflicts.length > 0 && (
                       <div className="type-caption" style={{ color: 'var(--me-vermilion)', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                         <span>Conflicts with: {s.conflicts.map((c) => c.title).join(', ')}</span>
@@ -1907,6 +1925,23 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                     <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
                       {s.scheduledDateLocal} · {timeLabel(s.scheduledStartSec)}–{timeLabel(s.scheduledEndSec)} ({s.durationMinutes}m)
                     </div>
+                    {s.lessonIds.length > 0 && (
+                      <div className="me-coursera-session-lesson-links">
+                        {s.lessonIds.map((lessonId, lessonIndex) => {
+                          const lesson = courseLessons.find((item) => item.id === lessonId);
+                          return (
+                            <button
+                              key={lessonId}
+                              type="button"
+                              onClick={() => lesson && openLessonInStudy(lesson)}
+                              disabled={!lesson}
+                            >
+                              {lesson?.title ?? s.lessonTitles[lessonIndex] ?? 'Open lesson'} ↗
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                   <span
                     className="type-caption"
