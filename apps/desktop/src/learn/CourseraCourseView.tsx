@@ -298,7 +298,6 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       .sort((a, b) => a.scheduledStartSec - b.scheduledStartSec);
     return pending.find((session) => session.scheduledDateLocal === todayKey)
       ?? pending[0]
-      ?? course.sessions.find((session) => session.scheduledDateLocal === todayKey && session.status !== 'skipped')
       ?? null;
   }, [course.sessions, todayKey]);
   const currentSessionLesson = currentStudySession
