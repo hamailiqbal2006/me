@@ -1436,64 +1436,34 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                       )}
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span className="type-timer" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                    <div className="me-coursera-module-header-actions">
+                      <span className="type-timer">
                         {modDone}/{mod.lessons.length} done{modMinutes > 0 ? ` · ${modMinutes}m` : ''}
                       </span>
-                      <button
-                        type="button"
-                        disabled={busy || mIdx === 0}
-                        onClick={() => void handleMoveModule(mIdx, -1)}
-                        title="Move module up"
-                        style={{ border: 'none', background: 'transparent', color: 'var(--ink-secondary)', cursor: 'pointer' }}
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || mIdx === course.modules.length - 1}
-                        onClick={() => void handleMoveModule(mIdx, 1)}
-                        title="Move module down"
-                        style={{ border: 'none', background: 'transparent', color: 'var(--ink-secondary)', cursor: 'pointer' }}
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRenamingModuleId(mod.id);
-                          setRenameModuleTitle(mod.title);
-                        }}
-                        className="type-caption"
-                        style={{ border: 'none', background: 'transparent', color: 'var(--ink-secondary)', cursor: 'pointer' }}
-                      >
-                        Rename
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setLessonForm({
-                            moduleId: mod.id,
-                            title: '',
-                            lessonType: 'video',
-                            estimatedMinutes: '',
-                            externalUrl: '',
-                          })
-                        }
-                        className="type-caption"
-                        style={{ border: 'none', background: 'transparent', color: 'var(--accent-learn)', fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        + Lesson
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || studyTimerLocked}
-                        onClick={() => void handleDeleteModule(mod)}
-                        className="type-caption"
-                        style={{ border: 'none', background: 'transparent', color: 'var(--ink-muted)', cursor: 'pointer' }}
-                      >
-                        Delete
-                      </button>
+                      <details className="me-coursera-more-actions">
+                        <summary>More</summary>
+                        <div>
+                          <MeButton variant="secondary" size="sm" disabled={busy || studyTimerLocked || mIdx === 0}
+                            onClick={() => void handleMoveModule(mIdx, -1)}>Move up</MeButton>
+                          <MeButton variant="secondary" size="sm" disabled={busy || studyTimerLocked || mIdx === course.modules.length - 1}
+                            onClick={() => void handleMoveModule(mIdx, 1)}>Move down</MeButton>
+                          <MeButton variant="secondary" size="sm" onClick={() => {
+                            setRenamingModuleId(mod.id);
+                            setRenameModuleTitle(mod.title);
+                          }}>Rename</MeButton>
+                          <MeButton variant="secondary" size="sm" disabled={studyTimerLocked} onClick={() =>
+                            setLessonForm({
+                              moduleId: mod.id,
+                              title: '',
+                              lessonType: 'video',
+                              estimatedMinutes: '',
+                              externalUrl: '',
+                            })
+                          }>Add lesson</MeButton>
+                          <MeButton variant="primary" size="sm" disabled={busy || studyTimerLocked}
+                            onClick={() => void handleDeleteModule(mod)}>Delete module</MeButton>
+                        </div>
+                      </details>
                     </div>
                   </div>
 
