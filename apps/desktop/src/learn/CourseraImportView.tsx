@@ -1,33 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import type {
   CourseraCourseAggregateDto,
   CourseraLessonType,
-  CourseraModuleDto,
-  CourseraSchedulePlanSummary,
-  WeekdayIndex,
 } from '@me/contracts';
 import {
-  buildCourseraSchedulePlan,
   deriveTitleFromCourseraSlug,
+  parseCourseraCurriculumImport,
   validateCourseraUrl,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
-import { listPlanWindow, addDays, dateKey } from '../plan/planApi';
 import { toUserFriendlyError } from './learningApi';
-import {
-  confirmCourseraSchedule,
-  createCourseraCourse,
-} from './courseraApi';
-
-const WEEKDAYS: { index: WeekdayIndex; short: string }[] = [
-  { index: 1, short: 'Mon' },
-  { index: 2, short: 'Tue' },
-  { index: 3, short: 'Wed' },
-  { index: 4, short: 'Thu' },
-  { index: 5, short: 'Fri' },
-  { index: 6, short: 'Sat' },
-  { index: 0, short: 'Sun' },
-];
+import { createCourseraCourse } from './courseraApi';
 
 const LESSON_TYPES: { id: CourseraLessonType; label: string }[] = [
   { id: 'video', label: 'Video' },
@@ -58,117 +41,135 @@ export interface CourseraImportViewProps {
   readonly onCancel: () => void;
 }
 
+const makeId = (prefix: string) =>
+  prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+
+function downloadCurriculumTemplate(): void {
+  const csv = [
+    'module,lesson,type,minutes,url',
+    '"Module 1 · Foundations","Introduction",video,12,',
+    ',"Core reading",reading,15,',
+    '"Module 2 · Practice","Knowledge check",quiz,10,',
+  ].join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = 'me-coursera-curriculum-template.csv';
+  anchor.click();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
   existingCourses,
   onCreated,
   onCancel,
 }) => {
-  const todayLocal = useMemo(() => dateKey(new Date()), []);
+  const todayLocal = useMemo(() => {
+    const now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  }, []);
+  const curriculumFileRef = useRef<HTMLInputElement | null>(null);
+
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
+  const [titleWasEdited, setTitleWasEdited] = useState(false);
   const [instructorInput, setInstructorInput] = useState('');
   const [descriptionInput, setDescriptionInput] = useState('');
   const [estHoursInput, setEstHoursInput] = useState('');
-
-  const [modules, setModules] = useState<DraftModule[]>([
-    {
-      id: 'mod_1',
-      title: 'Module 01',
-      lessons: [],
-    },
-  ]);
-
-  const [dailyMinutes, setDailyMinutes] = useState(45);
-  const [preferredTime, setPreferredTime] = useState('19:00');
-  const [selectedWeekdays, setSelectedWeekdays] = useState<WeekdayIndex[]>([1, 2, 3, 4, 5]);
-  const [startDateLocal, setStartDateLocal] = useState(todayLocal);
-  const [deadlineDateLocal, setDeadlineDateLocal] = useState('');
-  const [scheduleEnabled, setScheduleEnabled] = useState(false);
-  const [proposal, setProposal] = useState<CourseraSchedulePlanSummary | null>(null);
-  const [sessionOverrides, setSessionOverrides] = useState<Record<number, { dateLocal?: string; timeLocal?: string }>>({});
-
+  const [modules, setModules] = useState<DraftModule[]>([]);
+  const [curriculumFileName, setCurriculumFileName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [previewLoading, setPreviewLoading] = useState(false);
+  const [readingFile, setReadingFile] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const urlCheck = useMemo(() => validateCourseraUrl(urlInput), [urlInput]);
   const duplicateCourse = useMemo(() => {
     if (!urlCheck.valid) return null;
-    return existingCourses.find((c) => c.normalizedCourseKey === urlCheck.normalizedCourseKey) ?? null;
+    return existingCourses.find((course) => course.normalizedCourseKey === urlCheck.normalizedCourseKey) ?? null;
   }, [existingCourses, urlCheck]);
 
+  const lessonCount = modules.reduce((total, module) => total + module.lessons.filter((lesson) => lesson.title.trim()).length, 0);
   const estimatedTotalMinutes = useMemo(() => {
     const parsed = Number.parseFloat(estHoursInput);
-    if (!Number.isFinite(parsed) || parsed <= 0) return null;
-    return Math.round(parsed * 60);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 60) : null;
   }, [estHoursInput]);
 
-  const asPreviewModules = (): CourseraModuleDto[] =>
-    modules
-      .filter((m) => m.title.trim())
-      .map((m, mIdx) => ({
-        id: m.id,
-        courseId: 'draft',
-        orderIndex: mIdx,
-        title: m.title.trim(),
-        lessons: m.lessons
-          .filter((l) => l.title.trim())
-          .map((l, lIdx) => {
-            const est = Number.parseInt(l.estimatedMinutes, 10);
-            return {
-              id: l.id,
-              courseId: 'draft',
-              moduleId: m.id,
-              orderIndex: lIdx,
-              title: l.title.trim(),
-              lessonType: l.lessonType,
-              estimatedMinutes: Number.isFinite(est) && est > 0 ? est : null,
-              externalUrl: l.externalUrl.trim() || null,
-              progressStatus: 'not_started' as const,
-              completedAtUtc: null,
-              actualStudyMinutes: null,
-              scheduledDateLocal: null,
-              scheduledStartSec: null,
-            };
-          }),
-      }));
-
-  const handleUrlBlurOrChange = (nextUrl: string) => {
+  const handleUrlChange = (nextUrl: string) => {
     setUrlInput(nextUrl);
     setErrorMsg(null);
-    const res = validateCourseraUrl(nextUrl);
-    if (res.valid && !titleInput.trim() && res.slug) {
-      setTitleInput(deriveTitleFromCourseraSlug(res.slug));
+    const checked = validateCourseraUrl(nextUrl);
+    if (checked.valid && checked.slug && !titleWasEdited) {
+      setTitleInput(deriveTitleFromCourseraSlug(checked.slug));
     }
   };
 
-  const handlePreviewSchedule = async (overrides = sessionOverrides) => {
+  const handleCurriculumFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
     setErrorMsg(null);
-    setPreviewLoading(true);
+    setReadingFile(true);
     try {
-      const startDt = new Date(`${startDateLocal}T00:00:00`);
-      const windowStart = Math.floor(startDt.getTime() / 1000);
-      const windowEnd = Math.floor(addDays(startDt, 180).getTime() / 1000);
-      const existingBlocks = await listPlanWindow(windowStart, windowEnd);
-      const summary = buildCourseraSchedulePlan({
-        modules: asPreviewModules(),
-        dailyMinutes,
-        preferredTimeLocal: preferredTime,
-        selectedWeekdays,
-        startDateLocal,
-        deadlineDateLocal: deadlineDateLocal.trim() || null,
-        estimatedTotalMinutes,
-        existingBlocks,
-        overridesBySessionIndex: overrides,
-        nowEpochSec: Math.floor(Date.now() / 1000),
-      });
-      setProposal(summary);
-      setScheduleEnabled(true);
+      if (file.size > 2_000_000) throw new Error('Curriculum files must be 2 MB or smaller.');
+      const parsed = parseCourseraCurriculumImport(file.name, await file.text());
+      setModules(parsed.modules.map((module) => ({
+        id: makeId('mod'),
+        title: module.title,
+        lessons: module.lessons.map((lesson) => ({
+          id: makeId('les'),
+          title: lesson.title,
+          lessonType: lesson.lessonType,
+          estimatedMinutes: lesson.estimatedMinutes == null ? '' : String(lesson.estimatedMinutes),
+          externalUrl: lesson.externalUrl ?? '',
+        })),
+      })));
+      setCurriculumFileName(file.name);
     } catch (err) {
       setErrorMsg(toUserFriendlyError(err));
     } finally {
-      setPreviewLoading(false);
+      setReadingFile(false);
+      event.currentTarget.value = '';
     }
+  };
+
+  const addModule = () => {
+    setModules((previous) => [
+      ...previous,
+      {
+        id: makeId('mod'),
+        title: 'Module ' + String(previous.length + 1).padStart(2, '0'),
+        lessons: [],
+      },
+    ]);
+    setCurriculumFileName(null);
+  };
+
+  const updateModule = (moduleId: string, patch: Partial<DraftModule>) => {
+    setModules((previous) => previous.map((module) => module.id === moduleId ? { ...module, ...patch } : module));
+    setCurriculumFileName(null);
+  };
+
+  const addLesson = (moduleId: string) => {
+    setModules((previous) => previous.map((module) => module.id === moduleId
+      ? {
+          ...module,
+          lessons: [...module.lessons, {
+            id: makeId('les'),
+            title: '',
+            lessonType: 'video',
+            estimatedMinutes: '',
+            externalUrl: '',
+          }],
+        }
+      : module));
+    setCurriculumFileName(null);
+  };
+
+  const updateLesson = (moduleId: string, lessonId: string, patch: Partial<DraftLesson>) => {
+    setModules((previous) => previous.map((module) => module.id === moduleId
+      ? { ...module, lessons: module.lessons.map((lesson) => lesson.id === lessonId ? { ...lesson, ...patch } : lesson) }
+      : module));
+    setCurriculumFileName(null);
   };
 
   const handleSave = async () => {
@@ -178,30 +179,24 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
       return;
     }
     if (duplicateCourse) {
-      setErrorMsg(`This Coursera course is already in ME. (${duplicateCourse.title}).`);
+      setErrorMsg('This course is already in your ME library: ' + duplicateCourse.title + '.');
       return;
     }
     if (!titleInput.trim()) {
-      setErrorMsg('Enter the Coursera course title.');
+      setErrorMsg('Enter the course title.');
       return;
     }
 
-    // Validate optional lesson URLs before saving
-    for (const m of modules) {
-      for (const l of m.lessons) {
-        if (l.title.trim() && l.externalUrl.trim()) {
-          const check = validateCourseraUrl(l.externalUrl, { requireCoursePath: false });
-          if (!check.valid) {
-            setErrorMsg(`Lesson "${l.title}": ${check.reason}`);
+    for (const module of modules) {
+      for (const lesson of module.lessons) {
+        if (lesson.title.trim() && lesson.externalUrl.trim()) {
+          const checked = validateCourseraUrl(lesson.externalUrl, { requireCoursePath: false });
+          if (!checked.valid) {
+            setErrorMsg('Lesson "' + lesson.title + '": ' + checked.reason);
             return;
           }
         }
       }
-    }
-
-    if (scheduleEnabled && proposal && proposal.sessions.some((s) => s.conflicts.length > 0)) {
-      setErrorMsg('Resolve or adjust conflicting schedule slots before saving, or save without a schedule first.');
-      return;
     }
 
     setSaving(true);
@@ -212,60 +207,28 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
         instructor: instructorInput.trim() || null,
         description: descriptionInput.trim() || null,
         estimatedTotalMinutes,
-        dailyMinutes,
-        preferredTimeLocal: preferredTime,
-        selectedWeekdays,
-        startDateLocal,
-        deadlineDateLocal: deadlineDateLocal.trim() || null,
+        dailyMinutes: 45,
+        preferredTimeLocal: '19:00',
+        selectedWeekdays: [1, 2, 3, 4, 5],
+        startDateLocal: todayLocal,
         initialModules: modules
-          .filter((m) => m.title.trim())
-          .map((m) => ({
-            title: m.title.trim(),
-            lessons: m.lessons
-              .filter((l) => l.title.trim())
-              .map((l) => {
-                const est = Number.parseInt(l.estimatedMinutes, 10);
+          .filter((module) => module.title.trim())
+          .map((module) => ({
+            title: module.title.trim(),
+            lessons: module.lessons
+              .filter((lesson) => lesson.title.trim())
+              .map((lesson) => {
+                const minutes = Number.parseInt(lesson.estimatedMinutes, 10);
                 return {
-                  title: l.title.trim(),
-                  lessonType: l.lessonType,
-                  estimatedMinutes: Number.isFinite(est) && est > 0 ? est : null,
-                  externalUrl: l.externalUrl.trim() || null,
+                  title: lesson.title.trim(),
+                  lessonType: lesson.lessonType,
+                  estimatedMinutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null,
+                  externalUrl: lesson.externalUrl.trim() || null,
                 };
               }),
           })),
       });
-
-      if (scheduleEnabled && proposal && proposal.sessions.length > 0) {
-        // Re-map draft lesson IDs to persisted lesson IDs in flat curriculum order
-        const persistedLessons = created.modules.flatMap((m) => m.lessons);
-        const draftLessons = modules.flatMap((m) => m.lessons.filter((l) => l.title.trim()));
-        const draftToPersisted = new Map<string, string>();
-        draftLessons.forEach((dl, idx) => {
-          const pl = persistedLessons[idx];
-          if (pl) draftToPersisted.set(dl.id, pl.id);
-        });
-
-        const scheduled = await confirmCourseraSchedule({
-          courseId: created.id,
-          dailyMinutes,
-          preferredTimeLocal: preferredTime,
-          selectedWeekdays,
-          startDateLocal,
-          deadlineDateLocal: deadlineDateLocal.trim() || null,
-          sessions: proposal.sessions.map((s) => ({
-            sessionNumber: s.sessionNumber,
-            lessonIds: s.lessonIds.map((id) => draftToPersisted.get(id) ?? id),
-            lessonTitles: [...s.lessonTitles],
-            startSec: s.startSec,
-            endSec: s.endSec,
-            scheduledDateLocal: s.scheduledDateLocal,
-            durationMinutes: s.durationMinutes,
-          })),
-        });
-        onCreated(scheduled);
-      } else {
-        onCreated(created);
-      }
+      onCreated(created);
     } catch (err) {
       setErrorMsg(toUserFriendlyError(err));
     } finally {
@@ -273,667 +236,268 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     }
   };
 
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    minWidth: 0,
+    boxSizing: 'border-box',
+    padding: '11px 13px',
+    borderRadius: '10px',
+    border: '1px solid var(--border-hairline)',
+    background: 'var(--surface-sunken)',
+    color: 'var(--ink-primary)',
+    font: 'inherit',
+    fontSize: '0.92rem',
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      <div
-        className="type-caption"
-        style={{
-          padding: '10px 12px',
-          borderRadius: '10px',
-          background: 'var(--surface-sunken)',
-          border: '1px solid var(--border-hairline)',
-          color: 'var(--ink-secondary)',
-          lineHeight: 1.45,
-        }}
-      >
-        External companion — course details, modules, and progress are entered by you and stored locally.
-        Clicking Open launches Coursera in your browser without automated sign-in or scraping.
+    <div className="me-coursera-import">
+      <div className="me-coursera-import-intro">
+        <div className="me-coursera-step">COURSE COMPANION <span>·</span> 01 / 02</div>
+        <h3>Add your Coursera course</h3>
+        <p>Keep your course structure, study progress and ME. schedule together. Your Coursera account stays in your browser.</p>
       </div>
 
-      {/* Course URL */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        <label className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-          Coursera course URL *
-        </label>
-        <input
-          type="url"
-          data-testid="coursera-url-input"
-          value={urlInput}
-          onChange={(e) => handleUrlBlurOrChange(e.target.value)}
-          placeholder="https://www.coursera.org/learn/machine-learning"
-          style={{
-            padding: '10px 12px',
-            borderRadius: '10px',
-            border: '1px solid var(--border-strong)',
-            background: 'var(--surface-sunken)',
-            color: 'var(--ink-primary)',
-            fontSize: '0.9rem',
-          }}
-        />
-        {urlInput.trim() && !urlCheck.valid && (
-          <span className="type-caption" style={{ color: 'var(--accent-action)', fontWeight: 600 }}>
-            {urlCheck.reason}
-          </span>
-        )}
-        {duplicateCourse && (
-          <span className="type-caption" style={{ color: 'var(--accent-action)', fontWeight: 600 }}>
-            Already imported: {duplicateCourse.title}
-          </span>
-        )}
-      </div>
-
-      {/* Title + Instructor */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          <label className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-            Course title *
-          </label>
-          <input
-            type="text"
-            data-testid="coursera-title-input"
-            value={titleInput}
-            onChange={(e) => setTitleInput(e.target.value)}
-            placeholder="e.g. Machine Learning Specialization"
-            style={{
-              padding: '9px 12px',
-              borderRadius: '10px',
-              border: '1px solid var(--border-hairline)',
-              background: 'var(--surface-sunken)',
-              color: 'var(--ink-primary)',
-              fontSize: '0.88rem',
-            }}
-          />
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          <label className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-            Instructor (optional)
-          </label>
-          <input
-            type="text"
-            value={instructorInput}
-            onChange={(e) => setInstructorInput(e.target.value)}
-            placeholder="e.g. Andrew Ng"
-            style={{
-              padding: '9px 12px',
-              borderRadius: '10px',
-              border: '1px solid var(--border-hairline)',
-              background: 'var(--surface-sunken)',
-              color: 'var(--ink-primary)',
-              fontSize: '0.88rem',
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Description + Estimated hours */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          <label className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-            Notes / description (optional)
-          </label>
-          <input
-            type="text"
-            value={descriptionInput}
-            onChange={(e) => setDescriptionInput(e.target.value)}
-            placeholder="Core goal or focus notes"
-            style={{
-              padding: '9px 12px',
-              borderRadius: '10px',
-              border: '1px solid var(--border-hairline)',
-              background: 'var(--surface-sunken)',
-              color: 'var(--ink-primary)',
-              fontSize: '0.88rem',
-            }}
-          />
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          <label className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
-            Est. total hours (optional)
-          </label>
-          <input
-            type="number"
-            min="0.5"
-            max="500"
-            step="0.5"
-            value={estHoursInput}
-            onChange={(e) => setEstHoursInput(e.target.value)}
-            placeholder="e.g. 12"
-            style={{
-              padding: '9px 12px',
-              borderRadius: '10px',
-              border: '1px solid var(--border-hairline)',
-              background: 'var(--surface-sunken)',
-              color: 'var(--ink-primary)',
-              fontSize: '0.88rem',
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Initial Curriculum (optional) */}
-      <div
-        style={{
-          padding: '12px',
-          borderRadius: '12px',
-          background: 'var(--surface-sunken)',
-          border: '1px solid var(--border-hairline)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
-            CURRICULUM STRUCTURE (optional — can be edited anytime)
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              setModules((prev) => [
-                ...prev,
-                {
-                  id: `mod_${Date.now()}_${prev.length + 1}`,
-                  title: `Module ${String(prev.length + 1).padStart(2, '0')}`,
-                  lessons: [],
-                },
-              ])
-            }
-            className="type-caption"
-            style={{
-              border: '1px solid var(--border-hairline)',
-              background: 'var(--surface-elevated)',
-              color: 'var(--accent-learn)',
-              borderRadius: '8px',
-              padding: '4px 10px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            + Add Module
-          </button>
-        </div>
-
-        {modules.map((mod, mIdx) => (
-          <div
-            key={mod.id}
-            style={{
-              padding: '10px',
-              borderRadius: '10px',
-              background: 'var(--surface-elevated)',
-              border: '1px solid var(--border-hairline)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-            }}
-          >
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              <input
-                type="text"
-                value={mod.title}
-                onChange={(e) =>
-                  setModules((prev) =>
-                    prev.map((item) => (item.id === mod.id ? { ...item, title: e.target.value } : item))
-                  )
-                }
-                placeholder={`Module ${String(mIdx + 1).padStart(2, '0')} title`}
-                style={{
-                  flex: 1,
-                  padding: '6px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-hairline)',
-                  background: 'var(--surface-sunken)',
-                  color: 'var(--ink-primary)',
-                  fontSize: '0.84rem',
-                  fontWeight: 600,
-                }}
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  setModules((prev) =>
-                    prev.map((item) =>
-                      item.id === mod.id
-                        ? {
-                            ...item,
-                            lessons: [
-                              ...item.lessons,
-                              {
-                                id: `les_${Date.now()}_${item.lessons.length + 1}`,
-                                title: '',
-                                lessonType: 'video',
-                                estimatedMinutes: '',
-                                externalUrl: '',
-                              },
-                            ],
-                          }
-                        : item
-                    )
-                  )
-                }
-                className="type-caption"
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'var(--accent-learn)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                + Lesson
-              </button>
-              {modules.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setModules((prev) => prev.filter((item) => item.id !== mod.id))}
-                  className="type-caption"
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    color: 'var(--ink-muted)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Remove
-                </button>
-              )}
+      <section className="me-coursera-panel">
+        <div className="me-coursera-panel-heading">
+          <div>
+            <span className="me-coursera-section-number">01</span>
+            <div>
+              <h4>Course details</h4>
+              <p>Paste a course or lecture link. ME. will normalize it to the course page.</p>
             </div>
-
-            {mod.lessons.map((les) => (
-              <div
-                key={les.id}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '2fr 100px 68px auto',
-                  gap: '6px',
-                  alignItems: 'center',
-                }}
-              >
-                <input
-                  type="text"
-                  value={les.title}
-                  onChange={(e) =>
-                    setModules((prev) =>
-                      prev.map((m) =>
-                        m.id === mod.id
-                          ? {
-                              ...m,
-                              lessons: m.lessons.map((l) =>
-                                l.id === les.id ? { ...l, title: e.target.value } : l
-                              ),
-                            }
-                          : m
-                      )
-                    )
-                  }
-                  placeholder="Lesson title"
-                  style={{
-                    padding: '6px 9px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-hairline)',
-                    background: 'var(--surface-sunken)',
-                    color: 'var(--ink-primary)',
-                    fontSize: '0.82rem',
-                  }}
-                />
-                <select
-                  value={les.lessonType}
-                  onChange={(e) =>
-                    setModules((prev) =>
-                      prev.map((m) =>
-                        m.id === mod.id
-                          ? {
-                              ...m,
-                              lessons: m.lessons.map((l) =>
-                                l.id === les.id
-                                  ? { ...l, lessonType: e.target.value as CourseraLessonType }
-                                  : l
-                              ),
-                            }
-                          : m
-                      )
-                    )
-                  }
-                  style={{
-                    padding: '6px 8px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-hairline)',
-                    background: 'var(--surface-sunken)',
-                    color: 'var(--ink-primary)',
-                    fontSize: '0.8rem',
-                  }}
-                >
-                  {LESSON_TYPES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  max="600"
-                  value={les.estimatedMinutes}
-                  onChange={(e) =>
-                    setModules((prev) =>
-                      prev.map((m) =>
-                        m.id === mod.id
-                          ? {
-                              ...m,
-                              lessons: m.lessons.map((l) =>
-                                l.id === les.id ? { ...l, estimatedMinutes: e.target.value } : l
-                              ),
-                            }
-                          : m
-                      )
-                    )
-                  }
-                  placeholder="Min"
-                  style={{
-                    padding: '6px 8px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-hairline)',
-                    background: 'var(--surface-sunken)',
-                    color: 'var(--ink-primary)',
-                    fontSize: '0.8rem',
-                  }}
-                />
-                <button
-                  type="button"
-                  aria-label="Remove lesson"
-                  onClick={() =>
-                    setModules((prev) =>
-                      prev.map((m) =>
-                        m.id === mod.id
-                          ? { ...m, lessons: m.lessons.filter((l) => l.id !== les.id) }
-                          : m
-                      )
-                    )
-                  }
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    color: 'var(--ink-muted)',
-                    cursor: 'pointer',
-                    fontSize: '0.85rem',
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
           </div>
-        ))}
-      </div>
-
-      {/* Study Plan Integration (optional preview + confirm before saving) */}
-      <div
-        style={{
-          padding: '12px',
-          borderRadius: '12px',
-          background: 'var(--surface-sunken)',
-          border: '1px solid var(--border-hairline)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-          <span className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
-            PLAN SCHEDULE (connects with ME. Plan & Today)
-          </span>
-          <button
-            type="button"
-            disabled={previewLoading}
-            onClick={() => void handlePreviewSchedule()}
-            className="type-caption"
-            style={{
-              border: '1px solid var(--accent-learn)',
-              background: 'transparent',
-              color: 'var(--accent-learn)',
-              borderRadius: '8px',
-              padding: '4px 10px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            {previewLoading ? 'Checking Plan…' : proposal ? 'Refresh Preview' : 'Preview Schedule'}
-          </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px' }}>
-          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            Daily min
+        <label className="me-coursera-field">
+          <span>Coursera URL <b>*</b></span>
+          <input
+            type="url"
+            data-testid="coursera-url-input"
+            value={urlInput}
+            onChange={(event) => handleUrlChange(event.target.value)}
+            placeholder="https://www.coursera.org/learn/course-name"
+            style={inputStyle}
+          />
+          {urlInput.trim() && !urlCheck.valid && <small className="me-coursera-error">{urlCheck.reason}</small>}
+          {urlCheck.valid && <small className="me-coursera-hint">Course link recognized · {urlCheck.canonicalUrl}</small>}
+          {duplicateCourse && <small className="me-coursera-error">Already in your library: {duplicateCourse.title}</small>}
+        </label>
+
+        <div className="me-coursera-form-grid">
+          <label className="me-coursera-field">
+            <span>Course title <b>*</b></span>
+            <input
+              type="text"
+              data-testid="coursera-title-input"
+              value={titleInput}
+              onChange={(event) => {
+                setTitleInput(event.target.value);
+                setTitleWasEdited(true);
+              }}
+              placeholder="e.g. Machine Learning Specialization"
+              style={inputStyle}
+            />
+          </label>
+          <label className="me-coursera-field">
+            <span>Instructor <em>Optional</em></span>
+            <input
+              type="text"
+              value={instructorInput}
+              onChange={(event) => setInstructorInput(event.target.value)}
+              placeholder="e.g. Andrew Ng"
+              style={inputStyle}
+            />
+          </label>
+          <label className="me-coursera-field me-coursera-field-wide">
+            <span>Notes <em>Optional</em></span>
+            <input
+              type="text"
+              value={descriptionInput}
+              onChange={(event) => setDescriptionInput(event.target.value)}
+              placeholder="What do you want to achieve with this course?"
+              style={inputStyle}
+            />
+          </label>
+          <label className="me-coursera-field">
+            <span>Estimated course hours <em>Optional</em></span>
             <input
               type="number"
-              min="15"
-              max="360"
-              value={dailyMinutes}
-              onChange={(e) => {
-                setDailyMinutes(Math.max(15, Math.min(360, Number(e.target.value) || 45)));
-                setProposal(null);
-              }}
-              style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
-            />
-          </label>
-          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            Time
-            <input
-              type="time"
-              value={preferredTime}
-              onChange={(e) => {
-                setPreferredTime(e.target.value);
-                setProposal(null);
-              }}
-              style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
-            />
-          </label>
-          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            Start date
-            <input
-              type="date"
-              value={startDateLocal}
-              onChange={(e) => {
-                setStartDateLocal(e.target.value);
-                setProposal(null);
-              }}
-              style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
-            />
-          </label>
-          <label className="type-caption" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            Deadline (opt.)
-            <input
-              type="date"
-              value={deadlineDateLocal}
-              onChange={(e) => {
-                setDeadlineDateLocal(e.target.value);
-                setProposal(null);
-              }}
-              style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
+              min="0.5"
+              max="500"
+              step="0.5"
+              value={estHoursInput}
+              onChange={(event) => setEstHoursInput(event.target.value)}
+              placeholder="e.g. 24"
+              style={inputStyle}
             />
           </label>
         </div>
+      </section>
 
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-          {WEEKDAYS.map((wd) => {
-            const active = selectedWeekdays.includes(wd.index);
-            return (
-              <button
-                key={wd.index}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  setSelectedWeekdays((prev) =>
-                    prev.includes(wd.index)
-                      ? prev.length > 1
-                        ? prev.filter((x) => x !== wd.index)
-                        : prev
-                      : [...prev, wd.index]
-                  );
-                  setProposal(null);
-                }}
-                className="type-caption"
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: '8px',
-                  border: active ? '1px solid var(--accent-learn)' : '1px solid var(--border-hairline)',
-                  background: active ? 'var(--notif-tint-cobalt)' : 'var(--surface-elevated)',
-                  color: active ? 'var(--accent-learn)' : 'var(--ink-secondary)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                {wd.short}
-              </button>
-            );
-          })}
-        </div>
-
-        {proposal && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-hairline)' }}>
-            <div className="type-caption" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', color: 'var(--ink-secondary)' }}>
-              <span>
-                {proposal.requiredSessionsCount} sessions · {proposal.totalEstimatedMinutes}m total · {proposal.weeklyMinutes}m/wk
-              </span>
-              {proposal.estimatedCompletionDateLocal && (
-                <span>
-                  Est. finish {proposal.estimatedCompletionDateLocal}
-                  {proposal.deadlineFit === 'exceeds_deadline' ? ' (after target deadline)' : ''}
-                </span>
-              )}
+      <section className="me-coursera-panel">
+        <div className="me-coursera-panel-heading">
+          <div>
+            <span className="me-coursera-section-number">02</span>
+            <div>
+              <h4>Course curriculum</h4>
+              <p>Import every module at once from a CSV or JSON outline, or build the structure here.</p>
             </div>
+          </div>
+          <div className="me-coursera-actions">
+            <input
+              ref={curriculumFileRef}
+              type="file"
+              accept=".csv,.json,text/csv,application/json"
+              onChange={(event) => void handleCurriculumFile(event)}
+              style={{ display: 'none' }}
+            />
+            <MeButton variant="secondary" size="sm" disabled={readingFile} onClick={() => curriculumFileRef.current?.click()}>
+              {readingFile ? 'Reading file…' : 'Import outline'}
+            </MeButton>
+            <MeButton variant="learn" size="sm" onClick={addModule}>Add module</MeButton>
+          </div>
+        </div>
 
-            {proposal.sessions.slice(0, 6).map((s, idx) => (
-              <div
-                key={s.id}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: '8px',
-                  background: 'var(--surface-elevated)',
-                  border: s.conflicts.length > 0 ? '1px solid var(--me-vermilion)' : '1px solid var(--border-hairline)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span className="type-caption" style={{ fontWeight: 700 }}>
-                    Session {String(s.sessionNumber).padStart(2, '0')} · {s.lessonTitles.join(', ')} ({s.durationMinutes}m)
-                  </span>
-                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                    <input
-                      type="date"
-                      value={s.scheduledDateLocal}
-                      onChange={(e) => {
-                        const nextOverrides = {
-                          ...sessionOverrides,
-                          [idx]: { ...sessionOverrides[idx], dateLocal: e.target.value },
-                        };
-                        setSessionOverrides(nextOverrides);
-                        void handlePreviewSchedule(nextOverrides);
-                      }}
-                      style={{ fontSize: '0.76rem', padding: '3px 6px', borderRadius: '6px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
-                    />
-                    <input
-                      type="time"
-                      value={s.preferredTimeLocal}
-                      onChange={(e) => {
-                        const nextOverrides = {
-                          ...sessionOverrides,
-                          [idx]: { ...sessionOverrides[idx], timeLocal: e.target.value },
-                        };
-                        setSessionOverrides(nextOverrides);
-                        void handlePreviewSchedule(nextOverrides);
-                      }}
-                      style={{ fontSize: '0.76rem', padding: '3px 6px', borderRadius: '6px', border: '1px solid var(--border-hairline)', background: 'var(--surface-sunken)', color: 'var(--ink-primary)' }}
-                    />
-                  </div>
+        <div className="me-coursera-import-summary">
+          <div>
+            <strong>{modules.length}</strong>
+            <span>{modules.length === 1 ? 'module' : 'modules'}</span>
+          </div>
+          <div>
+            <strong>{lessonCount}</strong>
+            <span>{lessonCount === 1 ? 'lesson' : 'lessons'}</span>
+          </div>
+          {curriculumFileName && <small>Imported from {curriculumFileName}</small>}
+        </div>
+
+        {modules.length === 0 ? (
+          <div className="me-coursera-empty">
+            <div className="me-coursera-empty-mark">＋</div>
+            <strong>No curriculum added yet</strong>
+            <p>Import a CSV/JSON outline to create all modules and lessons in one step. You can also add them individually.</p>
+            <div className="me-coursera-actions">
+              <MeButton variant="learn" size="sm" onClick={() => curriculumFileRef.current?.click()}>Choose curriculum file</MeButton>
+              <button type="button" className="me-coursera-text-button" onClick={downloadCurriculumTemplate}>Download CSV template</button>
+            </div>
+          </div>
+        ) : (
+          <div className="me-coursera-draft-modules">
+            {modules.map((module, moduleIndex) => (
+              <article className="me-coursera-draft-module" key={module.id}>
+                <div className="me-coursera-draft-module-heading">
+                  <span>{String(moduleIndex + 1).padStart(2, '0')}</span>
+                  <input
+                    aria-label={'Module ' + (moduleIndex + 1) + ' title'}
+                    value={module.title}
+                    onChange={(event) => updateModule(module.id, { title: event.target.value })}
+                    placeholder="Module title"
+                    style={inputStyle}
+                  />
+                  <small>{module.lessons.filter((lesson) => lesson.title.trim()).length} lessons</small>
+                  <button
+                    type="button"
+                    className="me-coursera-icon-button"
+                    aria-label="Move module up"
+                    disabled={moduleIndex === 0}
+                    onClick={() => setModules((previous) => {
+                      const next = [...previous];
+                      [next[moduleIndex - 1], next[moduleIndex]] = [next[moduleIndex], next[moduleIndex - 1]];
+                      return next;
+                    })}
+                  >↑</button>
+                  <button
+                    type="button"
+                    className="me-coursera-icon-button"
+                    aria-label="Move module down"
+                    disabled={moduleIndex === modules.length - 1}
+                    onClick={() => setModules((previous) => {
+                      const next = [...previous];
+                      [next[moduleIndex + 1], next[moduleIndex]] = [next[moduleIndex], next[moduleIndex + 1]];
+                      return next;
+                    })}
+                  >↓</button>
+                  <button
+                    type="button"
+                    className="me-coursera-remove-button"
+                    onClick={() => setModules((previous) => previous.filter((item) => item.id !== module.id))}
+                  >Remove</button>
                 </div>
-                {s.conflicts.length > 0 && (
-                  <div className="type-caption" style={{ color: 'var(--me-vermilion)', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span>Overlaps: {s.conflicts.map((c) => c.title).join(', ')}</span>
-                    {s.suggestedAlternativeTimes.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => {
-                          const nextOverrides = {
-                            ...sessionOverrides,
-                            [idx]: { ...sessionOverrides[idx], timeLocal: t },
-                          };
-                          setSessionOverrides(nextOverrides);
-                          void handlePreviewSchedule(nextOverrides);
-                        }}
-                        style={{
-                          padding: '2px 7px',
-                          borderRadius: '6px',
-                          border: '1px solid var(--accent-learn)',
-                          background: 'transparent',
-                          color: 'var(--accent-learn)',
-                          cursor: 'pointer',
-                          fontSize: '0.74rem',
-                        }}
-                      >
-                        Use {t}
-                      </button>
-                    ))}
+
+                {module.lessons.map((lesson, lessonIndex) => (
+                  <div className="me-coursera-draft-lesson" key={lesson.id}>
+                    <span>{String(lessonIndex + 1).padStart(2, '0')}</span>
+                    <input
+                      aria-label="Lesson title"
+                      value={lesson.title}
+                      onChange={(event) => updateLesson(module.id, lesson.id, { title: event.target.value })}
+                      placeholder="Lesson title"
+                      style={inputStyle}
+                    />
+                    <select
+                      aria-label="Lesson type"
+                      value={lesson.lessonType}
+                      onChange={(event) => updateLesson(module.id, lesson.id, { lessonType: event.target.value as CourseraLessonType })}
+                      style={inputStyle}
+                    >
+                      {LESSON_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
+                    </select>
+                    <input
+                      aria-label="Estimated lesson minutes"
+                      type="number"
+                      min="1"
+                      max="600"
+                      value={lesson.estimatedMinutes}
+                      onChange={(event) => updateLesson(module.id, lesson.id, { estimatedMinutes: event.target.value })}
+                      placeholder="Min"
+                      style={inputStyle}
+                    />
+                    <input
+                      aria-label="Coursera lesson URL"
+                      type="url"
+                      value={lesson.externalUrl}
+                      onChange={(event) => updateLesson(module.id, lesson.id, { externalUrl: event.target.value })}
+                      placeholder="Lesson URL (optional)"
+                      style={inputStyle}
+                    />
+                    <button
+                      type="button"
+                      className="me-coursera-icon-button"
+                      aria-label="Remove lesson"
+                      onClick={() => updateModule(module.id, { lessons: module.lessons.filter((item) => item.id !== lesson.id) })}
+                    >×</button>
                   </div>
-                )}
-              </div>
+                ))}
+
+                <button type="button" className="me-coursera-add-lesson" onClick={() => addLesson(module.id)}>
+                  + Add lesson to this module
+                </button>
+              </article>
             ))}
-            {proposal.sessions.length > 6 && (
-              <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>
-                +{proposal.sessions.length - 6} more sessions in sequence
-              </span>
-            )}
+            <div className="me-coursera-import-footer-note">
+              <button type="button" className="me-coursera-text-button" onClick={downloadCurriculumTemplate}>Download CSV template</button>
+              <span>Imported titles and durations can be edited before saving.</span>
+            </div>
           </div>
         )}
+      </section>
+
+      <div className="me-coursera-plan-note">
+        <strong>Next: build your study plan</strong>
+        <span>After saving, open Learning Schedule to choose study days, time, daily duration and a target completion date. ME. will check conflicts before adding anything to Plan.</span>
       </div>
 
-      {errorMsg && (
-        <div
-          role="alert"
-          className="type-caption"
-          style={{
-            padding: '10px 12px',
-            borderRadius: '10px',
-            background: 'rgba(255, 89, 52, 0.12)',
-            color: 'var(--me-vermilion)',
-            fontWeight: 600,
-          }}
-        >
-          {errorMsg}
-        </div>
-      )}
+      {errorMsg && <div role="alert" className="me-coursera-error-box">{errorMsg}</div>}
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '6px' }}>
-        <MeButton variant="secondary" size="md" onClick={onCancel}>
-          Cancel
-        </MeButton>
-        {scheduleEnabled && proposal && proposal.sessions.length > 0 && (
-          <MeButton
-            variant="secondary"
-            size="md"
-            disabled={saving}
-            onClick={() => {
-              setScheduleEnabled(false);
-              setProposal(null);
-            }}
-          >
-            Clear Schedule
-          </MeButton>
-        )}
+      <div className="me-coursera-import-footer">
+        <MeButton variant="secondary" size="md" onClick={onCancel}>Cancel</MeButton>
         <MeButton
           variant="learn"
           size="md"
           data-testid="coursera-save-course-btn"
-          disabled={saving || !urlCheck.valid || Boolean(duplicateCourse) || !titleInput.trim()}
+          disabled={saving || readingFile || !urlCheck.valid || Boolean(duplicateCourse) || !titleInput.trim()}
           onClick={() => void handleSave()}
         >
-          {saving
-            ? 'Saving…'
-            : scheduleEnabled && proposal && proposal.sessions.length > 0
-              ? 'Confirm Schedule & Save Course'
-              : 'Save Coursera Course'}
+          {saving ? 'Saving course…' : 'Add course to ME.'}
         </MeButton>
       </div>
     </div>
