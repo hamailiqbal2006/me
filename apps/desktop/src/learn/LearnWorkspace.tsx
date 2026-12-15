@@ -719,6 +719,24 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                   );
                 })}
 
+
+              </div>
+            </div>
+
+            {filteredCourses.length === 0 && filteredCourseraCourses.length === 0 ? (
+              <div
+                style={{
+                  padding: '22px',
+                  borderRadius: 'var(--radius-secondary)',
+                  background: 'var(--surface-elevated)',
+                  color: 'var(--ink-muted)',
+                  fontSize: '0.9rem',
+                }}
+              >
+                No courses in this tab.
+              </div>
+            ) : (
+              <div className="me-learn-course-grid">
                 {filteredCourseraCourses.map((cc) => (
                   <div
                     key={cc.id}
@@ -804,23 +822,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                     </div>
                   </div>
                 ))}
-              </div>
-            </div>
-
-            {filteredCourses.length === 0 && filteredCourseraCourses.length === 0 ? (
-              <div
-                style={{
-                  padding: '22px',
-                  borderRadius: 'var(--radius-secondary)',
-                  background: 'var(--surface-elevated)',
-                  color: 'var(--ink-muted)',
-                  fontSize: '0.9rem',
-                }}
-              >
-                No courses in this tab.
-              </div>
-            ) : (
-              <div className="me-learn-course-grid">
                 {filteredCourses.map((c) => {
                   const isRepair = needsCourseRepair(c);
                   const slot=courseDashboardSlot(c,clockNow);
