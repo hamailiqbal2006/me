@@ -79,6 +79,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
   const [descriptionInput, setDescriptionInput] = useState('');
   const [estHoursInput, setEstHoursInput] = useState('');
   const [modules, setModules] = useState<DraftModule[]>([]);
+  const [expandedDraftModules, setExpandedDraftModules] = useState<Record<string, boolean>>({});
   const [curriculumFileName, setCurriculumFileName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [readingFile, setReadingFile] = useState(false);
@@ -101,6 +102,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     if (!knownSnapshot) {
       if (autoLoadedCatalogKeyRef.current && curriculumFileName === 'Verified course outline') {
         setModules([]);
+        setExpandedDraftModules({});
         setCurriculumFileName(null);
       }
       autoLoadedCatalogKeyRef.current = null;
@@ -121,6 +123,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
           externalUrl: lesson.externalUrl ?? '',
         })),
       })));
+      setExpandedDraftModules({});
       setCurriculumFileName('Verified course outline');
     }
     if (!titleWasEdited) setTitleInput(knownSnapshot.title);
@@ -165,6 +168,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
           externalUrl: lesson.externalUrl ?? '',
         })),
       })));
+      setExpandedDraftModules({});
       setCurriculumFileName(file.name);
     } catch (err) {
       setErrorMsg(toUserFriendlyError(err));
@@ -175,14 +179,16 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
   };
 
   const addModule = () => {
+    const moduleId = makeId('mod');
     setModules((previous) => [
       ...previous,
       {
-        id: makeId('mod'),
+        id: moduleId,
         title: 'Module ' + String(previous.length + 1).padStart(2, '0'),
         lessons: [],
       },
     ]);
+    setExpandedDraftModules((previous) => ({ ...previous, [moduleId]: true }));
     setCurriculumFileName(null);
   };
 
@@ -296,7 +302,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
       <div className="me-coursera-import-intro">
         <div className="me-coursera-step">COURSE COMPANION <span>·</span> 01 / 02</div>
         <h3>Add your Coursera course</h3>
-        <p>Add the course once, then study in Coursera inside ME. Coursera keeps its own videos, modules and completion status; ME keeps your study plan and optional personal progress.</p>
+        <p>Connect the course once. ME organises the curriculum and daily study plan; Coursera remains responsible for course access and playback.</p>
       </div>
 
       <section className="me-coursera-panel">
@@ -305,7 +311,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             <span className="me-coursera-section-number">01</span>
             <div>
               <h4>Course details</h4>
-              <p>Paste a course or lecture link. ME. will normalize it to the course page.</p>
+              <p>Paste the course link or any lecture link from the course.</p>
             </div>
           </div>
         </div>
@@ -350,29 +356,34 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
               style={inputStyle}
             />
           </label>
-          <label className="me-coursera-field me-coursera-field-wide">
-            <span>Notes <em>Optional</em></span>
-            <input
-              type="text"
-              value={descriptionInput}
-              onChange={(event) => setDescriptionInput(event.target.value)}
-              placeholder="What do you want to achieve with this course?"
-              style={inputStyle}
-            />
-          </label>
-          <label className="me-coursera-field">
-            <span>Estimated course hours <em>Optional</em></span>
-            <input
-              type="number"
-              min="0.5"
-              max="500"
-              step="0.5"
-              value={estHoursInput}
-              onChange={(event) => setEstHoursInput(event.target.value)}
-              placeholder="e.g. 24"
-              style={inputStyle}
-            />
-          </label>
+          <details className="me-coursera-optional-fields">
+            <summary>Optional course details</summary>
+            <div className="me-coursera-form-grid">
+              <label className="me-coursera-field me-coursera-field-wide">
+                <span>Notes</span>
+                <input
+                  type="text"
+                  value={descriptionInput}
+                  onChange={(event) => setDescriptionInput(event.target.value)}
+                  placeholder="What do you want to achieve with this course?"
+                  style={inputStyle}
+                />
+              </label>
+              <label className="me-coursera-field">
+                <span>Estimated course hours</span>
+                <input
+                  type="number"
+                  min="0.5"
+                  max="500"
+                  step="0.5"
+                  value={estHoursInput}
+                  onChange={(event) => setEstHoursInput(event.target.value)}
+                  placeholder="e.g. 24"
+                  style={inputStyle}
+                />
+              </label>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -382,7 +393,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             <span className="me-coursera-section-number">02</span>
             <div>
               <h4>Course curriculum</h4>
-              <p>Import all modules and lessons together from a CSV/JSON outline, or build the structure here.</p>
+              <p>Review the outline. Expand a module only when you need to edit its lessons or links.</p>
             </div>
           </div>
           <div className="me-coursera-actions">
@@ -432,6 +443,13 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             {modules.map((module, moduleIndex) => (
               <article className="me-coursera-draft-module" key={module.id}>
                 <div className="me-coursera-draft-module-heading">
+                  <button
+                    type="button"
+                    className="me-coursera-module-toggle"
+                    aria-label={expandedDraftModules[module.id] ? 'Collapse module' : 'Expand module'}
+                    aria-expanded={Boolean(expandedDraftModules[module.id])}
+                    onClick={() => setExpandedDraftModules((previous) => ({ ...previous, [module.id]: !previous[module.id] }))}
+                  >{expandedDraftModules[module.id] ? '−' : '+'}</button>
                   <span>{String(moduleIndex + 1).padStart(2, '0')}</span>
                   <input
                     aria-label={'Module ' + (moduleIndex + 1) + ' title'}
@@ -470,54 +488,61 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
                   >Remove</button>
                 </div>
 
-                {module.lessons.map((lesson, lessonIndex) => (
-                  <div className="me-coursera-draft-lesson" key={lesson.id}>
-                    <span>{String(lessonIndex + 1).padStart(2, '0')}</span>
-                    <input
-                      aria-label="Lesson title"
-                      value={lesson.title}
-                      onChange={(event) => updateLesson(module.id, lesson.id, { title: event.target.value })}
-                      placeholder="Lesson title"
-                      style={inputStyle}
-                    />
-                    <select
-                      aria-label="Lesson type"
-                      value={lesson.lessonType}
-                      onChange={(event) => updateLesson(module.id, lesson.id, { lessonType: event.target.value as CourseraLessonType })}
-                      style={inputStyle}
-                    >
-                      {LESSON_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
-                    </select>
-                    <input
-                      aria-label="Estimated lesson minutes"
-                      type="number"
-                      min="1"
-                      max="600"
-                      value={lesson.estimatedMinutes}
-                      onChange={(event) => updateLesson(module.id, lesson.id, { estimatedMinutes: event.target.value })}
-                      placeholder="Min"
-                      style={inputStyle}
-                    />
-                    <input
-                      aria-label="Coursera lesson URL"
-                      type="url"
-                      value={lesson.externalUrl}
-                      onChange={(event) => updateLesson(module.id, lesson.id, { externalUrl: event.target.value })}
-                      placeholder="Lesson URL (optional)"
-                      style={inputStyle}
-                    />
-                    <button
-                      type="button"
-                      className="me-coursera-icon-button"
-                      aria-label="Remove lesson"
-                      onClick={() => updateModule(module.id, { lessons: module.lessons.filter((item) => item.id !== lesson.id) })}
-                    >×</button>
-                  </div>
-                ))}
+                {expandedDraftModules[module.id] && (
+                  <>
+                    {module.lessons.map((lesson, lessonIndex) => (
+                      <div className="me-coursera-draft-lesson" key={lesson.id}>
+                        <span>{String(lessonIndex + 1).padStart(2, '0')}</span>
+                        <input
+                          aria-label="Lesson title"
+                          value={lesson.title}
+                          onChange={(event) => updateLesson(module.id, lesson.id, { title: event.target.value })}
+                          placeholder="Lesson title"
+                          style={inputStyle}
+                        />
+                        <select
+                          aria-label="Lesson type"
+                          value={lesson.lessonType}
+                          onChange={(event) => updateLesson(module.id, lesson.id, { lessonType: event.target.value as CourseraLessonType })}
+                          style={inputStyle}
+                        >
+                          {LESSON_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
+                        </select>
+                        <input
+                          aria-label="Estimated lesson minutes"
+                          type="number"
+                          min="1"
+                          max="600"
+                          value={lesson.estimatedMinutes}
+                          onChange={(event) => updateLesson(module.id, lesson.id, { estimatedMinutes: event.target.value })}
+                          placeholder="Min"
+                          style={inputStyle}
+                        />
+                        <details className="me-coursera-link-details">
+                          <summary>{lesson.externalUrl.trim() ? 'Link saved' : 'Add link'}</summary>
+                          <input
+                            aria-label="Coursera lesson URL"
+                            type="url"
+                            value={lesson.externalUrl}
+                            onChange={(event) => updateLesson(module.id, lesson.id, { externalUrl: event.target.value })}
+                            placeholder="Paste direct Coursera lesson URL"
+                            style={inputStyle}
+                          />
+                        </details>
+                        <button
+                          type="button"
+                          className="me-coursera-icon-button"
+                          aria-label="Remove lesson"
+                          onClick={() => updateModule(module.id, { lessons: module.lessons.filter((item) => item.id !== lesson.id) })}
+                        >×</button>
+                      </div>
+                    ))}
 
-                <button type="button" className="me-coursera-add-lesson" onClick={() => addLesson(module.id)}>
-                  + Add lesson to this module
-                </button>
+                    <button type="button" className="me-coursera-add-lesson" onClick={() => addLesson(module.id)}>
+                      + Add lesson to this module
+                    </button>
+                  </>
+                )}
               </article>
             ))}
             <div className="me-coursera-import-footer-note">
