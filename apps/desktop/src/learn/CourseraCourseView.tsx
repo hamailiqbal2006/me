@@ -1384,7 +1384,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                     borderRadius: '14px',
                     background: 'var(--surface-elevated)',
                     border: '1px solid var(--border-hairline)',
-                    overflow: 'hidden',
+                    position: 'relative',
+                    overflow: 'visible',
                   }}
                 >
                   {/* Module Header */}
