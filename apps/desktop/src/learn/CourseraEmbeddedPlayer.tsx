@@ -166,7 +166,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
           )}
           <span className="me-coursera-player-status">
             <span className={status === 'ready' ? 'is-ready' : ''} />
-            {status === 'ready' ? 'Connected' : status === 'opening' ? 'Opening' : 'Not connected'}
+            {status === 'ready' ? 'Ready' : status === 'opening' ? 'Opening' : 'Not connected'}
           </span>
           <MeButton variant="secondary" size="sm" onClick={onOpenExternal}>
             Open in browser ↗
