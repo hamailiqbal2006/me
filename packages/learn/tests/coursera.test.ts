@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { CourseraLessonDto, CourseraModuleDto } from '@me/contracts';
+import type { CourseraLessonDto, CourseraModuleDto, CourseraStudySessionDto } from '@me/contracts';
 import {
   buildCourseraSchedulePlan,
   calculateCourseraProgress,
@@ -8,6 +8,7 @@ import {
   findOverdueCourseraSessions,
   localDateTimeToEpochSec,
   suggestCourseraRecoverySlots,
+  selectCourseraStudySession,
   validateCourseraUrl,
 } from '../src/coursera.ts';
 
@@ -306,6 +307,43 @@ describe('Coursera Companion domain engine', () => {
       ['M2 Graded Lab · Part 3'],
     ]);
     assert.ok(plan.sessions.every((session) => session.durationMinutes <= 60));
+  });
+
+
+  it('selects the current calendar block rather than pinning Today to an old selected lesson', () => {
+    const makeSession = (
+      id: string,
+      date: string,
+      startSec: number,
+      lessonIds: string[],
+      status: 'scheduled' | 'completed' = 'scheduled'
+    ): CourseraStudySessionDto => ({
+      id,
+      courseId: 'c1',
+      planBlockId: `plan-${id}`,
+      sessionNumber: startSec,
+      lessonIds,
+      lessonTitles: lessonIds,
+      scheduledStartSec: startSec,
+      scheduledEndSec: startSec + 1800,
+      scheduledDateLocal: date as CourseraStudySessionDto['scheduledDateLocal'],
+      durationMinutes: 30,
+      actualElapsedSeconds: 0,
+      status,
+      isOverdue: false,
+    });
+
+    const sessions = [
+      makeSession('yesterday', '2026-12-14', 100, ['old-lesson']),
+      makeSession('tomorrow', '2026-12-16', 300, ['future-lesson']),
+      makeSession('today', '2026-12-15', 200, ['today-lesson']),
+      makeSession('completed', '2026-12-15', 50, ['done-lesson'], 'completed'),
+    ];
+
+    assert.equal(selectCourseraStudySession(sessions, '2026-12-15')?.id, 'today');
+    assert.equal(selectCourseraStudySession(sessions, '2026-12-15', 'future-lesson')?.id, 'tomorrow');
+    assert.equal(selectCourseraStudySession(sessions, '2026-12-13')?.id, 'yesterday');
+    assert.equal(selectCourseraStudySession([], '2026-12-15'), null);
   });
 
   it('identifies overdue sessions and suggests recovery slots cleanly', () => {

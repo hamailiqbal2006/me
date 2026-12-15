@@ -12,6 +12,7 @@ import type {
 import {
   buildCourseraSchedulePlan,
   findOverdueCourseraSessions,
+  selectCourseraStudySession,
   suggestCourseraRecoverySlots,
   parseCourseraCurriculumImport,
   getKnownCourseraCourseSnapshot,
@@ -51,6 +52,19 @@ const WEEKDAYS: { index: WeekdayIndex; short: string }[] = [
 const DAY_MINUTE_PRESETS = [15, 30, 45, 60, 90, 120, 180, 240, 360] as const;
 const COURSERA_LOGIN_URL = 'https://www.coursera.org/?authMode=login';
 const COURSERA_MY_LEARNING_URL = 'https://www.coursera.org/my-learning';
+const COURSERA_ACCESS_CONFIRMATION_TTL_MS = 12 * 60 * 60 * 1000;
+const COURSERA_ACCESS_CONFIRMATION_KEY = 'me.coursera.access-confirmed.v1';
+
+function hasRecentCourseraAccessConfirmation(): boolean {
+  try {
+    const timestamp = Number(localStorage.getItem(COURSERA_ACCESS_CONFIRMATION_KEY));
+    return Number.isFinite(timestamp) && timestamp > 0 && timestamp <= Date.now()
+      && Date.now() - timestamp < COURSERA_ACCESS_CONFIRMATION_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
 type WeekdayMinuteMap = Record<WeekdayIndex, number>;
 
 function loadCourseDayMinutes(courseId: string, fallback: number): WeekdayMinuteMap {
@@ -115,16 +129,28 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [courseraAccessConfirmed, setCourseraAccessConfirmed] = useState(() => {
-    try { return localStorage.getItem('me.coursera.access-confirmed.v1') === 'true'; }
-    catch { return false; }
-  });
-  const [courseraPlayerPage, setCourseraPlayerPage] = useState<'login' | 'my-learning' | 'course'>(() => {
-    try { return localStorage.getItem('me.coursera.access-confirmed.v1') === 'true' ? 'course' : 'login'; }
-    catch { return 'login'; }
-  });
+  const [courseraAccessConfirmed, setCourseraAccessConfirmed] = useState(() => hasRecentCourseraAccessConfirmation());
+  const [courseraPlayerPage, setCourseraPlayerPage] = useState<'login' | 'my-learning' | 'course'>(() =>
+    hasRecentCourseraAccessConfirmation() ? 'course' : 'login'
+  );
+  const [showCourseraBrowser, setShowCourseraBrowser] = useState(false);
   const [hasCheckedMyLearning, setHasCheckedMyLearning] = useState(false);
   const [studyTimerLocked, setStudyTimerLocked] = useState(false);
+
+  useEffect(() => {
+    if (!courseraAccessConfirmed) return;
+    let timestamp = 0;
+    try { timestamp = Number(localStorage.getItem(COURSERA_ACCESS_CONFIRMATION_KEY)); } catch { /* expire below */ }
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return;
+    const expiresIn = Math.max(0, timestamp + COURSERA_ACCESS_CONFIRMATION_TTL_MS - Date.now());
+    const expiry = window.setTimeout(() => {
+      try { localStorage.removeItem(COURSERA_ACCESS_CONFIRMATION_KEY); } catch { /* ignore storage restrictions */ }
+      setCourseraAccessConfirmed(false);
+      setCourseraPlayerPage('login');
+      setShowCourseraBrowser(false);
+    }, expiresIn);
+    return () => window.clearTimeout(expiry);
+  }, [courseraAccessConfirmed]);
 
   // Course edit / delete state
   const [editingCourse, setEditingCourse] = useState(false);
@@ -163,9 +189,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   const [dailyMinutesByWeekday, setDailyMinutesByWeekday] = useState<WeekdayMinuteMap>(
     () => loadCourseDayMinutes(course.id, course.dailyMinutes)
   );
-  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
-    highlightedLessonId ?? course.nextLessonId
-  );
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(highlightedLessonId ?? null);
   const [preferredTime, setPreferredTime] = useState(course.preferredTimeLocal);
   const [selectedWeekdays, setSelectedWeekdays] = useState<WeekdayIndex[]>([...course.selectedWeekdays]);
   const [startDateLocal, setStartDateLocal] = useState(course.startDateLocal || dateKey(new Date()));
@@ -293,22 +317,10 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     [course.modules]
   );
   const todayKey = dateKey(new Date());
-  const currentStudySession = useMemo(() => {
-    const pending = course.sessions
-      .filter((session) => session.status === 'scheduled')
-      .sort((a, b) => a.scheduledStartSec - b.scheduledStartSec);
-    const selectedSession = pending.find((session) =>
-      selectedLessonId ? session.lessonIds.includes(selectedLessonId) : false
-    );
-    const highlightedSession = pending.find((session) =>
-      highlightedLessonId ? session.lessonIds.includes(highlightedLessonId) : false
-    );
-    return selectedSession
-      ?? highlightedSession
-      ?? pending.find((session) => session.scheduledDateLocal === todayKey)
-      ?? pending[0]
-      ?? null;
-  }, [course.sessions, todayKey, selectedLessonId, highlightedLessonId]);
+  const currentStudySession = useMemo(
+    () => selectCourseraStudySession(course.sessions, todayKey, highlightedLessonId),
+    [course.sessions, todayKey, highlightedLessonId]
+  );
   const currentSessionLesson = currentStudySession
     ? currentStudySession.lessonIds
         .map((lessonId) => courseLessons.find((lesson) => lesson.id === lessonId) ?? null)
@@ -334,7 +346,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     ? course.modules.find((module) => module.id === activeLesson.moduleId) ?? null
     : null;
   const activeStudyUrl = activeLesson
-    ? activeLesson.externalUrl ?? course.canonicalUrl
+    ? activeLesson.externalUrl ?? course.entryUrl ?? course.canonicalUrl
     : course.entryUrl ?? course.canonicalUrl;
   const playerUrl = courseraPlayerPage === 'my-learning'
     ? COURSERA_MY_LEARNING_URL
@@ -402,18 +414,38 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   };
 
   const confirmCourseraAccess = () => {
-    if (!hasCheckedMyLearning) return;
-    try { localStorage.setItem('me.coursera.access-confirmed.v1', 'true'); } catch { /* session can still be confirmed for this view */ }
+    if (!hasCheckedMyLearning || courseraPlayerPage !== 'my-learning') return;
+    try { localStorage.setItem(COURSERA_ACCESS_CONFIRMATION_KEY, String(Date.now())); } catch { /* keep the confirmation for this view */ }
     setCourseraAccessConfirmed(true);
     setCourseraPlayerPage('course');
+    setShowCourseraBrowser(false);
+    setHasCheckedMyLearning(false);
     setErrorMsg(null);
   };
 
+  const openCourseraLogin = () => {
+    setHasCheckedMyLearning(false);
+    setCourseraPlayerPage('login');
+    setShowCourseraBrowser(true);
+  };
+
+  const openCourseraMyLearning = () => {
+    setHasCheckedMyLearning(true);
+    setCourseraPlayerPage('my-learning');
+    setShowCourseraBrowser(true);
+  };
+
+  const openCourseraCourse = () => {
+    setCourseraPlayerPage('course');
+    setShowCourseraBrowser(true);
+  };
+
   const resetCourseraAccess = () => {
-    try { localStorage.removeItem('me.coursera.access-confirmed.v1'); } catch { /* ignore storage restrictions */ }
+    try { localStorage.removeItem(COURSERA_ACCESS_CONFIRMATION_KEY); } catch { /* ignore storage restrictions */ }
     setCourseraAccessConfirmed(false);
     setHasCheckedMyLearning(false);
     setCourseraPlayerPage('login');
+    setShowCourseraBrowser(true);
   };
 
   const handleSaveCourseDetails = async () => {
@@ -772,9 +804,9 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="me-coursera-course-view" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Header Row */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="me-coursera-course-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 380px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <button
@@ -829,10 +861,11 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
         <div className="me-coursera-header-actions">
           <MeButton variant="learn" size="md" onClick={() => {
-            setSelectedLessonId(course.nextLessonId ?? activeLesson?.id ?? null);
+            setSelectedLessonId(null);
             setSection('study');
+            if (courseraAccessConfirmed) openCourseraCourse(); else openCourseraLogin();
           }}>
-            Continue learning
+            Start studying
           </MeButton>
           <details className="me-coursera-more-actions">
             <summary>More</summary>
@@ -1085,31 +1118,31 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             </div>
           </section>
 
-          <section className="me-coursera-access-card">
+          <section className="me-coursera-access-card" aria-label="Coursera account access">
             <div className="me-coursera-access-copy">
               <span>COURSERA ACCOUNT</span>
-              <strong>{courseraAccessConfirmed ? 'Access confirmed by you' : 'Sign in to your existing Coursera account'}</strong>
+              <strong>{courseraAccessConfirmed ? 'Course access confirmed' : 'Sign in to your enrolled account'}</strong>
               <p>
-                Sign in inside ME, then check My Learning to confirm this course is already enrolled. To switch accounts, sign out in Coursera first.
-                ME never reads your Coursera password or copies protected course content.
+                {courseraAccessConfirmed
+                  ? 'Confirmed in My Learning on this device. Recheck if Coursera asks you to enroll or you change accounts.'
+                  : 'Sign in inside this ME window, then check My Learning. Coursera keeps its own login; ME never reads your password.'}
               </p>
             </div>
             <div className="me-coursera-access-actions">
               {!courseraAccessConfirmed ? (
                 <>
-                  <MeButton variant="learn" size="sm" onClick={() => { setHasCheckedMyLearning(false); setCourseraPlayerPage('login'); }}>Sign in</MeButton>
-                  <MeButton variant="secondary" size="sm" onClick={() => {
-                    setHasCheckedMyLearning(true);
-                    setCourseraPlayerPage('my-learning');
-                  }}>Check My Learning</MeButton>
-                  <MeButton variant="secondary" size="sm" disabled={!hasCheckedMyLearning} onClick={confirmCourseraAccess}>
-                    I can see the course in My Learning
-                  </MeButton>
+                  <MeButton variant="learn" size="sm" onClick={openCourseraLogin}>Sign in</MeButton>
+                  <MeButton variant="secondary" size="sm" onClick={openCourseraMyLearning}>Check My Learning</MeButton>
+                  {hasCheckedMyLearning && courseraPlayerPage === 'my-learning' && showCourseraBrowser && (
+                    <MeButton variant="secondary" size="sm" onClick={confirmCourseraAccess}>
+                      I can see Agentic AI in My Learning
+                    </MeButton>
+                  )}
                 </>
               ) : (
                 <>
-                  <MeButton variant="secondary" size="sm" onClick={() => setCourseraPlayerPage('my-learning')}>My Learning</MeButton>
-                  <MeButton variant="secondary" size="sm" onClick={() => setCourseraPlayerPage('course')}>Back to lesson</MeButton>
+                  <MeButton variant="secondary" size="sm" onClick={openCourseraMyLearning}>My Learning</MeButton>
+                  <MeButton variant="secondary" size="sm" onClick={openCourseraCourse}>Open course</MeButton>
                   <button type="button" className="me-coursera-text-button" onClick={resetCourseraAccess}>Switch account</button>
                 </>
               )}
@@ -1133,6 +1166,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   }
                 }
                 setCourseraPlayerPage('course');
+                setShowCourseraBrowser(true);
               }}
               onSaved={async () => {
                 const updated = await getCourseraCourse(course.id);
@@ -1145,7 +1179,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 <span>YOUR STUDY PLAN</span>
                 <strong>{course.totalLessonsCount === 0 ? 'Your curriculum is being prepared' : 'No study session scheduled yet'}</strong>
                 <p>
-                  Choose your study days and 30- or 60-minute daily targets. ME will distribute the remaining lessons and add each session to Plan.
+                  Choose study days and a 30- or 60-minute daily target. ME will split longer activities into manageable sessions and add them to Plan.
                 </p>
               </div>
               <MeButton variant="learn" size="md" disabled={course.totalLessonsCount === 0} onClick={() => setSection('schedule')}>
@@ -1167,6 +1201,11 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 </small>
               </div>
               <div className="me-coursera-active-lesson-actions">
+                <MeButton variant="secondary" size="sm" onClick={() => {
+                  if (courseraAccessConfirmed) openCourseraCourse(); else openCourseraLogin();
+                }}>
+                  Open in Coursera
+                </MeButton>
                 {activeLesson.progressStatus !== 'completed' && (
                   <MeButton variant="complete" size="sm" disabled={busy || studyTimerLocked}
                     onClick={() => setCompletePrompt({
@@ -1201,22 +1240,26 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             </section>
           )}
 
-          <CourseraEmbeddedPlayer
-            url={playerUrl}
-            lessonTitle={playerTitle}
-            onBackToCurriculum={() => setSection('curriculum')}
-            onOpenExternal={() => void handleOpenExternal(playerUrl)}
-          />
-
-          <p className="me-coursera-player-guidance">
-            {courseraPlayerPage === 'login'
-              ? 'Sign in above with your existing Coursera account. Then choose Check My Learning to verify your enrolled course.'
-              : courseraPlayerPage === 'my-learning'
-                ? 'Confirm that Agentic AI appears in My Learning. Then select “I’ve confirmed enrollment” above.'
-                : activeLesson?.externalUrl
-                  ? 'This lesson has a saved Coursera link. Coursera handles its own playback progress; ME tracks your study time separately.'
-                  : 'This lesson does not have a verified direct link yet. Open it from the Coursera course page, then add its direct URL once using Edit in Curriculum.'}
-          </p>
+          {showCourseraBrowser && (
+            <>
+            <CourseraEmbeddedPlayer
+              url={playerUrl}
+              lessonTitle={playerTitle}
+              onBackToCurriculum={() => { setSection('curriculum'); setShowCourseraBrowser(false); }}
+              onOpenExternal={() => void handleOpenExternal(playerUrl)}
+            />
+  
+            <p className="me-coursera-player-guidance">
+              {courseraPlayerPage === 'login'
+                ? 'Sign in with the Coursera account that already owns this course. Do not select Enroll.'
+                : courseraPlayerPage === 'my-learning'
+                  ? 'Check that Agentic AI appears in My Learning, then confirm above. If it is missing, verify the account you signed into.'
+                  : activeLesson?.externalUrl
+                    ? 'Direct lesson link saved. Coursera records its own playback; ME records your study time.'
+                    : 'No direct lesson URL is saved yet. Open the lesson in Coursera, then paste its exact link into the lesson editor in ME.'}
+            </p>
+            </>
+          )}
         </div>
       )}
 

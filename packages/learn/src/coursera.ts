@@ -540,6 +540,31 @@ export function findOverdueCourseraSessions(
   );
 }
 
+/**
+ * Selects the session shown on the Today dashboard.
+ * A deliberate Plan highlight wins; otherwise today's block wins over a
+ * previously selected lesson, then the next chronological pending block.
+ */
+export function selectCourseraStudySession(
+  sessions: readonly CourseraStudySessionDto[],
+  todayDateLocal: string,
+  highlightedLessonId?: string | null
+): CourseraStudySessionDto | null {
+  const pending = sessions
+    .filter((session) => session.status === 'scheduled')
+    .slice()
+    .sort((a, b) => a.scheduledStartSec - b.scheduledStartSec);
+
+  if (highlightedLessonId) {
+    const highlighted = pending.find((session) => session.lessonIds.includes(highlightedLessonId));
+    if (highlighted) return highlighted;
+  }
+
+  return pending.find((session) => session.scheduledDateLocal === todayDateLocal)
+    ?? pending[0]
+    ?? null;
+}
+
 export function suggestCourseraRecoverySlots(
   durationMinutes: number,
   fromDateLocal: LocalDateString,

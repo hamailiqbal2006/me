@@ -206,7 +206,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
       </div>
 
       <div className="me-coursera-player-footnote">
-        Coursera handles playback and its own course progress. Sign in in this embedded view to keep the session available in ME; the external browser uses a separate session. ME never reads your password or session cookies.
+        Coursera handles playback and its own completion. ME records only your study time and the lesson progress you confirm.
       </div>
     </section>
   );

@@ -889,3 +889,70 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
   white-space:nowrap;
 }
 .me-coursera-module-header-actions .me-coursera-more-actions>div { min-width:150px; }
+
+
+/* Coursera companion — calmer hierarchy and progressive disclosure. */
+.me-import-shell.me-import-shell-coursera {
+  width:min(780px,calc(100vw - 32px)) !important;
+  max-height:calc(100vh - 32px);
+  overflow:hidden;
+}
+.me-import-shell.me-import-shell-coursera .me-import-form {
+  max-height:calc(100vh - 32px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:18px 20px;
+  gap:12px;
+}
+.me-coursera-import { gap:12px; }
+.me-coursera-import-intro { padding:13px 16px; gap:5px; }
+.me-coursera-import-intro p { font-size:.82rem; }
+.me-coursera-panel { padding:14px; gap:12px; }
+.me-coursera-import-summary { gap:14px; }
+.me-coursera-outline-toggle {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto 20px;
+  align-items:center;
+  gap:12px;
+  width:100%;
+  min-height:44px;
+  padding:10px 12px;
+  border:1px solid var(--border-hairline);
+  border-radius:10px;
+  background:var(--surface-sunken);
+  color:var(--ink-primary);
+  text-align:left;
+  cursor:pointer;
+  font:700 .8rem var(--font-body);
+}
+.me-coursera-outline-toggle span:nth-child(2) {
+  color:var(--ink-muted);
+  font:600 .7rem var(--font-mono);
+}
+.me-coursera-outline-toggle span:last-child {
+  color:var(--accent-learn);
+  text-align:center;
+  font-size:1rem;
+}
+.me-coursera-outline-toolbar {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  color:var(--ink-muted);
+  font-size:.72rem;
+}
+.me-coursera-course-view { width:100%; max-width:1180px; margin-inline:auto; }
+.me-coursera-course-header { align-items:center !important; }
+.me-coursera-access-card { padding:12px 14px; }
+.me-coursera-access-copy p { max-width:520px; }
+.me-coursera-dashboard { gap:12px; }
+.me-coursera-player-guidance { font-size:.7rem; }
+@media(max-width:760px) {
+  .me-import-shell.me-import-shell-coursera { width:calc(100vw - 16px) !important; max-height:calc(100vh - 16px); }
+  .me-import-shell.me-import-shell-coursera .me-import-form { max-height:calc(100vh - 16px); padding:12px; }
+  .me-coursera-outline-toggle { grid-template-columns:minmax(0,1fr) 20px; }
+  .me-coursera-outline-toggle span:nth-child(2) { grid-column:1; grid-row:2; }
+  .me-coursera-outline-toggle span:last-child { grid-column:2; grid-row:1 / span 2; }
+}

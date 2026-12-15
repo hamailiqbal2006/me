@@ -80,6 +80,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
   const [estHoursInput, setEstHoursInput] = useState('');
   const [modules, setModules] = useState<DraftModule[]>([]);
   const [expandedDraftModules, setExpandedDraftModules] = useState<Record<string, boolean>>({});
+  const [showCurriculumPreview, setShowCurriculumPreview] = useState(false);
   const [curriculumFileName, setCurriculumFileName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [readingFile, setReadingFile] = useState(false);
@@ -124,6 +125,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
         })),
       })));
       setExpandedDraftModules({});
+      setShowCurriculumPreview(false);
       setCurriculumFileName('Verified course outline');
     }
     if (!titleWasEdited) setTitleInput(knownSnapshot.title);
@@ -169,6 +171,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
         })),
       })));
       setExpandedDraftModules({});
+      setShowCurriculumPreview(false);
       setCurriculumFileName(file.name);
     } catch (err) {
       setErrorMsg(toUserFriendlyError(err));
@@ -189,6 +192,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
       },
     ]);
     setExpandedDraftModules((previous) => ({ ...previous, [moduleId]: true }));
+    setShowCurriculumPreview(true);
     setCurriculumFileName(null);
   };
 
@@ -255,7 +259,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
         instructor: instructorInput.trim() || null,
         description: descriptionInput.trim() || null,
         estimatedTotalMinutes,
-        dailyMinutes: 45,
+        dailyMinutes: 30,
         preferredTimeLocal: '19:00',
         selectedWeekdays: [1, 2, 3, 4, 5],
         startDateLocal: todayLocal,
@@ -302,7 +306,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
       <div className="me-coursera-import-intro">
         <div className="me-coursera-step">COURSE COMPANION <span>·</span> 01 / 02</div>
         <h3>Add your Coursera course</h3>
-        <p>Connect the course once. ME organises the curriculum and daily study plan; Coursera remains responsible for course access and playback.</p>
+        <p>Add the course once. ME plans your study; Coursera handles sign-in and playback.</p>
       </div>
 
       <section className="me-coursera-panel">
@@ -311,7 +315,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             <span className="me-coursera-section-number">01</span>
             <div>
               <h4>Course details</h4>
-              <p>Paste the course link or any lecture link from the course.</p>
+              <p>Paste the course link. A lecture link can also be used as the starting page.</p>
             </div>
           </div>
         </div>
@@ -407,7 +411,6 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             <MeButton variant="secondary" size="sm" disabled={readingFile} onClick={() => curriculumFileRef.current?.click()}>
               {readingFile ? 'Reading file…' : 'Import outline'}
             </MeButton>
-            <MeButton variant="learn" size="sm" onClick={addModule}>Add module</MeButton>
           </div>
         </div>
 
@@ -418,15 +421,16 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
           </div>
           <div>
             <strong>{lessonCount}</strong>
-            <span>{lessonCount === 1 ? 'lesson' : 'lessons'}</span>
+            <span>learning items</span>
           </div>
-          {curriculumFileName && <small>Imported from {curriculumFileName}</small>}
+          {estimatedTotalMinutes != null && (
+            <div>
+              <strong>{Math.round(estimatedTotalMinutes / 60)}h</strong>
+              <span>estimated</span>
+            </div>
+          )}
+          {curriculumFileName && <small>{curriculumFileName === 'Verified course outline' ? 'Course outline ready' : 'Imported: ' + curriculumFileName}</small>}
         </div>
-        {knownSnapshot && (
-          <small className="me-coursera-hint">
-            Verified outline loaded · {knownSnapshot.modules.length} modules · {knownSnapshot.lessonCount} learning items · no file needed.
-          </small>
-        )}
 
         {modules.length === 0 ? (
           <div className="me-coursera-empty">
@@ -439,8 +443,25 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             </div>
           </div>
         ) : (
-          <div className="me-coursera-draft-modules">
-            {modules.map((module, moduleIndex) => (
+          <>
+            <button
+              type="button"
+              className="me-coursera-outline-toggle"
+              data-testid="coursera-preview-outline"
+              aria-expanded={showCurriculumPreview}
+              onClick={() => setShowCurriculumPreview((open) => !open)}
+            >
+              <span>{showCurriculumPreview ? 'Hide curriculum' : 'Preview curriculum'}</span>
+              <span>{modules.length} modules · {lessonCount} learning items</span>
+              <span aria-hidden="true">{showCurriculumPreview ? '−' : '+'}</span>
+            </button>
+            {showCurriculumPreview && (
+              <div className="me-coursera-draft-modules">
+                <div className="me-coursera-outline-toolbar">
+                  <span>Expand a module only when you need to edit its lessons or links.</span>
+                  <MeButton variant="secondary" size="sm" onClick={addModule}>Add module</MeButton>
+                </div>
+                {modules.map((module, moduleIndex) => (
               <article className="me-coursera-draft-module" key={module.id}>
                 <div className="me-coursera-draft-module-heading">
                   <button
@@ -555,11 +576,13 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
                 )}
               </article>
             ))}
-            <div className="me-coursera-import-footer-note">
-              <button type="button" className="me-coursera-text-button" onClick={downloadCurriculumTemplate}>Download CSV template</button>
-              <span>Imported titles and durations can be edited before saving.</span>
-            </div>
-          </div>
+                <div className="me-coursera-import-footer-note">
+                  <button type="button" className="me-coursera-text-button" onClick={downloadCurriculumTemplate}>Download CSV template</button>
+                  <span>Titles, durations and lesson links can be edited here.</span>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </section>
 
