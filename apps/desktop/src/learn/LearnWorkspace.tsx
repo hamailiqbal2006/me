@@ -255,6 +255,11 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     return courseraCourses.filter((c) => c.status === filterTab);
   }, [courseraCourses, filterTab]);
 
+  const firstActiveCourseraCourse = useMemo(
+    () => courseraCourses.find((course) => course.status === 'active') ?? null,
+    [courseraCourses]
+  );
+
   const activeSession = useMemo<ScheduledLearningSession | null>(() => {
     if (!selectedCourse || !activeSessionId) return null;
     return selectedCourse.sessions.find((s) => s.id === activeSessionId) ?? null;
@@ -585,10 +590,10 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             <MeIcon name="learn" size={22} color="#FFFFFF" />
           </div>
           <h2 className="type-title" style={{ margin: 0, fontSize: '1.45rem' }}>
-            Turn any YouTube lecture or playlist into a daily course.
+            Turn YouTube lectures into daily courses or add a Coursera companion.
           </h2>
           <p style={{ margin: 0, maxWidth: '560px', color: 'var(--ink-secondary)', fontSize: '0.94rem', lineHeight: 1.55 }}>
-            Study 30+ minutes a day inside ME., take a grounded 15-minute recall exam, and pick up cleanly right where you stopped.
+            Schedule YouTube study sessions and recall exams, or organize your Coursera curriculum and track progress alongside ME. Plan.
           </p>
           <MeButton variant="learn" icon="add" onClick={() => setAddModalOpen(true)}>
             Add Your First Course
@@ -673,15 +678,27 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             >
               <div>
                 <div className="type-kicker" style={{ color: 'var(--accent-complete)' }}>
-                  ALL CAUGHT UP
+                  {firstActiveCourseraCourse ? 'COURSES READY' : 'ALL CAUGHT UP'}
                 </div>
                 <div className="type-title" style={{ fontSize: '1.2rem', marginTop: '4px' }}>
-                  All active course sessions are finished or paused.
+                  {firstActiveCourseraCourse
+                    ? 'Continue ' + firstActiveCourseraCourse.title + ' in your Coursera library.'
+                    : 'All active course sessions are finished or paused.'}
                 </div>
               </div>
-              <MeButton variant="learn" size="sm" icon="add" onClick={() => setAddModalOpen(true)}>
-                Add Course
-              </MeButton>
+              {firstActiveCourseraCourse ? (
+                <MeButton
+                  variant="learn"
+                  size="sm"
+                  onClick={() => setSelectedCourseraCourseId(firstActiveCourseraCourse.id)}
+                >
+                  Open Coursera course
+                </MeButton>
+              ) : (
+                <MeButton variant="learn" size="sm" icon="add" onClick={() => setAddModalOpen(true)}>
+                  Add Course
+                </MeButton>
+              )}
             </div>
           )}
 
@@ -763,11 +780,13 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         </div>
                         <h3 className="me-learn-course-title" title={cc.title}>{cc.title}</h3>
                         <div className="me-learn-course-pace">
-                          {cc.modules.length} {cc.modules.length === 1 ? 'module' : 'modules'} · {cc.totalLessonsCount} {cc.totalLessonsCount === 1 ? 'lesson' : 'lessons'}
+                          {cc.totalLessonsCount === 0
+                            ? 'Curriculum not added yet'
+                            : cc.modules.length + ' ' + (cc.modules.length === 1 ? 'module' : 'modules') + ' · ' + cc.totalLessonsCount + ' ' + (cc.totalLessonsCount === 1 ? 'lesson' : 'lessons')}
                         </div>
                         <div className="me-learn-course-progress-label">
-                          <span>{cc.completedLessonsCount}/{cc.totalLessonsCount} completed</span>
-                          <strong>{cc.progressPercent}%</strong>
+                          <span>{cc.totalLessonsCount === 0 ? 'Ready for curriculum' : cc.completedLessonsCount + '/' + cc.totalLessonsCount + ' completed'}</span>
+                          <strong>{cc.totalLessonsCount === 0 ? '—' : cc.progressPercent + '%'}</strong>
                         </div>
                         <div
                           style={{
@@ -787,9 +806,11 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                           />
                         </div>
                         <div className="me-learn-course-duration">
-                          {cc.remainingEstimatedMinutes > 0
-                            ? `${cc.remainingEstimatedMinutes}m remaining`
-                            : 'Self-reported progress'}
+                          {cc.totalLessonsCount === 0
+                            ? 'Import an outline to begin'
+                            : cc.remainingEstimatedMinutes > 0
+                              ? `${cc.remainingEstimatedMinutes}m remaining`
+                              : 'Self-reported progress'}
                         </div>
                       </div>
                     </button>
