@@ -365,7 +365,7 @@ export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): Co
 
     let lessonIndex = 0;
     const remainingMinutesByLessonId = new Map<string, number>(
-      remainingLessons.map((lesson) => [
+      remainingLessons.map((lesson): [string, number] => [
         lesson.id,
         lesson.estimatedMinutes && lesson.estimatedMinutes > 0
           ? Math.round(lesson.estimatedMinutes)
