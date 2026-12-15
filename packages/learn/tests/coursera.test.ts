@@ -246,7 +246,7 @@ describe('Coursera Companion domain engine', () => {
     assert.deepEqual(plan.sessions.map((session) => session.durationMinutes), [20, 55, 30]);
   });
 
-  it('keeps a lesson intact when it is longer than the selected daily budget', () => {
+  it('splits a long lesson into daily time-boxed parts without duplicating lesson progress', () => {
     const plan = buildCourseraSchedulePlan({
       courseId: 'c1',
       modules: [{
@@ -264,9 +264,48 @@ describe('Coursera Companion domain engine', () => {
       existingBlocks: [],
     });
 
-    assert.equal(plan.requiredSessionsCount, 1);
-    assert.deepEqual(plan.sessions[0].lessonIds, ['long']);
-    assert.equal(plan.sessions[0].durationMinutes, 75);
+    assert.equal(plan.requiredSessionsCount, 3);
+    assert.deepEqual(plan.sessions.map((session) => session.lessonIds), [['long'], ['long'], ['long']]);
+    assert.deepEqual(plan.sessions.map((session) => session.lessonTitles), [
+      ['Long lecture · Part 1'],
+      ['Long lecture · Part 2'],
+      ['Long lecture · Part 3'],
+    ]);
+    assert.deepEqual(plan.sessions.map((session) => session.durationMinutes), [30, 30, 15]);
+    assert.deepEqual(plan.sessions.map((session) => session.scheduledDateLocal), [
+      '2026-12-15',
+      '2026-12-22',
+      '2026-12-29',
+    ]);
+    assert.ok(plan.sessions.every((session) => session.durationMinutes <= 30));
+  });
+
+  it('splits a 3-hour programming assignment into three 1-hour sessions', () => {
+    const plan = buildCourseraSchedulePlan({
+      courseId: 'c1',
+      modules: [{
+        id: 'm1',
+        courseId: 'c1',
+        orderIndex: 0,
+        title: 'Reflection Design Pattern',
+        lessons: [makeLesson({ id: 'lab', title: 'M2 Graded Lab', lessonType: 'assignment', estimatedMinutes: 180 })],
+      }],
+      dailyMinutes: 60,
+      dailyMinutesByWeekday: { 1: 60, 2: 60, 3: 60 },
+      preferredTimeLocal: '19:00',
+      selectedWeekdays: [1, 2, 3],
+      startDateLocal: '2026-12-14',
+      existingBlocks: [],
+    });
+
+    assert.equal(plan.requiredSessionsCount, 3);
+    assert.deepEqual(plan.sessions.map((session) => session.durationMinutes), [60, 60, 60]);
+    assert.deepEqual(plan.sessions.map((session) => session.lessonTitles), [
+      ['M2 Graded Lab · Part 1'],
+      ['M2 Graded Lab · Part 2'],
+      ['M2 Graded Lab · Part 3'],
+    ]);
+    assert.ok(plan.sessions.every((session) => session.durationMinutes <= 60));
   });
 
   it('identifies overdue sessions and suggests recovery slots cleanly', () => {
