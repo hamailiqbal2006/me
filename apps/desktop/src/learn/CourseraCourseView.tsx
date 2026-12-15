@@ -1321,6 +1321,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             course.modules.filter((module) => module.lessons.length > 0).map((mod, mIdx) => {
               const expanded = Boolean(expandedModules[mod.id]);
               const modDone = mod.lessons.filter((l) => l.progressStatus === 'completed').length;
+              const modMinutes = mod.lessons.reduce((total, lesson) => total + (lesson.estimatedMinutes ?? 0), 0);
               return (
                 <div
                   key={mod.id}
@@ -1382,7 +1383,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span className="type-timer" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                        {modDone}/{mod.lessons.length} done
+                        {modDone}/{mod.lessons.length} done{modMinutes > 0 ? ` · ${modMinutes}m` : ''}
                       </span>
                       <button
                         type="button"
@@ -1604,7 +1605,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                                     cursor: 'pointer',
                                   }}
                                 >
-                                  Study in ME
+                                  {les.externalUrl ? 'Open lesson in ME' : 'Open course in ME'}
                                 </button>
                                 {les.progressStatus !== 'in_progress' && les.progressStatus !== 'completed' && (
                                   <button
