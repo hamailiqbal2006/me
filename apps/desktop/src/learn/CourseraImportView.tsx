@@ -105,7 +105,8 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
   };
 
   const handleCurriculumFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0];
+    const input = event.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
     setErrorMsg(null);
     setReadingFile(true);
@@ -128,7 +129,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
       setErrorMsg(toUserFriendlyError(err));
     } finally {
       setReadingFile(false);
-      event.currentTarget.value = '';
+      input.value = '';
     }
   };
 
