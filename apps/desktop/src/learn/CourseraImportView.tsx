@@ -203,7 +203,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     setSaving(true);
     try {
       const created = await createCourseraCourse({
-        url: urlCheck.canonicalUrl,
+        url: urlInput.trim(),
         title: titleInput.trim(),
         instructor: instructorInput.trim() || null,
         description: descriptionInput.trim() || null,
