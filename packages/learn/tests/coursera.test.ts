@@ -315,11 +315,19 @@ describe('Coursera Companion domain engine', () => {
   it('accrues real elapsed time when timer intervals are delayed or throttled', () => {
     assert.deepEqual(advanceCourseraTimerClock(120, 1_000, 6_500), {
       elapsedSeconds: 125,
-      lastTickAtMs: 6_500,
+      lastTickAtMs: 6_000,
     });
-    assert.deepEqual(advanceCourseraTimerClock(125, 6_500, 6_000), {
+    assert.deepEqual(advanceCourseraTimerClock(125, 6_000, 6_500), {
       elapsedSeconds: 125,
-      lastTickAtMs: 6_500,
+      lastTickAtMs: 6_000,
+    });
+    assert.deepEqual(advanceCourseraTimerClock(125, 6_000, 7_250), {
+      elapsedSeconds: 126,
+      lastTickAtMs: 7_000,
+    });
+    assert.deepEqual(advanceCourseraTimerClock(126, 7_000, 6_500), {
+      elapsedSeconds: 126,
+      lastTickAtMs: 7_000,
     });
   });
 

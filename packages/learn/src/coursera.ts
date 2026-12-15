@@ -574,9 +574,11 @@ export function advanceCourseraTimerClock(
   const elapsed = Number.isFinite(elapsedSeconds) ? Math.max(0, Math.floor(elapsedSeconds)) : 0;
   const lastTick = Number.isFinite(lastTickAtMs) ? Math.max(0, Math.floor(lastTickAtMs)) : 0;
   const now = Number.isFinite(nowMs) ? Math.max(lastTick, Math.floor(nowMs)) : lastTick;
+  const wholeSeconds = Math.floor((now - lastTick) / 1000);
   return {
-    elapsedSeconds: elapsed + Math.floor((now - lastTick) / 1000),
-    lastTickAtMs: now,
+    elapsedSeconds: elapsed + wholeSeconds,
+    // Preserve sub-second remainder so repeated slightly-late ticks do not drift.
+    lastTickAtMs: lastTick + wholeSeconds * 1000,
   };
 }
 
