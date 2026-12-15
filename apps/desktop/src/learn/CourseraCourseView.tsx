@@ -1543,7 +1543,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                         type="url"
                         value={lessonForm.externalUrl}
                         onChange={(e) => setLessonForm((prev) => (prev ? { ...prev, externalUrl: e.target.value } : null))}
-                        placeholder="Optional Coursera lesson URL"
+                        placeholder="Paste the direct Coursera lesson URL"
                         style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--border-hairline)', background: 'var(--surface-elevated)', color: 'var(--ink-primary)' }}
                       />
                       <div style={{ display: 'flex', gap: '6px' }}>

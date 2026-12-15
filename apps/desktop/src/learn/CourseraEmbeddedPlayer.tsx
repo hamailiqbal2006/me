@@ -173,7 +173,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
             {status === 'ready' ? 'Browser ready' : status === 'opening' ? 'Opening' : 'Unavailable'}
           </span>
           <MeButton variant="secondary" size="sm" onClick={onOpenExternal}>
-            Open in browser ↗
+            Open external browser ↗
           </MeButton>
         </div>
       </div>
@@ -206,7 +206,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
       </div>
 
       <div className="me-coursera-player-footnote">
-        Coursera handles playback and course completion. ME never reads your Coursera password or session.
+        Coursera handles playback and its own course progress. Sign in in this embedded view to keep the session available in ME; the external browser uses a separate session. ME never reads your password or session cookies.
       </div>
     </section>
   );
