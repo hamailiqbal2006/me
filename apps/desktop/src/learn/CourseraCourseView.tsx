@@ -772,7 +772,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           <div>
             <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>MODULES</div>
             <div className="type-timer" style={{ fontSize: '1.45rem', fontWeight: 800 }}>
-              {course.modules.length || '—'}
+              {course.modules.filter((module) => module.lessons.length > 0).length || '—'}
             </div>
             <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
               {course.totalLessonsCount === 0 ? 'Ready for outline' : course.actualStudyMinutesTotal + 'm logged'}
@@ -818,7 +818,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         <div className="type-caption" style={{ color: 'var(--ink-muted)' }}>
           {course.totalLessonsCount === 0
             ? 'Your course is saved. Add its curriculum to start tracking lessons and planning study sessions.'
-            : 'External study progress is self-reported. ME. never invents verified watch telemetry or YouTube XP.'}
+            : 'Coursera records its own progress; ME's optional progress is separate.'}
         </div>
       </div>
 
