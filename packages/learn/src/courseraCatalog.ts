@@ -40,7 +40,7 @@ const DLAI_AGENTIC_AI_SNAPSHOT: KnownCourseraCourseSnapshot = {
         { title: 'Task decomposition: Identifying the steps in a workflow', lessonType: 'video', estimatedMinutes: 9, externalUrl: null },
         { title: 'Evaluating agentic AI (evals)', lessonType: 'video', estimatedMinutes: 6, externalUrl: null },
         { title: 'Agentic design patterns', lessonType: 'video', estimatedMinutes: 7, externalUrl: null },
-        { title: 'Optional: Set up your local environment for the ungraded labs', lessonType: 'reading', estimatedMinutes: 10, externalUrl: null },
+        { title: '🧩 Optional: Set up your local environment for the ungraded labs', lessonType: 'reading', estimatedMinutes: 10, externalUrl: null },
         { title: 'Join the DeepLearning.AI Forum to ask questions, get support, or share amazing ideas!', lessonType: 'reading', estimatedMinutes: 10, externalUrl: null },
         { title: 'Module 1 quiz', lessonType: 'quiz', estimatedMinutes: 30, externalUrl: null },
         { title: 'Try the Research Agent', lessonType: 'other', estimatedMinutes: 60, externalUrl: null },
@@ -61,7 +61,7 @@ const DLAI_AGENTIC_AI_SNAPSHOT: KnownCourseraCourseSnapshot = {
       ],
     },
     {
-      title: 'Tool Use',
+      title: 'Tool use',
       lessons: [
         { title: 'What are tools?', lessonType: 'video', estimatedMinutes: 6, externalUrl: null },
         { title: 'Creating a tool', lessonType: 'video', estimatedMinutes: 6, externalUrl: null },
