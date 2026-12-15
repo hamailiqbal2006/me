@@ -64,6 +64,7 @@ export interface CourseraCourseAggregateDto {
   readonly id: string;
   readonly platform: ExternalLearningPlatform;
   readonly canonicalUrl: string;
+  readonly entryUrl?: string | null;
   readonly normalizedCourseKey: string;
   readonly title: string;
   readonly instructor: string | null;
