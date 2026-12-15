@@ -332,7 +332,8 @@ export function buildCourseraSchedulePlan(input: BuildCourseraScheduleInput): Co
       Number.isFinite(configured) && configured != null ? configured : fallbackDailyMinutes
     )));
   };
-  const weeklyMinutes = activeWeekdays.reduce((sum, day) => sum + minutesForDay(day), 0);
+  let weeklyMinutes = 0;
+  for (const weekday of activeWeekdays) weeklyMinutes += minutesForDay(weekday);
   const averageDailyMinutes = Math.round(weeklyMinutes / activeWeekdays.length);
 
   const remainingLessons = input.modules
