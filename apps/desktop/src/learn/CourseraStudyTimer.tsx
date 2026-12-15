@@ -4,6 +4,11 @@ import { addPlanElapsed } from '../plan/planApi';
 
 type TimerStatus = 'idle' | 'running' | 'paused' | 'finished';
 
+// Serialize elapsed-time writes across quick route changes/remounts so a pending
+// flush cannot be credited twice by a newly mounted timer component.
+const persistedSecondsByPlanBlock = new Map<string, number>();
+let courseraPlanFlushQueue: Promise<void> = Promise.resolve();
+
 interface TimerState {
   elapsedSeconds: number;
   status: TimerStatus;
@@ -82,6 +87,12 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
 
   useEffect(() => {
     persistedSecondsRef.current = Math.max(persistedSecondsRef.current, session.actualElapsedSeconds);
+    if (session.planBlockId) {
+      persistedSecondsByPlanBlock.set(
+        session.planBlockId,
+        Math.max(persistedSecondsByPlanBlock.get(session.planBlockId) ?? 0, session.actualElapsedSeconds)
+      );
+    }
     setTimer((previous) => ({
       ...previous,
       elapsedSeconds: Math.max(previous.elapsedSeconds, session.actualElapsedSeconds),
@@ -99,13 +110,20 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
     }
 
     if (flushRef.current) await flushRef.current;
-    const operation = (async () => {
+    const planBlockId = session.planBlockId;
+    const operation = courseraPlanFlushQueue.then(async () => {
+      persistedSecondsRef.current = Math.max(
+        persistedSecondsRef.current,
+        persistedSecondsByPlanBlock.get(planBlockId) ?? 0
+      );
       while (persistedSecondsRef.current < target) {
         const chunk = Math.min(60, target - persistedSecondsRef.current);
-        await addPlanElapsed(session.planBlockId as string, chunk);
+        await addPlanElapsed(planBlockId, chunk);
         persistedSecondsRef.current += chunk;
+        persistedSecondsByPlanBlock.set(planBlockId, persistedSecondsRef.current);
       }
-    })();
+    });
+    courseraPlanFlushQueue = operation.catch(() => undefined);
     flushRef.current = operation;
     try {
       await operation;
