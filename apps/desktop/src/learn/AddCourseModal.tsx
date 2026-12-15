@@ -743,7 +743,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Add YouTube course"
+      aria-label={sourceKind === 'coursera' ? 'Add Coursera course' : 'Add YouTube course'}
       data-testid="add-course-modal"
       style={{
         position: 'fixed',
