@@ -68,6 +68,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   );
   const [error, setError] = useState<string | null>(null);
   const stateRef = useRef(timer);
+  const mountedRef = useRef(true);
   const persistedSecondsRef = useRef(Math.max(0, session.actualElapsedSeconds));
   const flushRef = useRef<Promise<void> | null>(null);
   const recoveredRef = useRef(false);
@@ -79,6 +80,11 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
       // SQLCipher remains the durable source of truth for already-flushed seconds.
     }
   }, [storageKey]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     stateRef.current = timer;
@@ -130,7 +136,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
       setError(null);
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'Study time could not be saved.';
-      setError(message);
+      if (mountedRef.current) setError(message);
       throw reason;
     } finally {
       if (flushRef.current === operation) flushRef.current = null;
