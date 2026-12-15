@@ -1469,23 +1469,32 @@ pub fn update_coursera_lesson_progress(
         return Err("Lesson not found.".into());
     }
 
-    // Automatically synchronize linked future sessions whose lessons are now all resolved (completed or skipped).
-    let incomplete_sessions: Vec<(String, Option<String>, String)> = {
+    // Resolve scheduled blocks after a lesson is completed or skipped. A long
+    // Coursera item may appear in several time-boxed sessions with the same
+    // lesson ID: sessions already started become completed, while unused
+    // future parts are skipped and removed from ME. Plan.
+    let now_sec = current_epoch_sec();
+    let incomplete_sessions: Vec<(String, Option<String>, String, i64, i64)> = {
         let mut s = tx
             .prepare(
-                "SELECT id, plan_block_id, lesson_ids_json FROM external_course_sessions
-                 WHERE course_id = ?1 AND status = 'scheduled'",
+                "SELECT s.id, s.plan_block_id, s.lesson_ids_json, s.scheduled_start_sec,
+                        COALESCE(pb.completed, 0)
+                 FROM external_course_sessions s
+                 LEFT JOIN plan_blocks pb ON pb.id = s.plan_block_id
+                 WHERE s.course_id = ?1 AND s.status = 'scheduled'",
             )
             .map_err(|e| e.to_string())?;
         let rows = s
-            .query_map(params![&input.course_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .query_map(params![&input.course_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
         rows
     };
 
-    for (sess_id, pb_id, lids_json) in incomplete_sessions {
+    for (sess_id, pb_id, lids_json, scheduled_start_sec, plan_block_completed) in incomplete_sessions {
         let lids: Vec<String> = serde_json::from_str(&lids_json).unwrap_or_default();
         if lids.is_empty() {
             continue;
@@ -1504,15 +1513,28 @@ pub fn update_coursera_lesson_progress(
                 remaining_in_session += 1;
             }
         }
+
         if remaining_in_session == 0 {
-            tx.execute(
-                "UPDATE external_course_sessions SET status = 'completed', updated_at_utc = ?1 WHERE id = ?2",
-                params![&now, &sess_id],
-            )
-            .map_err(|e| e.to_string())?;
-            if let Some(pid) = pb_id {
-                tx.execute("UPDATE plan_blocks SET completed = 1 WHERE id = ?1", params![&pid])
-                    .map_err(|e| e.to_string())?;
+            if scheduled_start_sec <= now_sec || plan_block_completed > 0 {
+                tx.execute(
+                    "UPDATE external_course_sessions SET status = 'completed', updated_at_utc = ?1 WHERE id = ?2",
+                    params![&now, &sess_id],
+                )
+                .map_err(|e| e.to_string())?;
+                if let Some(pid) = pb_id {
+                    tx.execute("UPDATE plan_blocks SET completed = 1 WHERE id = ?1", params![&pid])
+                        .map_err(|e| e.to_string())?;
+                }
+            } else {
+                tx.execute(
+                    "UPDATE external_course_sessions SET status = 'skipped', updated_at_utc = ?1 WHERE id = ?2",
+                    params![&now, &sess_id],
+                )
+                .map_err(|e| e.to_string())?;
+                if let Some(pid) = pb_id {
+                    tx.execute("DELETE FROM plan_blocks WHERE id = ?1 AND completed = 0", params![&pid])
+                        .map_err(|e| e.to_string())?;
+                }
             }
         }
     }
