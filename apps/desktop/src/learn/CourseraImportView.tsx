@@ -127,7 +127,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     setInstructorInput(knownSnapshot.instructor);
     setDescriptionInput(knownSnapshot.description);
     setEstHoursInput(String(Math.round((knownSnapshot.estimatedTotalMinutes / 60) * 100) / 100));
-  }, [knownSnapshot?.courseKey]);
+  }, [knownSnapshot, curriculumFileName, modules.length, titleWasEdited]);
   const estimatedTotalMinutes = useMemo(() => {
     if (knownSnapshot && lessonCount === knownSnapshot.lessonCount) {
       return knownSnapshot.estimatedTotalMinutes;
@@ -244,7 +244,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     setSaving(true);
     try {
       const created = await createCourseraCourse({
-        url: urlInput.trim(),
+        url: knownSnapshot?.courseUrl ?? urlInput.trim(),
         title: titleInput.trim(),
         instructor: instructorInput.trim() || null,
         description: descriptionInput.trim() || null,
