@@ -8,6 +8,8 @@ pub struct DailyGoal {
     date_local: String,
     goal_seconds: i64,
     reported_seconds: i64,
+    estimated_seconds: i64,
+    studied_seconds: i64,
 }
 
 fn valid_date(date: &str) -> bool {
@@ -29,8 +31,8 @@ fn valid_date(date: &str) -> bool {
     y > 0 && d > 0 && d <= days
 }
 
-pub fn get_goal(store: &LearningStore, course_id: &str, date: &str, reported_seconds: Option<i64>) -> Result<DailyGoal, String> {
-    if !valid_date(date) || reported_seconds.is_some_and(|s| !(0..=86400).contains(&s)) {
+pub fn get_goal(store: &LearningStore, course_id: &str, date: &str, day_start_sec: i64, day_end_sec: i64, reported_seconds: Option<i64>) -> Result<DailyGoal, String> {
+    if !valid_date(date) || day_start_sec < 0 || day_end_sec > 253402300799 || !day_end_sec.checked_sub(day_start_sec).is_some_and(|d| (79200..=93600).contains(&d)) || reported_seconds.is_some_and(|s| !(0..=86400).contains(&s)) {
         return Err("Invalid learning date or reported study time.".into());
     }
     let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
@@ -46,13 +48,18 @@ pub fn get_goal(store: &LearningStore, course_id: &str, date: &str, reported_sec
     ).optional().map_err(|e| e.to_string())?;
     let (target, previous) = existing.unwrap_or((minutes.clamp(15,360)*60,0));
     let actual = reported_seconds.unwrap_or(previous);
-    if reported_seconds.is_some() {
+    {
         tx.execute(
             "INSERT INTO coursera_daily_goal_log(course_id,date_local,goal_seconds,reported_seconds) VALUES(?1,?2,?3,?4)
              ON CONFLICT(course_id,date_local) DO UPDATE SET reported_seconds=excluded.reported_seconds",
             params![course_id,date,target,actual]
         ).map_err(|e| e.to_string())?;
     }
+    let estimated: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(MIN(end_sec,?3)-MAX(start_sec,?2)),0) FROM coursera_browser_activity
+         WHERE course_id=?1 AND start_sec < ?3 AND end_sec > ?2",
+        params![course_id,day_start_sec,day_end_sec], |r|r.get(0)
+    ).map_err(|e|e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
-    Ok(DailyGoal { date_local: date.into(), goal_seconds: target, reported_seconds: actual })
+    Ok(DailyGoal { date_local: date.into(), goal_seconds: target, reported_seconds: actual, estimated_seconds: estimated, studied_seconds: actual.max(estimated) })
 }
