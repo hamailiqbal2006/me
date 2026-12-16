@@ -8,6 +8,7 @@ import {
   getKnownCourseraCourseSnapshot,
   parseCourseraCurriculumImport,
   validateCourseraUrl,
+  validateCourseraLessonCandidateUrl,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import { toUserFriendlyError } from './learningApi';
@@ -242,7 +243,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     for (const module of modules) {
       for (const lesson of module.lessons) {
         if (lesson.title.trim() && lesson.externalUrl.trim()) {
-          const checked = validateCourseraUrl(lesson.externalUrl, { requireCoursePath: false });
+          const checked = validateCourseraLessonCandidateUrl({ normalizedCourseKey: urlCheck.normalizedCourseKey }, lesson.externalUrl, { requireLessonPath: true });
           if (!checked.valid) {
             setErrorMsg('Lesson "' + lesson.title + '": ' + checked.reason);
             return;
@@ -340,7 +341,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
               <span><strong>{lessonCount}</strong> activities</span>
               <span><strong>{estimatedTotalMinutes != null ? `${Math.floor(estimatedTotalMinutes / 60)}h ${estimatedTotalMinutes % 60}m` : '—'}</strong> estimated</span>
             </div>
-            <small>Saved course outline · not live synchronized</small>
+            <small>{curriculumFileName === 'Verified course outline' ? 'Saved course outline · not live synchronized' : 'Locally edited course outline'}</small>
             <details className="me-coursera-advanced">
               <summary>Preview curriculum</summary>
               <ol className="me-coursera-import-module-list">{modules.map((module) => <li key={module.id}>{module.title}<span>{module.lessons.length}</span></li>)}</ol>

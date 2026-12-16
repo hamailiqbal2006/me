@@ -171,7 +171,11 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
 
     const host = hostRef.current;
     const resizeObserver = host ? new ResizeObserver(pushBounds) : null;
-    if (host && resizeObserver) resizeObserver.observe(host);
+    if (host && resizeObserver) {
+      resizeObserver.observe(host);
+      const workspace = host.closest('.me-coursera-focus');
+      if (workspace) resizeObserver.observe(workspace);
+    }
 
     window.addEventListener('resize', pushBounds);
     window.addEventListener('scroll', pushBounds, true);
@@ -179,6 +183,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
 
     const pollId = window.setInterval(() => {
       if (disposed || hiddenRef.current) return;
+      pushBounds();
       void getCourseraWebviewState()
         .then((snap) => {
           if (!disposed && snap.exists) applyBrowserState(snap);

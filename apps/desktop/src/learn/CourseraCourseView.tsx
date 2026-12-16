@@ -134,7 +134,11 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   onCourseDeleted,
   onNotify,
 }) => {
-  const [section, setSection] = useState<'study' | 'curriculum' | 'schedule'>('study');
+  const [section, setSection] = useState<'study' | 'curriculum' | 'schedule'>(() =>
+    course.status === 'active' && course.sessions.length === 0
+      && course.totalLessonsCount > course.completedLessonsCount + course.skippedLessonsCount
+      ? 'schedule' : 'study'
+  );
   const [focusOpen, setFocusOpen] = useState(false);
   const [focusedSessionId, setFocusedSessionId] = useState<string | null>(null);
   const [editingCurriculum, setEditingCurriculum] = useState(false);
@@ -996,6 +1000,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       });
       onCourseUpdated(updated);
       setProposal(null);
+      setSection('study');
       onNotify?.(
         'learning',
         'Plan schedule saved.',
@@ -1069,7 +1074,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 background: 'var(--notif-tint-cobalt)',
               }}
             >
-              COURSERA · {course.status.toUpperCase()}
+              Coursera{course.status !== 'active' ? ` · ${course.status}` : ''}
             </span>
           </div>
 
@@ -1444,10 +1449,10 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   {activeLessonModule?.title ?? 'Course lesson'}
                   {activeLesson.estimatedMinutes ? ` · ${activeLesson.estimatedMinutes} min` : ''}
                   {activeLessonResolution?.resolutionKind === 'direct_confirmed'
-                    ? ' · Direct lesson link verified'
+                    ? ''
                     : activeLessonResolution?.resolutionKind === 'candidate_access_dependent'
-                      ? ' · Saved deep link (confirm when opened)'
-                      : ' · Course navigation only'}
+                      ? ' · Link needs confirmation'
+                      : ' · Open from course outline'}
                   {activeLesson.progressStatus === 'completed' ? ' · Completed' : ''}
                 </small>
               </div>
@@ -1456,7 +1461,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   {course.accessStatus === 'external_browser_required' ? 'Open in browser ↗' : 'Open lesson'}
                 </MeButton>}
                 {activeLesson.progressStatus !== 'completed' && (
-                  <MeButton variant="complete" size="sm" disabled={busy || studyTimerLocked}
+                  <MeButton variant="secondary" size="sm" disabled={busy || studyTimerLocked}
                     onClick={() => setCompletePrompt({
                       lesson: activeLesson,
                       actualMinutes: '',
@@ -1550,7 +1555,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 }}
               />
               <MeButton variant="learn" size="sm" disabled={busy || !capturePasteUrl.trim()} onClick={() => void handleCaptureLessonUrl(capturePasteUrl)}>
-                Confirm Link
+                Save link for this lesson
               </MeButton>
               <MeButton variant="secondary" size="sm" onClick={() => setCapturePasteOpen(false)}>
                 Cancel
@@ -2199,7 +2204,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <div>
-                <h2 className="type-section" style={{ margin: 0 }}>Study routine</h2>
+                <h2 className="type-section" style={{ margin: 0 }}>{course.sessions.length === 0 ? 'Study setup' : 'Study routine'}</h2>
                 <p className="type-caption" style={{ margin: '2px 0 0', color: 'var(--ink-muted)' }}>
                   Choose your daily target and study days.
                 </p>
@@ -2210,7 +2215,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 disabled={busy || studyTimerLocked || (course.totalLessonsCount === 0 && !course.estimatedTotalMinutes)}
                 onClick={() => void handlePreviewSchedule()}
               >
-                {proposal ? 'Refresh Study Plan' : 'Generate Study Plan'}
+                {proposal ? 'Refresh preview' : 'Preview study plan'}
               </MeButton>
             </div>
 
@@ -2402,6 +2407,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   </div>
                 )}
 
+                <details className="me-coursera-advanced me-coursera-preview-list" open={proposal.sessions.some((session) => session.conflicts.length > 0) || undefined}>
+                  <summary>Review individual sessions ({proposal.sessions.length})</summary>
                 {proposal.sessions.slice(0, previewLimit).map((s, idx) => (
                   <div
                     key={s.id}
@@ -2503,6 +2510,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 {proposal.sessions.length > previewLimit && <button type="button" className="me-coursera-text-button" onClick={() => setPreviewLimit((n) => n + 5)}>
                   Show more sessions ({proposal.sessions.length - previewLimit} remaining)
                 </button>}
+                </details>
                 {proposal.sessions.some((session) => session.conflicts.length > 0) && <p role="status" className="me-coursera-focus-note">Resolve all {proposal.sessions.filter((session) => session.conflicts.length > 0).length} conflicting sessions before saving.</p>}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
                   <MeButton variant="secondary" size="sm" onClick={() => setProposal(null)}>
@@ -2514,7 +2522,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                     disabled={busy || studyTimerLocked || proposal.sessions.some((s) => s.conflicts.length > 0)}
                     onClick={() => void handleConfirmSchedule()}
                   >
-                    Confirm & Save Schedule to Plan
+                    {course.sessions.length === 0 ? 'Create study plan' : 'Save changes'}
                   </MeButton>
                 </div>
               </div>
@@ -2551,7 +2559,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 >
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-                      Session {String(s.sessionNumber).padStart(2, '0')} · {s.lessonTitles.join(', ') || 'General study'}
+                      {s.lessonTitles[0] || 'General study'}{s.lessonTitles.length > 1 ? ` +${s.lessonTitles.length - 1}` : ''}
                     </div>
                     <div className="type-caption" style={{ color: 'var(--ink-secondary)' }}>
                       {s.scheduledDateLocal} · {timeLabel(s.scheduledStartSec)}–{timeLabel(s.scheduledEndSec)} ({s.durationMinutes}m)

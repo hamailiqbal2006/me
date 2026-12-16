@@ -1059,3 +1059,8 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
   .me-coursera-module-read-lessons { margin-left:12px; }
   .me-coursera-edit-curriculum [style*="grid-template-columns"] { grid-template-columns:minmax(0,1fr) !important; }
 }
+
+.me-coursera-preview-list>div { margin:8px 0; }
+.me-coursera-preview-list .me-coursera-text-button { margin:8px 0; }
+.me-coursera-course-header h1 { font-size:clamp(1.85rem,3.2vw,2.7rem) !important; }
+.me-coursera-course-view .me-coursera-active-lesson-actions { flex-wrap:wrap; }
