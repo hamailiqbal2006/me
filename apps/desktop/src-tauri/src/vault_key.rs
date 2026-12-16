@@ -328,3 +328,6 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 }
+
+pub(crate) fn seal_companion_bytes(data: &[u8]) -> Result<Vec<u8>, String> { win_crypto::dpapi_protect(data) }
+pub(crate) fn unseal_companion_bytes(data: &[u8]) -> Result<Vec<u8>, String> { win_crypto::dpapi_unprotect(data) }
