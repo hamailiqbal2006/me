@@ -432,13 +432,14 @@ export function PlanWorkspace({
       );
       const collision = blocks.find((block) =>
         existing.some(
-          (item) => item.id !== block.id && !(item.courseId && item.completed) && intersects(item, block)
+          (item) => item.id !== block.id && item.dailyGoalDayEndSec===undefined && !(item.courseId && item.completed) && intersects(item, block)
         )
       );
       if (collision) {
         const clash = existing.find(
           (item) =>
             item.id !== collision.id &&
+            item.dailyGoalDayEndSec===undefined &&
             !(item.courseId && item.completed) &&
             intersects(item, collision)
         );
@@ -574,7 +575,7 @@ export function PlanWorkspace({
                 )
               }
             >
-              Open session ↗
+              {item.dailyGoalDayEndSec !== undefined ? 'Open course ↗' : 'Open session ↗'}
             </button>
           ) : (
             <>
