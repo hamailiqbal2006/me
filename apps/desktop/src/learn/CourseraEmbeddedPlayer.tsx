@@ -27,10 +27,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
   navigationNonce = 0,
   lessonTitle,
   hidden = false,
-  canSaveLessonLink = false,
-  onCaptureLessonLink,
   onBrowserStateChange,
-  onBackToCurriculum,
   onOpenExternal,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -217,8 +214,6 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
           {status === 'ready' ? 'Coursera' : status === 'opening' ? 'Opening Coursera…' : 'Browser unavailable'}
         </span>
         <div className="me-coursera-player-actions">
-          {canSaveLessonLink && onCaptureLessonLink && <MeButton variant="secondary" size="sm" onClick={() => onCaptureLessonLink(capturedUrl)}>Save lesson link</MeButton>}
-          {onBackToCurriculum && <MeButton variant="secondary" size="sm" onClick={onBackToCurriculum}>Curriculum</MeButton>}
           <MeButton variant="secondary" size="sm" onClick={() => onOpenExternal(capturedUrl ?? url)}>Open in browser ↗</MeButton>
         </div>
       </div>

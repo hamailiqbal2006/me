@@ -18,6 +18,7 @@ export interface CourseraStudyTimerProps {
   readonly courseId: string;
   readonly session: CourseraStudySessionDto;
   readonly disabled?: boolean;
+  readonly initialLessonId?: string | null;
   readonly onStart?: () => void;
   readonly onLessonFocusChange?: (lessonId: string) => void;
   readonly onRunningChange?: (running: boolean) => void;
@@ -53,6 +54,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   courseId,
   session,
   disabled = false,
+  initialLessonId,
   onStart,
   onLessonFocusChange,
   onRunningChange,
@@ -62,7 +64,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   const [status, setStatus] = useState<CourseraSessionStatus>(session.status);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(session.actualElapsedSeconds);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(
-    session.activeLessonId ?? session.allocations[0]?.lessonId ?? session.lessonIds[0] ?? null
+    session.activeLessonId ?? initialLessonId ?? session.allocations[0]?.lessonId ?? session.lessonIds[0] ?? null
   );
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -83,13 +85,14 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
         : session.actualElapsedSeconds
     );
     setActiveLessonId(
-      session.activeLessonId ?? session.allocations[0]?.lessonId ?? session.lessonIds[0] ?? null
+      session.activeLessonId ?? initialLessonId ?? session.allocations[0]?.lessonId ?? session.lessonIds[0] ?? null
     );
   }, [
     session.id,
     session.status,
     session.actualElapsedSeconds,
     session.activeLessonId,
+    initialLessonId,
     session.allocations,
     session.lessonIds,
   ]);

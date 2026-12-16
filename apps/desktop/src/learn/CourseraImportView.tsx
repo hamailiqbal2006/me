@@ -315,23 +315,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
 
   return (
     <div className="me-coursera-import">
-      <div className="me-coursera-import-intro">
-        <div className="me-coursera-step">COURSE COMPANION <span>·</span> 01 / 02</div>
-        <h3>Add your Coursera course</h3>
-        <p>Add the course once. ME plans your study; Coursera handles sign-in and playback.</p>
-      </div>
-
-      <section className="me-coursera-panel">
-        <div className="me-coursera-panel-heading">
-          <div>
-            <span className="me-coursera-section-number">01</span>
-            <div>
-              <h4>Course details</h4>
-              <p>Paste the course page URL. Add direct lesson links from Curriculum when available.</p>
-            </div>
-          </div>
-        </div>
-
+      <section className="me-coursera-panel me-coursera-link-panel">
         <label className="me-coursera-field">
           <span>Coursera URL <b>*</b></span>
           <input
@@ -343,10 +327,29 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             style={inputStyle}
           />
           {urlInput.trim() && !urlCheck.valid && <small className="me-coursera-error">{urlCheck.reason}</small>}
-          {urlCheck.valid && <small className="me-coursera-hint">Course link recognized · {urlCheck.canonicalUrl}</small>}
+          {urlCheck.valid && !duplicateCourse && <small className="me-coursera-hint">Course link recognized</small>}
           {duplicateCourse && <small className="me-coursera-error">Already in your library: {duplicateCourse.title}</small>}
         </label>
 
+        {urlCheck.valid && knownSnapshot && (
+          <div className="me-coursera-recognized">
+            <h3>{titleInput || knownSnapshot.title}</h3>
+            <p>{instructorInput || knownSnapshot.instructor} · Coursera</p>
+            <div className="me-coursera-recognized-metrics">
+              <span><strong>{modules.length}</strong> modules</span>
+              <span><strong>{lessonCount}</strong> activities</span>
+              <span><strong>{estimatedTotalMinutes != null ? `${Math.floor(estimatedTotalMinutes / 60)}h ${estimatedTotalMinutes % 60}m` : '—'}</strong> estimated</span>
+            </div>
+            <small>Saved course outline · not live synchronized</small>
+            <details className="me-coursera-advanced">
+              <summary>Preview curriculum</summary>
+              <ol className="me-coursera-import-module-list">{modules.map((module) => <li key={module.id}>{module.title}<span>{module.lessons.length}</span></li>)}</ol>
+            </details>
+          </div>
+        )}
+        {urlCheck.valid && (
+        <details className="me-coursera-advanced" open={!knownSnapshot || undefined}>
+          <summary>{knownSnapshot ? 'Edit course details' : 'Course details'}</summary>
         <div className="me-coursera-form-grid">
           <label className="me-coursera-field">
             <span>Course title <b>*</b></span>
@@ -401,8 +404,13 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             </div>
           </details>
         </div>
+        </details>
+        )}
       </section>
 
+      {urlCheck.valid && (
+      <details className="me-coursera-advanced me-coursera-advanced-import" open={!knownSnapshot || undefined}>
+        <summary>{knownSnapshot ? 'Advanced curriculum options' : 'Add curriculum'}</summary>
       <section className="me-coursera-panel">
         <div className="me-coursera-panel-heading">
           <div>
@@ -597,11 +605,8 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
           </>
         )}
       </section>
-
-      <div className="me-coursera-plan-note">
-        <strong>Next: build your study plan</strong>
-        <span>After saving, open Learning Schedule to choose study days, time, daily duration and a target completion date. ME. will check conflicts before adding anything to Plan.</span>
-      </div>
+      </details>
+      )}
 
       {errorMsg && <div role="alert" className="me-coursera-error-box">{errorMsg}</div>}
 
@@ -614,7 +619,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
           disabled={saving || readingFile || !urlCheck.valid || Boolean(duplicateCourse) || !titleInput.trim()}
           onClick={() => void handleSave()}
         >
-          {saving ? 'Saving course…' : 'Add course to ME.'}
+          {saving ? 'Saving…' : 'Add course'}
         </MeButton>
       </div>
     </div>
