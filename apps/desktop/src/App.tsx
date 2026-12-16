@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { epochSecToLocalDate, epochSecToLocalTime } from '@me/learn';
+import { getCourseraDailyGoal, listCourseraCourses } from './learn/courseraApi';
 import {
   GlobalNotificationProvider,
   useGlobalNotifications,
@@ -33,8 +35,46 @@ function resolveInitialStartupMode(): StartupAnimationMode {
 }
 
 const AppNotificationHost: React.FC<{ reducedMotion: boolean }> = ({ reducedMotion }) => {
-  const { activeFloating, dismissToast, pauseActiveTimer, resumeActiveTimer } =
+  const { activeFloating, dismissToast, pauseActiveTimer, resumeActiveTimer, pushNotification } =
     useGlobalNotifications();
+  useEffect(() => {
+    let stopped = false;
+    let running = false;
+    const check = async () => {
+      if (stopped || running) return;
+      running = true;
+      try {
+        const courses = await listCourseraCourses();
+        for (const course of courses) {
+          if (stopped || course.status !== 'active') continue;
+          const now = Date.now()/1000;
+          const date = epochSecToLocalDate(now, course.timezoneId);
+          const time = epochSecToLocalTime(now, course.timezoneId);
+          const weekday = new Date(date+'T00:00:00Z').getUTCDay();
+          if (date < course.startDateLocal || course.restDates?.includes(date) ||
+              !course.selectedWeekdays.some(day => day === weekday)) continue;
+          if (time < course.preferredTimeLocal) continue;
+          const goal = await getCourseraDailyGoal(course.id,date);
+          if (stopped) return;
+          const remaining = Math.max(0, Math.ceil((goal.goalSeconds-goal.reportedSeconds)/60));
+          const kind = remaining === 0 ? 'complete' : time >= '22:00' && course.preferredTimeLocal < '22:00' ? 'followup' : 'start';
+          const key = 'me.coursera.daily.'+course.id+'.'+date+'.'+kind;
+          if (window.localStorage.getItem(key)) continue;
+          window.localStorage.setItem(key,'1');
+          if (kind === 'complete') {
+            pushNotification('success','Daily learning goal achieved',course.title,{dedupeKey:key});
+          } else {
+            pushNotification('learning',kind === 'followup' ? 'Check your daily learning goal' : 'Time to study',
+              course.title+' · '+remaining+' min remaining based on logged study time',{dedupeKey:key});
+          }
+        }
+      } catch { /* retry on next check; no activity is inferred from a failure */ }
+      finally { running = false; }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(),60_000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [pushNotification]);
   return (
     <FloatingNotificationRegion
       activeNotification={activeFloating}
