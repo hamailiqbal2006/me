@@ -1146,3 +1146,23 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
   .me-cl-filters input { width:100%; }
 }
 @media(prefers-reduced-motion:reduce) { .me-coursera-library-view * { transition:none!important; animation:none!important; } }
+
+/* Coursera daily goals: existing palette and restrained layout. */
+.me-daily-goal-view { width:min(100%,760px); gap:28px; }
+.me-daily-goal-intro,.me-daily-goal-progress,.me-daily-goal-form { display:grid; gap:14px; min-width:0; }
+.me-daily-goal-intro { justify-items:start; }
+.me-daily-goal-view h1,.me-daily-goal-view h2 { margin:0; overflow-wrap:anywhere; }
+.me-daily-goal-intro h1 { font-size:clamp(1.8rem,4vw,2.8rem); }
+.me-daily-goal-progress { padding:24px 0; border-block:1px solid var(--border-hairline); }
+.me-daily-goal-progress h2 { font-size:clamp(1.8rem,4vw,2.5rem); font-variant-numeric:tabular-nums; }
+.me-daily-goal-progress progress { width:100%; height:8px; accent-color:var(--accent-learn); }
+.me-daily-goal-view p,.me-daily-goal-form p,.me-daily-goal-view small { color:var(--ink-secondary); margin:0; line-height:1.55; overflow-wrap:anywhere; }
+.me-daily-goal-view details { display:grid; gap:12px; }
+.me-daily-goal-view details > * + * { margin-top:12px; }
+.me-daily-goal-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr)); gap:12px; }
+.me-daily-goal-form input { min-width:0; width:100%; box-sizing:border-box; padding:10px; color:var(--ink-primary); background:var(--surface-sunken); border:1px solid var(--border-hairline); border-radius:8px; font:inherit; }
+.me-daily-goal-days { border:0; padding:0; display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+.me-daily-goal-days legend { margin-bottom:8px; color:var(--ink-secondary); }
+.me-daily-goal-days button { padding:8px; border:1px solid var(--border-hairline); border-radius:8px; background:var(--surface-sunken); color:var(--ink-primary); font:inherit; }
+.me-daily-goal-days button[aria-pressed="true"] { border-color:var(--accent-learn); color:var(--accent-learn); }
+.me-daily-goal-form :is(button,input):focus-visible { outline:2px solid var(--accent-learn); outline-offset:2px; }
