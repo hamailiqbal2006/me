@@ -44,12 +44,17 @@ async function snapshot(keys) {
   const currentGeneration = generation;
   const w = await chrome.windows.getLastFocused({windowTypes:['normal']});
   if (!w.focused || w.id === undefined) return null;
-  if (await chrome.idle.queryState(300) !== 'active') return null;
+  const idleState = await chrome.idle.queryState(300);
+  if (idleState !== 'active' && idleState !== 'idle') return null;
   const [tab] = await chrome.tabs.query({active:true,windowId:w.id});
   if (!tab || tab.id === undefined || currentGeneration !== generation) return null;
   const key = courseKey(tab.url);
   if (!key || !keys.includes(key)) return null;
-  return {key,tabId:tab.id,windowId:w.id,wall:Date.now(),mono:performance.now(),generation};
+  // Passive lectures can be studied without touching the keyboard. Browser
+  // audibility is only a coarse signal; do not read media, DOM or audio content.
+  const passive = idleState === 'idle';
+  if (passive && !(tab.audible === true && /^\/learn\/[^/]+\/lecture\//i.test(new URL(tab.url).pathname))) return null;
+  return {key,tabId:tab.id,windowId:w.id,wall:Date.now(),mono:performance.now(),generation,passive};
 }
 async function tick() {
   if (!enabled || busy) return;
@@ -87,7 +92,7 @@ chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local' && chang
 chrome.alarms.onAlarm.addListener(a=>{if(a.name==='sample') void tick();});
 chrome.tabs.onActivated.addListener(reset);
 chrome.tabs.onRemoved.addListener(id=>{if(previous?.tabId===id) reset();});
-chrome.tabs.onUpdated.addListener((id,change)=>{if(previous?.tabId===id && (change.url!==undefined || change.status==='loading'))reset();});
+chrome.tabs.onUpdated.addListener((id,change)=>{if(previous?.tabId===id && (change.url!==undefined || change.status==='loading' || (previous.passive && change.audible===false)))reset();});
 chrome.windows.onFocusChanged.addListener(reset);
 chrome.idle.setDetectionInterval(300);
 chrome.idle.onStateChanged.addListener(reset);
