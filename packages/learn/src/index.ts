@@ -28,3 +28,5 @@ export * from './knowledgeEngine.ts';
 export * from './tutorIntent.ts';
 
 export * from './tutorDialogue.ts';
+
+export * from './courseraDailyGoal.ts';
