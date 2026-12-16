@@ -956,3 +956,70 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
   .me-coursera-outline-toggle span:nth-child(2) { grid-column:1; grid-row:2; }
   .me-coursera-outline-toggle span:last-child { grid-column:2; grid-row:1 / span 2; }
 }
+
+/* Learn 2.0: compact daily view and focused study workspace. */
+.me-coursera-course-view { width:100%; max-width:1100px; margin-inline:auto; display:flex; flex-direction:column; gap:18px; min-width:0; container-type:inline-size; }
+.me-coursera-course-progress { display:grid; gap:8px; max-width:460px; width:100%; }
+.me-coursera-course-progress>div { display:flex; justify-content:space-between; gap:12px; font-size:.875rem; color:var(--ink-muted); }
+.me-coursera-course-progress strong { color:var(--ink-primary); }
+.me-coursera-course-progress progress { width:100%; height:5px; appearance:none; border:0; border-radius:var(--radius-pill); overflow:hidden; background:var(--surface-interactive); }
+.me-coursera-course-progress progress::-webkit-progress-bar { background:var(--surface-interactive); }
+.me-coursera-course-progress progress::-webkit-progress-value { background:var(--accent-learn); }
+.me-coursera-course-view .me-coursera-tabs { width:100%; padding:0; border:0; border-bottom:1px solid var(--border-hairline); border-radius:0; background:transparent; gap:24px; }
+.me-coursera-course-view .me-coursera-tabs button { position:relative; border-radius:0; padding:10px 0 13px; font:650 .94rem var(--font-sans); }
+.me-coursera-course-view .me-coursera-tabs button[aria-pressed=true] { background:transparent; box-shadow:none; color:var(--ink-primary); }
+.me-coursera-tabs button[aria-pressed=true]::after { content:''; position:absolute; height:3px; left:0; right:0; bottom:-1px; background:var(--accent-learn); border-radius:3px; }
+.me-coursera-today-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:clamp(20px,3vw,36px); align-items:start; }
+.me-coursera-today-main { display:grid; align-content:start; gap:12px; min-width:0; }
+.me-coursera-section-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; min-width:0; flex-wrap:wrap; }
+.me-coursera-section-heading h2 { margin:0; font:800 1.28rem/1.2 var(--font-display); letter-spacing:-.025em; color:var(--ink-primary); }
+.me-coursera-section-heading h3 { margin:0; font:650 1rem var(--font-sans); }
+.me-coursera-section-heading p,.me-coursera-section-heading>span { color:var(--ink-muted); margin:4px 0 0; font-size:.84rem; }
+.me-coursera-today-target { display:flex; align-items:baseline; gap:6px; color:var(--ink-secondary); font-weight:600; font-size:1.25rem; }
+.me-coursera-today-target strong { color:var(--ink-primary); font:900 3rem/.95 var(--font-display); letter-spacing:-.04em; }
+.me-coursera-focus-note,.me-coursera-source-note { margin:0; color:var(--ink-secondary); font-size:.875rem; line-height:1.5; overflow-wrap:anywhere; }
+.me-coursera-today-primary { padding:6px 0; }
+.me-coursera-today-primary button { min-height:44px; }
+.me-coursera-study-queue { list-style:none; margin:0; padding:0; }
+.me-coursera-study-queue li { display:grid; grid-template-columns:25px minmax(0,1fr) auto; gap:12px; align-items:center; min-width:0; padding:10px 0; border-bottom:1px solid var(--border-hairline); color:var(--ink-primary); font-size:.9rem; overflow-wrap:anywhere; }
+.me-coursera-index,.me-coursera-study-queue small { color:var(--ink-muted); font:500 .78rem var(--font-mono); white-space:nowrap; }
+.me-coursera-week { background:var(--surface-elevated); border-radius:var(--radius-major); padding:22px; display:grid; gap:20px; min-width:0; }
+.me-coursera-week-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+.me-coursera-week-days>div { min-width:0; display:grid; gap:7px; text-align:center; color:var(--ink-muted); font-size:.7rem; }
+.me-coursera-week-day { min-height:36px; border:1px solid transparent; border-radius:10px; display:grid; place-items:center; background:var(--surface-interactive); color:var(--ink-primary); font:650 .75rem var(--font-sans); }
+.me-coursera-week-day[data-today=true] { border-color:var(--accent-learn); color:var(--accent-learn); }
+.me-coursera-week-day[data-status=done] { color:var(--accent-complete); }
+.me-coursera-week-day[data-status=missed] { color:var(--accent-action); }
+.me-coursera-week-day[data-status=partial] { color:var(--accent-prestige); }
+.me-coursera-week-footer { display:flex; justify-content:space-between; gap:10px; border-top:1px solid var(--border-hairline); padding-top:16px; font-size:.875rem; color:var(--ink-secondary); }
+.me-coursera-week-footer strong { color:var(--ink-primary); }
+.me-coursera-week .me-coursera-text-button { justify-self:start; }
+.me-coursera-focus { display:grid; gap:12px; min-width:0; }
+.me-coursera-focus-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; color:var(--ink-muted); font-size:.78rem; }
+.me-coursera-focus .me-coursera-timer-card { padding:0; background:none; border:0; border-radius:0; gap:8px; }
+.me-coursera-focus .me-coursera-timer-heading { align-items:center; flex-wrap:wrap; }
+.me-coursera-focus .me-coursera-timer-heading>.me-coursera-timer-readout { display:flex; align-items:baseline; gap:6px; }
+.me-coursera-focus .me-coursera-timer-readout strong { font-size:1.55rem; }
+.me-coursera-focus .me-coursera-timer-track { height:4px; }
+.me-coursera-focus .me-coursera-timer-state { font-size:.78rem; }
+.me-coursera-focus .me-coursera-timer-note { font-size:.8rem; }
+.me-coursera-focus .me-coursera-active-lesson { border:0; padding:6px 0; background:none; border-radius:0; }
+.me-coursera-focus .me-coursera-active-lesson-copy strong { font:800 1.2rem var(--font-display); }
+.me-coursera-focus .me-coursera-active-lesson-copy small { font-size:.8rem; }
+.me-coursera-focus .me-coursera-player-heading { gap:8px; }
+.me-coursera-focus .me-coursera-player-frame { min-height:clamp(260px, calc(100vh - 380px), 900px); }
+.me-coursera-focus .me-coursera-player-actions { flex-wrap:wrap; gap:8px; }
+.me-coursera-focus .me-coursera-player-guidance { padding:0; border:0; background:none; font-size:.8rem; }
+.me-coursera-focus-queue { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; font-size:.82rem; color:var(--ink-secondary); }
+.me-coursera-focus-queue select { flex:1 1 180px; min-width:0; max-width:100%; min-height:36px; border:1px solid var(--border-hairline); background:var(--surface-elevated); color:var(--ink-primary); border-radius:var(--radius-button); padding:6px 10px; font:inherit; }
+.me-coursera-sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.me-coursera-course-view :is(button,summary,select,input):focus-visible { outline:2px solid var(--border-focus); outline-offset:3px; }
+@container (max-width: 760px) {
+  .me-coursera-today-grid { grid-template-columns:1fr; }
+  .me-coursera-course-view .me-coursera-tabs { gap:18px; }
+  .me-coursera-week { padding:16px; }
+  .me-coursera-focus .me-coursera-player-frame { min-height:280px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .me-coursera-course-view *, .me-coursera-import * { transition-duration:0.01ms !important; animation-duration:0.01ms !important; }
+}

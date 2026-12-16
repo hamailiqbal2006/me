@@ -1174,7 +1174,7 @@ export function resolveCourseraLessonUrl(params: {
   readonly authorizedProviderUrl?: string | null;
 }): CourseraLessonResolution {
   const { course, lesson, authorizedProviderUrl } = params;
-  const fallbackCourseUrl = course.entryUrl ?? course.canonicalUrl;
+  const fallbackCourseUrl = course.canonicalUrl;
 
   if (
     lesson.externalUrl &&

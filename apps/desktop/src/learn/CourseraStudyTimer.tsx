@@ -58,8 +58,6 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   onRunningChange,
   onCourseUpdated,
   onSaved,
-  sessionLabel,
-  sessionDateLabel,
 }) => {
   const [status, setStatus] = useState<CourseraSessionStatus>(session.status);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(session.actualElapsedSeconds);
@@ -293,7 +291,6 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
                     : 'Scheduled';
 
   const canFinish =
-    !disabled &&
     !isTerminalStatus(status) &&
     (status === 'running' || status === 'paused' || status === 'interrupted' || elapsedSeconds > 0);
 
@@ -304,135 +301,57 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
       aria-label="Coursera study session timer"
     >
       <div className="me-coursera-timer-heading">
-        <div>
-          <span className="me-coursera-timer-eyebrow">
-            {sessionLabel ?? "TODAY'S STUDY SESSION"}
-            {sessionDateLabel ? ` · ${sessionDateLabel}` : ''}
-          </span>
-          <h3>
-            Session {String(session.sessionNumber).padStart(2, '0')} ·{' '}
-            {session.lessonTitles.join(', ') || 'Coursera study block'}
-          </h3>
-          <p>
-            Daily target: {session.durationMinutes} min · Background checkpoints save automatically every 5 seconds.
-          </p>
+        <div className="me-coursera-timer-readout">
+          <strong>{formatTimer(elapsedSeconds)}</strong><span>/ {formatTimer(targetSeconds)}</span>
         </div>
-        <span
-          className={`me-coursera-timer-state${
-            status === 'running'
-              ? ' is-running'
-              : status === 'completed'
-                ? ' is-finished'
-                : ''
-          }`}
-        >
-          {statusBadge}
-        </span>
+        <span className={`me-coursera-timer-state${status === 'running' ? ' is-running' : ''}`}>{statusBadge}</span>
+        <div className="me-coursera-timer-actions">
+          {!isTerminalStatus(status) && status !== 'running' && (
+            <button type="button" className="me-coursera-timer-primary" disabled={disabled || busy}
+              onClick={() => void handleStartOrResume()}>{status === 'paused' || status === 'interrupted' ? 'Resume timer' : 'Start timer'}</button>
+          )}
+          {status === 'running' && (
+            <button type="button" className="me-coursera-timer-secondary" disabled={busy}
+              onClick={() => void handlePause()}>Pause</button>
+          )}
+          {canFinish && (
+            <button type="button" className={targetReached ? 'me-coursera-timer-primary' : 'me-coursera-timer-secondary'} disabled={busy}
+              onClick={() => void handleFinish()}>Finish session</button>
+          )}
+        </div>
       </div>
-
-      <div className="me-coursera-timer-readout">
-        <strong>{formatTimer(elapsedSeconds)}</strong>
-        <span>/ {formatTimer(targetSeconds)}</span>
-      </div>
-
-      <div className="me-coursera-timer-track" aria-hidden="true">
+      <div className="me-coursera-timer-track" role="progressbar" aria-label="Session time target" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct}>
         <span style={{ width: `${progressPct}%` }} />
       </div>
-
-      <div className="me-coursera-timer-meta">
-        <span>
-          {targetReached
-            ? extraSeconds > 0
-              ? `Daily target achieved · +${formatTimer(extraSeconds)} extra study`
-              : 'Daily target achieved'
-            : `${formatTimer(remainingSeconds)} left to reach today's target`}
-        </span>
-        <span>{progressPct}%</span>
-      </div>
-
       {allocationItems.length > 1 && !isTerminalStatus(status) && (
-        <div
-          style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}
-          aria-label="Focus activity inside this session"
-        >
-          <span className="me-coursera-timer-note" style={{ marginRight: '4px' }}>
-            Active lesson:
-          </span>
-          {allocationItems.map((item) => {
-            const isCurrent = item.lessonId === activeLessonId;
-            return (
-              <button
-                key={item.lessonId}
-                type="button"
-                disabled={busy}
-                onClick={() => void handleSwitchLesson(item.lessonId)}
-                className={isCurrent ? 'me-coursera-timer-primary' : 'me-coursera-timer-secondary'}
-                style={{ minHeight: '28px', padding: '4px 10px', fontSize: '0.74rem' }}
-              >
-                {item.title}
-                {item.loggedSeconds > 0 ? ` (${Math.floor(item.loggedSeconds / 60)}m)` : ''}
-              </button>
-            );
-          })}
+        <div className="me-coursera-focus-queue">
+          <label htmlFor="coursera-focus-activity">Activity</label>
+          <select id="coursera-focus-activity" value={activeLessonId ?? ''} disabled={busy || disabled}
+            onChange={(event) => void handleSwitchLesson(event.target.value)}>
+            {allocationItems.map((item) => <option key={item.lessonId} value={item.lessonId}>{item.title}</option>)}
+          </select>
+          <button type="button" className="me-coursera-timer-secondary"
+            disabled={busy || disabled || allocationItems.findIndex((item) => item.lessonId === activeLessonId) <= 0}
+            onClick={() => {
+              const index = allocationItems.findIndex((item) => item.lessonId === activeLessonId);
+              if (index > 0) void handleSwitchLesson(allocationItems[index - 1].lessonId);
+            }}>Previous</button>
+          <button type="button" className="me-coursera-timer-secondary"
+            disabled={busy || disabled || allocationItems.findIndex((item) => item.lessonId === activeLessonId) >= allocationItems.length - 1}
+            onClick={() => {
+              const index = allocationItems.findIndex((item) => item.lessonId === activeLessonId);
+              if (index >= 0 && index < allocationItems.length - 1) void handleSwitchLesson(allocationItems[index + 1].lessonId);
+            }}>Next</button>
         </div>
       )}
-
-      <div className="me-coursera-timer-actions">
-        {!isTerminalStatus(status) && status !== 'running' && (
-          <button
-            type="button"
-            className="me-coursera-timer-primary"
-            disabled={disabled || busy}
-            onClick={() => void handleStartOrResume()}
-          >
-            {status === 'paused' || status === 'interrupted'
-              ? 'Resume Study'
-              : elapsedSeconds > 0
-                ? 'Resume Study'
-                : 'Start Study'}
-          </button>
-        )}
-
-        {status === 'running' && (
-          <button
-            type="button"
-            className="me-coursera-timer-secondary"
-            disabled={busy}
-            onClick={() => void handlePause()}
-          >
-            Pause Timer
-          </button>
-        )}
-
-        {canFinish && (
-          <button
-            type="button"
-            className={targetReached ? 'me-coursera-timer-primary' : 'me-coursera-timer-secondary'}
-            disabled={busy}
-            onClick={() => void handleFinish()}
-          >
-            {targetReached ? 'Finish Session (Target Met)' : 'Finish Session (Partial Target)'}
-          </button>
-        )}
-      </div>
-
-      {disabled && !isTerminalStatus(status) && (
-        <p className="me-coursera-timer-note">
-          Confirm access to this course in Coursera above before starting the timer.
-        </p>
-      )}
-
-      {status === 'completed' && (
-        <p className="me-coursera-timer-success">
-          Session completed ({formatTimer(elapsedSeconds)} recorded). Mark individual lessons complete in ME only when finished in Coursera.
-        </p>
-      )}
-
-      {status === 'partial' && (
-        <p className="me-coursera-timer-note">
-          Session ended early ({formatTimer(elapsedSeconds)} recorded · partial target). Remaining lesson work stays ready for your next session.
-        </p>
-      )}
+      <p className="me-coursera-timer-note">
+        {status === 'completed' ? 'Session saved · target achieved. Lesson completion is separate.'
+          : status === 'partial' ? 'Session saved · partial target.'
+          : disabled ? 'Open the learning activity before starting the timer.'
+          : targetReached ? (extraSeconds > 0 ? `+${formatTimer(extraSeconds)} extra study` : 'Session target reached')
+          : status === 'running' ? `${formatTimer(remainingSeconds)} remaining in this session`
+          : 'Start the timer when you are ready to study.'}
+      </p>
 
       {errorMsg && <p className="me-coursera-timer-error">{errorMsg}</p>}
     </section>

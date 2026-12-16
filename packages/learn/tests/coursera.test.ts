@@ -742,7 +742,7 @@ describe('Coursera Companion domain engine', () => {
     const mod = await import('../src/coursera.ts');
     const course = {
       canonicalUrl: 'https://www.coursera.org/learn/dlai-agentic-ai',
-      entryUrl: null,
+      entryUrl: 'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai',
       originalUserUrl: 'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai',
       normalizedCourseKey: 'coursera:/learn/dlai-agentic-ai',
     };

@@ -213,38 +213,13 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
       style={hidden ? { display: 'none' } : undefined}
     >
       <div className="me-coursera-player-heading">
-        <div>
-          <span className="me-coursera-player-eyebrow">COURSERA · PERSISTENT STUDY VIEW</span>
-          <h2>{lessonTitle || 'Course workspace'}</h2>
-        </div>
+        <span className="me-coursera-player-status" role="status">
+          {status === 'ready' ? 'Coursera' : status === 'opening' ? 'Opening Coursera…' : 'Browser unavailable'}
+        </span>
         <div className="me-coursera-player-actions">
-          {canSaveLessonLink && onCaptureLessonLink && (
-            <MeButton
-              variant="secondary"
-              size="sm"
-              onClick={() => onCaptureLessonLink(capturedUrl)}
-            >
-              Save Lesson Link
-            </MeButton>
-          )}
-          {onBackToCurriculum && (
-            <MeButton variant="secondary" size="sm" onClick={onBackToCurriculum}>
-              Curriculum
-            </MeButton>
-          )}
-          <span className="me-coursera-player-status">
-            <span className={status === 'ready' ? 'is-ready' : ''} />
-            {status === 'ready'
-              ? 'Browser ready'
-              : status === 'opening'
-                ? 'Opening'
-                : status === 'fallback'
-                  ? 'External browser needed'
-                  : 'Unavailable'}
-          </span>
-          <MeButton variant="secondary" size="sm" onClick={() => onOpenExternal(capturedUrl ?? url)}>
-            Open in Browser ↗
-          </MeButton>
+          {canSaveLessonLink && onCaptureLessonLink && <MeButton variant="secondary" size="sm" onClick={() => onCaptureLessonLink(capturedUrl)}>Save lesson link</MeButton>}
+          {onBackToCurriculum && <MeButton variant="secondary" size="sm" onClick={onBackToCurriculum}>Curriculum</MeButton>}
+          <MeButton variant="secondary" size="sm" onClick={() => onOpenExternal(capturedUrl ?? url)}>Open in browser ↗</MeButton>
         </div>
       </div>
 
@@ -276,10 +251,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
         </div>
       </div>
 
-      <div className="me-coursera-player-footnote">
-        Persistent Coursera WebView2 profile ({browserState?.profileId ?? 'coursera_default'}) · Reused across lessons without losing session cookies.
-        {capturedUrl ? ` · Current page: ${capturedUrl.replace(/^https:\/\/(www\.)?coursera\.org/, '')}` : ''}
-      </div>
+      <span className="me-coursera-sr-only">{lessonTitle ?? 'Coursera learning workspace'}</span>
     </section>
   );
 };

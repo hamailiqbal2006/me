@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CourseraEmbeddedPlayer } from './CourseraEmbeddedPlayer';
 import { CourseraStudyTimer } from './CourseraStudyTimer';
+import { CourseraTodayPanel } from './CourseraTodayPanel';
 import type {
   CourseraBrowserStateDto,
   CourseraCourseAggregateDto,
@@ -22,7 +23,6 @@ import {
   parseCourseraCurriculumImport,
   resolveCourseraLessonUrl,
   resolveCourseraTodayState,
-  selectCourseraStudySession,
   suggestCourseraRecoverySlots,
   summarizeCourseLessonUrls,
   validateCourseraLessonCandidateUrl,
@@ -134,6 +134,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   onNotify,
 }) => {
   const [section, setSection] = useState<'study' | 'curriculum' | 'schedule'>('study');
+  const [focusOpen, setFocusOpen] = useState(false);
+  const [focusedSessionId, setFocusedSessionId] = useState<string | null>(null);
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
     const nextModule = course.modules.find((module) =>
@@ -316,7 +318,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       setSelectedLessonId(highlightedLessonId);
       setSection('study');
     }
-  }, [highlightedLessonId, course.modules]);
+  }, [highlightedLessonId, course.id]);
 
   const nowSec = Math.floor(Date.now() / 1000);
   const overdueSessions = useMemo(() => findOverdueCourseraSessions(course, nowSec), [course, nowSec]);
@@ -341,13 +343,13 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     [course, todayKey]
   );
   const dailyProgress = todayState.dailyProgress;
-  const currentStudySession = useMemo(
-    () =>
-      (highlightedLessonId ? selectCourseraStudySession(course.sessions, todayKey, highlightedLessonId) : null)
-      ?? todayState.session
-      ?? selectCourseraStudySession(course.sessions, todayKey, highlightedLessonId),
-    [todayState.session, course.sessions, todayKey, highlightedLessonId]
-  );
+  // Never silently start a future or missed session. Keep a focused session
+  // pinned by its ID so finishing cannot switch the timer to a different block.
+  const todayStudySession = ['ACTIVE_SESSION', 'RESUMABLE_SESSION', 'TODAY_READY'].includes(todayState.state)
+    ? todayState.session : null;
+  const currentStudySession = focusOpen
+    ? course.sessions.find((session) => session.id === focusedSessionId) ?? null
+    : todayStudySession;
   const currentSessionLesson = currentStudySession
     ? courseLessons.find((lesson) => lesson.id === currentStudySession.activeLessonId)
       ?? currentStudySession.lessonIds
@@ -356,12 +358,13 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       ?? null
     : null;
   const activeLesson = useMemo(
-    () => courseLessons.find((lesson) => lesson.id === selectedLessonId)
+    () => (focusOpen && currentStudySession ? currentSessionLesson : null)
+      ?? courseLessons.find((lesson) => lesson.id === selectedLessonId)
       ?? courseLessons.find((lesson) => lesson.id === highlightedLessonId)
       ?? currentSessionLesson
       ?? courseLessons.find((lesson) => lesson.progressStatus === 'not_started' || lesson.progressStatus === 'in_progress')
       ?? null,
-    [courseLessons, selectedLessonId, highlightedLessonId, currentSessionLesson]
+    [courseLessons, selectedLessonId, highlightedLessonId, currentSessionLesson, focusOpen, currentStudySession]
   );
   const activeLessonIndex = activeLesson
     ? courseLessons.findIndex((lesson) => lesson.id === activeLesson.id)
@@ -436,7 +439,23 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   }, [course.id, dailyMinutesByWeekday]);
 
   const openLessonInStudy = (lesson: CourseraLessonDto) => {
+    if (course.sessions.some((session) => session.status === 'running')) {
+      setErrorMsg('Pause or finish the active session before opening a different activity.');
+      return;
+    }
+    setFocusedSessionId(null);
+    setFocusOpen(true);
     setSelectedLessonId(lesson.id);
+    setSection('study');
+    if (courseraNeedsAuth) openCourseraLogin();
+    else openCourseraCourse(lesson.id);
+  };
+
+  const leaveFocus = () => {
+    setShowCourseraBrowser(false);
+    setCapturePasteOpen(false);
+    setFocusOpen(false);
+    setFocusedSessionId(null);
     setSection('study');
   };
 
@@ -519,11 +538,13 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     const resolution = targetLesson ? resolveCourseraLessonUrl({ course, lesson: targetLesson }) : null;
     const targetUrl = resolution?.targetUrl ?? course.entryUrl ?? course.canonicalUrl;
 
+    if (targetLesson) setSelectedLessonId(targetLesson.id);
+    setCourseraPlayerPage('course');
     if (course.accessStatus === 'external_browser_required') {
+      setShowCourseraBrowser(false);
       void handleOpenExternal(targetUrl);
       return;
     }
-    setCourseraPlayerPage('course');
     setShowCourseraBrowser(true);
     setNavigationNonce((n) => n + 1);
   };
@@ -591,21 +612,22 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   };
 
   const handleStartDailyStudy = () => {
-    const firstUnfinished =
-      currentSessionLesson ??
-      courseLessons.find((l) => l.progressStatus === 'not_started' || l.progressStatus === 'in_progress') ??
-      null;
-    if (firstUnfinished) {
-      setSelectedLessonId(firstUnfinished.id);
-    }
-    setSection('study');
-
-    // Section 14 gate: never start timer automatically or skip auth when reconnection is required
-    if (courseraNeedsAuth) {
-      openCourseraLogin();
+    if (!todayStudySession && !courseraNeedsAuth) {
+      setSection('schedule');
       return;
     }
-    openCourseraCourse(firstUnfinished?.id ?? null);
+    setFocusedSessionId(todayStudySession?.id ?? null);
+    setFocusOpen(true);
+    setSection('study');
+    const firstUnfinished = todayStudySession
+      ? courseLessons.find((lesson) => lesson.id === todayStudySession.activeLessonId)
+        ?? todayStudySession.lessonIds.map((id) => courseLessons.find((lesson) => lesson.id === id))
+          .find((lesson) => lesson?.progressStatus === 'not_started' || lesson?.progressStatus === 'in_progress')
+        ?? null
+      : courseLessons.find((lesson) => lesson.progressStatus === 'not_started' || lesson.progressStatus === 'in_progress') ?? null;
+    setSelectedLessonId(firstUnfinished?.id ?? null);
+    if (courseraNeedsAuth) openCourseraLogin();
+    else openCourseraCourse(firstUnfinished?.id ?? null);
   };
 
   const resetCourseraAccess = async () => {
@@ -1004,8 +1026,9 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   };
 
   return (
-    <div className="me-coursera-course-view" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className={`me-coursera-course-view${focusOpen ? ' is-focused-study' : ''}`}>
       {/* Header Row */}
+      {!focusOpen && <>
       <div className="me-coursera-course-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 380px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -1060,12 +1083,15 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         </div>
 
         <div className="me-coursera-header-actions">
-          <MeButton variant="learn" size="md" onClick={handleStartDailyStudy}>
-            {courseraNeedsAuth ? 'Connect Coursera' : 'Start studying'}
-          </MeButton>
           <details className="me-coursera-more-actions">
-            <summary>More</summary>
+            <summary aria-label="Course options">More</summary>
             <div>
+              <MeButton variant="secondary" size="sm" disabled={busy || studyTimerLocked} onClick={() => {
+                setFocusOpen(true);
+                setFocusedSessionId(null);
+                setSection('study');
+                void resetCourseraAccess();
+              }}>Reconnect account</MeButton>
               <MeButton variant="secondary" size="sm" onClick={() => setEditingCourse((v) => !v)}>
                 {editingCourse ? 'Close edit' : 'Edit course'}
               </MeButton>
@@ -1194,7 +1220,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       )}
 
       {/* Overdue Sessions Alert */}
-      {overdueSessions.length > 0 && (
+      {section === 'schedule' && overdueSessions.length > 0 && (
         <div
           style={{
             padding: '12px 16px',
@@ -1267,6 +1293,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         </div>
       )}
 
+      </>}
+
       {errorMsg && (
         <div
           role="alert"
@@ -1283,37 +1311,30 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         </div>
       )}
 
-      {/* Compact learning workspace navigation */}
-      <nav className="me-coursera-tabs" aria-label="Course workspace">
-        <button type="button" onClick={() => setSection('study')} aria-pressed={section === 'study'}>Today</button>
-        <button type="button" onClick={() => setSection('curriculum')} aria-pressed={section === 'curriculum'}>
-          Curriculum <span>{course.totalLessonsCount || '—'}</span>
-        </button>
-        <button type="button" onClick={() => setSection('schedule')} aria-pressed={section === 'schedule'}>
-          Plan <span>{course.sessions.filter((session) => ['scheduled', 'running', 'paused', 'interrupted'].includes(session.status)).length}</span>
-        </button>
-      </nav>
+      {!focusOpen && (
+        <>
+          <div className="me-coursera-course-progress">
+            <div><strong>{course.totalLessonsCount ? Math.round(course.completedLessonsCount / course.totalLessonsCount * 100) : 0}% complete</strong><span>{course.completedLessonsCount} / {course.totalLessonsCount} activities</span></div>
+            <progress max={Math.max(1, course.totalLessonsCount)} value={course.completedLessonsCount} aria-label="Completed course activities" />
+          </div>
+          <nav className="me-coursera-tabs" aria-label="Course workspace">
+            <button type="button" onClick={() => setSection('study')} aria-pressed={section === 'study'}>Today</button>
+            <button type="button" onClick={() => setSection('curriculum')} aria-pressed={section === 'curriculum'}>Curriculum</button>
+            <button type="button" onClick={() => setSection('schedule')} aria-pressed={section === 'schedule'}>Schedule</button>
+          </nav>
+        </>
+      )}
+      {section === 'study' && !focusOpen && <CourseraTodayPanel course={course} todayKey={todayKey} todayState={todayState}
+        session={todayStudySession} needsAuth={courseraNeedsAuth} onStart={handleStartDailyStudy}
+        onSchedule={() => setSection('schedule')} onCurriculum={() => setSection('curriculum')} />}
 
-      {section === 'study' && (
-        <div className="me-coursera-dashboard">
-          <section className="me-coursera-dashboard-metrics" aria-label="Course overview">
-            <div>
-              <span>COURSE PROGRESS</span>
-              <strong>{course.totalLessonsCount ? `${course.progressPercent}%` : '—'}</strong>
-              <small>{course.completedLessonsCount} / {course.totalLessonsCount} lessons complete</small>
-            </div>
-            <div>
-              <span>STUDY TIME</span>
-              <strong>{Math.floor((course.trackedStudyMinutesTotal ?? 0) / 60)}h {String((course.trackedStudyMinutesTotal ?? 0) % 60).padStart(2, '0')}m</strong>
-              <small>Time recorded by ME's study timer</small>
-            </div>
-            <div>
-              <span>REMAINING</span>
-              <strong>{Math.floor(course.remainingEstimatedMinutes / 60)}h {String(course.remainingEstimatedMinutes % 60).padStart(2, '0')}m</strong>
-              <small>{remainingLessonsCount} learning items left</small>
-            </div>
-          </section>
-
+      {focusOpen && (
+        <div className="me-coursera-focus">
+          <div className="me-coursera-focus-heading">
+            <button type="button" className="me-coursera-text-button" onClick={leaveFocus}>← {course.title}</button>
+            {studyTimerLocked && <span>Timer continues until paused or finished</span>}
+          </div>
+          {(courseraNeedsAuth || courseraPlayerPage !== 'course' || browserState?.externalFallbackRecommended) && (
           <section className="me-coursera-access-card" aria-label="Coursera account access">
             <div className="me-coursera-access-copy">
               <span>COURSERA ACCESS · {getCourseraAccessStateLabel(course.accessStatus).toUpperCase()}</span>
@@ -1376,13 +1397,14 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               )}
             </div>
           </section>
+          )}
 
           {currentStudySession ? (
             <CourseraStudyTimer
               key={currentStudySession.id}
               courseId={course.id}
               session={currentStudySession}
-              disabled={!courseraAccessConfirmed}
+              disabled={!courseraAccessConfirmed || courseraPlayerPage !== 'course' || (course.accessStatus !== 'external_browser_required' && (!showCourseraBrowser || !browserState?.exists || browserState.externalFallbackRecommended || Boolean(browserState.lastError) || !browserState.currentUrl || !validateCourseraLessonCandidateUrl(course, browserState.currentUrl, { requireLessonPath: false }).valid))}
               sessionLabel={sessionLabel}
               sessionDateLabel={sessionDateLabel}
               onRunningChange={setStudyTimerLocked}
@@ -1393,10 +1415,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 }
               }}
               onStart={() => {
-                if (currentSessionLesson) {
-                  setSelectedLessonId(currentSessionLesson.id);
-                }
-                openCourseraCourse(currentStudySession.activeLessonId ?? currentSessionLesson?.id ?? null);
+                if (currentSessionLesson) setSelectedLessonId(currentSessionLesson.id);
               }}
               onCourseUpdated={onCourseUpdated}
               onSaved={async () => {
@@ -1405,40 +1424,12 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               }}
             />
           ) : (
-            <section className="me-coursera-no-session">
-              <div>
-                <span>YOUR STUDY PLAN</span>
-                <strong>
-                  {todayState.state === 'COURSE_COMPLETE'
-                    ? 'Course curriculum completed'
-                    : todayState.state === 'TARGET_ACHIEVED'
-                      ? "Today's study target achieved"
-                      : todayState.state === 'REST_DAY'
-                        ? 'Rest day scheduled'
-                        : course.totalLessonsCount === 0
-                          ? 'Your curriculum is being prepared'
-                          : 'No study session scheduled yet'}
-                </strong>
-                <p>
-                  {todayState.state === 'COURSE_COMPLETE'
-                    ? 'All planned lessons in this course are completed or skipped.'
-                    : todayState.state === 'TARGET_ACHIEVED'
-                      ? `You studied ${Math.floor(dailyProgress.eligibleSecondsToday / 60)} min of your ${Math.round(dailyProgress.dailyTargetSeconds / 60)}-minute daily goal.`
-                      : todayState.state === 'REST_DAY'
-                        ? 'Today is marked as a rest day in your study plan.'
-                        : 'Choose study days and a 30- or 60-minute daily target. ME will split longer activities into manageable sessions and add them to Plan.'}
-                </p>
-              </div>
-              <MeButton variant="learn" size="md" disabled={course.totalLessonsCount === 0} onClick={() => setSection('schedule')}>
-                {course.sessions.length > 0 ? 'Adjust study plan' : 'Build weekly study plan'}
-              </MeButton>
-            </section>
+            <p className="me-coursera-focus-note">Browsing an activity outside a scheduled session. Study time is not being recorded.</p>
           )}
 
           {activeLesson && (
             <section className="me-coursera-active-lesson">
               <div className="me-coursera-active-lesson-copy">
-                <span>SELECTED LESSON</span>
                 <strong>{activeLesson.title}</strong>
                 <small>
                   {activeLessonModule?.title ?? 'Course lesson'}
@@ -1452,14 +1443,14 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 </small>
               </div>
               <div className="me-coursera-active-lesson-actions">
-                <MeButton variant="secondary" size="sm" onClick={() => openCourseraCourse(activeLesson.id)}>
-                  {course.accessStatus === 'external_browser_required' ? 'Open in Browser ↗' : 'Open Lesson'}
-                </MeButton>
+                {(course.accessStatus === 'external_browser_required' || !showCourseraBrowser) && <MeButton variant="secondary" size="sm" onClick={() => openCourseraCourse(activeLesson.id)}>
+                  {course.accessStatus === 'external_browser_required' ? 'Open in browser ↗' : 'Open lesson'}
+                </MeButton>}
                 {activeLesson.progressStatus !== 'completed' && (
                   <MeButton variant="complete" size="sm" disabled={busy || studyTimerLocked}
                     onClick={() => setCompletePrompt({
                       lesson: activeLesson,
-                      actualMinutes: activeLesson.estimatedMinutes ? String(activeLesson.estimatedMinutes) : '',
+                      actualMinutes: '',
                     })}>
                     Mark lesson complete
                   </MeButton>
@@ -1476,7 +1467,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                         detected &&
                         validateCourseraLessonCandidateUrl(course, detected, { requireLessonPath: true }).valid
                       ) {
-                        void handleCaptureLessonUrl(detected);
+                        setCapturePasteUrl(detected);
+                        setCapturePasteOpen(true);
                       } else {
                         setCapturePasteOpen((prev) => !prev);
                       }
@@ -1512,7 +1504,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                       +15m extra time
                     </MeButton>
                   )}
-                {nextLesson && (
+                {!currentStudySession && nextLesson && (
                   <MeButton variant="learn" size="sm" onClick={() => openLessonInStudy(nextLesson)}>
                     Next lesson →
                   </MeButton>
@@ -1563,9 +1555,12 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               url={playerUrl}
               navigationNonce={navigationNonce}
               lessonTitle={playerTitle}
-              hidden={Boolean(completePrompt) || editingCourse || confirmDeleteCourse}
+              hidden={Boolean(completePrompt) || editingCourse || confirmDeleteCourse || capturePasteOpen}
               canSaveLessonLink={Boolean(activeLesson && courseraPlayerPage === 'course')}
-              onCaptureLessonLink={() => void handleCaptureLessonUrl(null)}
+              onCaptureLessonLink={(detected) => {
+                setCapturePasteUrl(detected && validateCourseraLessonCandidateUrl(course, detected, { requireLessonPath: true }).valid ? detected : '');
+                setCapturePasteOpen(true);
+              }}
               onBrowserStateChange={(next) => {
                 setBrowserState(next);
                 if (next.externalFallbackRecommended && course.accessStatus !== 'external_browser_required') {
@@ -1579,7 +1574,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                     .catch(() => undefined);
                 }
               }}
-              onBackToCurriculum={() => { setSection('curriculum'); setShowCourseraBrowser(false); }}
+              onBackToCurriculum={() => { leaveFocus(); setSection('curriculum'); }}
               onOpenExternal={(target) => void handleOpenExternal(target ?? playerUrl)}
             />
 
@@ -1663,7 +1658,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       )}
 
       {/* CURRICULUM VIEW */}
-      {section === 'curriculum' && (
+      {section === 'curriculum' && !focusOpen && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <input
             ref={curriculumFileRef}
@@ -2144,7 +2139,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       )}
 
       {/* SCHEDULE & PLAN INTEGRATION VIEW */}
-      {section === 'schedule' && (
+      {section === 'schedule' && !focusOpen && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div
             style={{
