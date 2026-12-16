@@ -1214,7 +1214,7 @@ export function resolveCourseraLessonUrl(params: {
     (lesson.urlVerificationStatus === 'access_dependent' || lesson.urlVerificationStatus === 'unverified')
   ) {
     const candidateCheck = validateCourseraLessonCandidateUrl(course, lesson.externalUrl, {
-      requireLessonPath: false,
+      requireLessonPath: true,
     });
     if (candidateCheck.valid) {
       return {

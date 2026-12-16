@@ -796,7 +796,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                         </div>
                         <div className="me-learn-course-progress-label">
                           <span>{cc.totalLessonsCount === 0 ? 'Ready for curriculum' : cc.completedLessonsCount + '/' + cc.totalLessonsCount + ' completed'}</span>
-                          <strong>{cc.totalLessonsCount === 0 ? '—' : cc.progressPercent + '%'}</strong>
+                          <strong>{cc.totalLessonsCount === 0 ? '—' : Math.round(cc.completedLessonsCount / cc.totalLessonsCount * 100) + '%'}</strong>
                         </div>
                         <div
                           style={{
@@ -810,8 +810,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                           <div
                             style={{
                               height: '100%',
-                              width: `${Math.min(100, cc.progressPercent)}%`,
-                              background: cc.progressPercent >= 100 ? 'var(--me-mineral)' : 'var(--me-cobalt)',
+                              width: `${cc.totalLessonsCount ? Math.round(cc.completedLessonsCount / cc.totalLessonsCount * 100) : 0}%`,
+                              background: cc.totalLessonsCount > 0 && cc.completedLessonsCount === cc.totalLessonsCount ? 'var(--me-mineral)' : 'var(--me-cobalt)',
                             }}
                           />
                         </div>

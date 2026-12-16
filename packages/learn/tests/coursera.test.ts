@@ -766,6 +766,13 @@ describe('Coursera Companion domain engine', () => {
     assert.equal(otherRes.matchedFromOriginalUrl, false);
     assert.equal(otherRes.targetUrl, course.canonicalUrl);
 
+    // An unverified course-home link is not a direct activity link.
+    const homeCandidate = mod.resolveCourseraLessonUrl({
+      course,
+      lesson: { id: 'l1', title: 'Welcome!', externalUrl: course.canonicalUrl, urlVerificationStatus: 'unverified' },
+    });
+    assert.equal(homeCandidate.resolutionKind, 'navigation_required');
+
     // User-confirmed lesson URL resolves directly
     const confirmedRes = mod.resolveCourseraLessonUrl({
       course,
