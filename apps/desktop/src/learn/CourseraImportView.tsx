@@ -134,12 +134,12 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     setEstHoursInput(String(Math.round(knownSnapshot.estimatedTotalMinutes / 60)));
   }, [knownSnapshot, curriculumFileName, modules.length, titleWasEdited]);
   const estimatedTotalMinutes = useMemo(() => {
-    if (knownSnapshot && lessonCount === knownSnapshot.lessonCount) {
+    if (knownSnapshot && curriculumFileName === 'Verified course outline' && lessonCount === knownSnapshot.lessonCount) {
       return knownSnapshot.estimatedTotalMinutes;
     }
     const parsed = Number.parseFloat(estHoursInput);
     return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 60) : null;
-  }, [estHoursInput, knownSnapshot, lessonCount]);
+  }, [estHoursInput, knownSnapshot, lessonCount, curriculumFileName]);
 
   const handleUrlChange = (nextUrl: string) => {
     setUrlInput(nextUrl);
@@ -287,8 +287,8 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
         created = await importCourseraCurriculum({
           courseId: created.id,
           replaceExisting: false,
-          sourceType: knownSnapshot ? knownSnapshot.sourceType : curriculumFileName ? 'learner_import' : 'manual',
-          snapshotVersion: knownSnapshot?.snapshotVersion ?? null,
+          sourceType: knownSnapshot && curriculumFileName === 'Verified course outline' ? knownSnapshot.sourceType : curriculumFileName ? 'learner_import' : 'manual',
+          snapshotVersion: knownSnapshot && curriculumFileName === 'Verified course outline' ? knownSnapshot.snapshotVersion : null,
           modules: preparedModules,
         });
       }
@@ -459,6 +459,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
             <p>Import a CSV/JSON outline to create all modules and lessons in one step. You can also add them individually.</p>
             <div className="me-coursera-actions">
               <MeButton variant="learn" size="sm" onClick={() => curriculumFileRef.current?.click()}>Choose curriculum file</MeButton>
+              <MeButton variant="secondary" size="sm" onClick={addModule}>Add module</MeButton>
               <button type="button" className="me-coursera-text-button" onClick={downloadCurriculumTemplate}>Download CSV template</button>
             </div>
           </div>

@@ -14,6 +14,7 @@ import type {
 import {
   buildCourseraSchedulePlan,
   detectLocalTimezoneId,
+  epochSecToLocalDate,
   doesCourseraAccessRequireAuth,
   findOverdueCourseraSessions,
   getCourseraAccessStateLabel,
@@ -162,7 +163,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
   const [hasCheckedMyLearning, setHasCheckedMyLearning] = useState(false);
   const [capturePasteOpen, setCapturePasteOpen] = useState(false);
   const [capturePasteUrl, setCapturePasteUrl] = useState('');
-  const [studyTimerLocked, setStudyTimerLocked] = useState(false);
+  const studyTimerLocked = course.sessions.some((session) => session.status === 'running');
 
   // Course edit / delete state
   const [editingCourse, setEditingCourse] = useState(false);
@@ -324,7 +325,11 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     }
   }, [highlightedLessonId, course.id]);
 
-  const nowSec = Math.floor(Date.now() / 1000);
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 15000);
+    return () => window.clearInterval(id);
+  }, []);
   const overdueSessions = useMemo(() => findOverdueCourseraSessions(course, nowSec), [course, nowSec]);
   const remainingLessonsCount = Math.max(
     0,
@@ -336,17 +341,16 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     [course.modules]
   );
   const timezoneId = course.timezoneId || detectLocalTimezoneId();
-  const todayKey = dateKey(new Date());
+  const todayKey = epochSecToLocalDate(nowSec, timezoneId);
   const todayState = useMemo(
     () =>
       resolveCourseraTodayState({
         course,
         todayDateLocal: todayKey,
-        nowEpochSec: Math.floor(Date.now() / 1000),
+        nowEpochSec: nowSec,
       }),
-    [course, todayKey]
+    [course, todayKey, nowSec]
   );
-  const dailyProgress = todayState.dailyProgress;
   // Never silently start a future or missed session. Keep a focused session
   // pinned by its ID so finishing cannot switch the timer to a different block.
   const todayStudySession = ['ACTIVE_SESSION', 'RESUMABLE_SESSION', 'TODAY_READY'].includes(todayState.state)
@@ -398,7 +402,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       }),
     [course.curriculumSourceType, course.curriculumSnapshotVersion, course.totalLessonsCount]
   );
-  const activeStudyUrl = activeLessonResolution?.targetUrl ?? course.entryUrl ?? course.canonicalUrl;
+  const activeStudyUrl = activeLessonResolution?.targetUrl ?? course.canonicalUrl;
   const playerUrl = courseraPlayerPage === 'my-learning'
     ? COURSERA_MY_LEARNING_URL
     : courseraPlayerPage === 'login'
@@ -540,11 +544,12 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
       ? courseLessons.find((l) => l.id === explicitLessonId) ?? activeLesson
       : activeLesson;
     const resolution = targetLesson ? resolveCourseraLessonUrl({ course, lesson: targetLesson }) : null;
-    const targetUrl = resolution?.targetUrl ?? course.entryUrl ?? course.canonicalUrl;
+    const targetUrl = resolution?.targetUrl ?? course.canonicalUrl;
 
     if (targetLesson) setSelectedLessonId(targetLesson.id);
     setCourseraPlayerPage('course');
     if (course.accessStatus === 'external_browser_required') {
+      setBrowserState(null);
       setShowCourseraBrowser(false);
       void handleOpenExternal(targetUrl);
       return;
@@ -1372,9 +1377,9 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   <MeButton variant="secondary" size="sm" disabled={busy} onClick={openCourseraMyLearning}>
                     Check My Learning
                   </MeButton>
-                  {(hasCheckedMyLearning || course.accessStatus === 'access_check_required' || course.accessStatus === 'signing_in') && (
+                  {hasCheckedMyLearning && (
                     <MeButton variant="complete" size="sm" disabled={busy} onClick={() => void confirmCourseraAccess()}>
-                      Confirm access
+                      I can access this course
                     </MeButton>
                   )}
                   <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void handleEnableExternalFallback()}>
@@ -1412,7 +1417,6 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               disabled={!courseraAccessConfirmed || courseraPlayerPage !== 'course' || (course.accessStatus !== 'external_browser_required' && (!showCourseraBrowser || !browserState?.exists || browserState.externalFallbackRecommended || Boolean(browserState.lastError) || !browserState.currentUrl || !validateCourseraLessonCandidateUrl(course, browserState.currentUrl, { requireLessonPath: false }).valid))}
               sessionLabel={sessionLabel}
               sessionDateLabel={sessionDateLabel}
-              onRunningChange={setStudyTimerLocked}
               onLessonFocusChange={(lessonId) => {
                 setSelectedLessonId(lessonId);
                 if (showCourseraBrowser || course.accessStatus === 'external_browser_required') {
@@ -1580,7 +1584,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 }
               }}
               onBackToCurriculum={() => { leaveFocus(); setSection('curriculum'); }}
-              onOpenExternal={(target) => void handleOpenExternal(target ?? playerUrl)}
+              onOpenExternal={() => void handleEnableExternalFallback()}
             />
 
             <p className="me-coursera-player-guidance">

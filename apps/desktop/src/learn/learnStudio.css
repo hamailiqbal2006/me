@@ -325,7 +325,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
 
 
 /* Coursera companion — clear hierarchy, readable controls, and a wider import workspace. */
-.me-import-shell.me-import-shell-coursera { width:min(920px,100%) !important; }
 .me-import-shell.me-import-shell-coursera .me-import-form { padding:22px 26px; gap:16px; }
 .me-coursera-import { display:grid; gap:16px; min-width:0; color:var(--ink-primary); }
 .me-coursera-import-intro { display:grid; gap:6px; padding:16px 18px; border:1px solid var(--border-hairline); border-radius:14px; background:var(--surface-sunken); }
@@ -893,7 +892,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
 
 /* Coursera companion — calmer hierarchy and progressive disclosure. */
 .me-import-shell.me-import-shell-coursera {
-  width:min(780px,calc(100vw - 32px)) !important;
+  width:min(600px,calc(100vw - 32px)) !important;
   max-height:calc(100vh - 32px);
   overflow:hidden;
 }
@@ -1045,7 +1044,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
 .me-coursera-advanced>summary { cursor:pointer; padding:12px 0; color:var(--ink-secondary); font:650 .86rem var(--font-sans); }
 .me-coursera-advanced[open]>summary { color:var(--ink-primary); }
 .me-coursera-advanced>div { margin-bottom:10px; }
-.me-import-shell.me-import-shell-coursera { width:min(600px,calc(100vw - 32px)) !important; }
 .me-coursera-import .me-coursera-panel { padding:0; border:0; background:transparent; gap:12px; }
 .me-coursera-recognized { display:grid; gap:7px; padding:14px 0; }
 .me-coursera-recognized h3 { margin:0; font:800 1.7rem var(--font-display); letter-spacing:-.03em; }

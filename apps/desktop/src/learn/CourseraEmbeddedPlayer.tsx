@@ -31,6 +31,8 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
   onOpenExternal,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const hiddenRef = useRef(hidden);
+  hiddenRef.current = hidden;
   const [status, setStatus] = useState<'opening' | 'ready' | 'fallback' | 'error' | 'browser'>('opening');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [browserState, setBrowserState] = useState<CourseraBrowserStateDto | null>(null);
@@ -44,7 +46,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
 
   const measureBounds = useCallback(() => {
     const host = hostRef.current;
-    if (!host || hidden || document.visibilityState !== 'visible') {
+    if (!host || hiddenRef.current || document.visibilityState !== 'visible') {
       return { x: -10000, y: -10000, width: 1, height: 1, visible: false };
     }
     const rect = host.getBoundingClientRect();
@@ -58,7 +60,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
     return visible
       ? { x, y, width, height, visible: true }
       : { x: -10000, y: -10000, width: 1, height: 1, visible: false };
-  }, [hidden]);
+  }, []);
 
   const applyBrowserState = useCallback((next: CourseraBrowserStateDto) => {
     setBrowserState((prev) => {
@@ -105,9 +107,6 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
 
     const syncNavigation = async () => {
       try {
-        if (!hidden && (urlChanged || forceNavigate)) {
-          hostRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-        }
         const bounds = measureBounds();
         const boundsKey = `${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}:${bounds.visible}`;
         if (urlChanged || forceNavigate) {
@@ -179,7 +178,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
     document.addEventListener('visibilitychange', pushBounds);
 
     const pollId = window.setInterval(() => {
-      if (disposed || hidden) return;
+      if (disposed || hiddenRef.current) return;
       void getCourseraWebviewState()
         .then((snap) => {
           if (!disposed && snap.exists) applyBrowserState(snap);
@@ -198,7 +197,7 @@ export const CourseraEmbeddedPlayer: React.FC<CourseraEmbeddedPlayerProps> = ({
       unlisten?.();
       void closeCourseraWebview().catch(() => undefined);
     };
-  }, [applyBrowserState, hidden, measureBounds]);
+  }, [applyBrowserState, measureBounds]);
 
   const showFallback = status === 'browser' || status === 'error' || status === 'fallback';
   const capturedUrl = browserState?.currentUrl ?? null;
