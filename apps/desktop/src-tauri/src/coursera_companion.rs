@@ -159,3 +159,36 @@ pub fn synchronize(store: &LearningStore, dir: &Path) -> Result<CompanionStatus,
         .and_then(|t|t.elapsed().ok()).is_some_and(|d|d.as_secs()<90);
     Ok(CompanionStatus { connected, imported })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample() -> Activity {
+        Activity {
+            event_id: "00000000-0000-4000-8000-000000000001".into(),
+            course_key: "coursera:/learn/agentic-ai".into(),
+            start_sec: 100_000,
+            end_sec: 100_015,
+        }
+    }
+    #[test]
+    fn accepts_short_recent_intervals_and_rejects_invalid_inputs() {
+        let a=sample();
+        assert!(valid_activity(&a,100_020));
+        let mut a=sample();a.end_sec=100_046;
+        assert!(!valid_activity(&a,100_050));
+        let mut a=sample();a.event_id="../escape".into();
+        assert!(!valid_activity(&a,100_020));
+        let mut a=sample();a.course_key="coursera:/login".into();
+        assert!(!valid_activity(&a,100_020));
+        assert!(!valid_activity(&sample(),100_005));
+        assert!(!valid_activity(&sample(),1_000_000));
+    }
+    #[test]
+    fn native_origin_requires_an_exact_chromium_extension_origin() {
+        assert!(is_native_origin("chrome-extension://abcdefghijklmnopabcdefghijklmnop/"));
+        assert!(!is_native_origin("https://example.com"));
+        assert!(!is_native_origin("chrome-extension://abcdefghijklmnopabcdefghijklmnop/extra"));
+        assert!(!is_native_origin("chrome-extension://zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/"));
+    }
+}
