@@ -191,4 +191,67 @@ mod tests {
         assert!(!is_native_origin("chrome-extension://abcdefghijklmnopabcdefghijklmnop/extra"));
         assert!(!is_native_origin("chrome-extension://zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/"));
     }
+    #[cfg(windows)]
+    #[test]
+    fn sealed_activity_queue_round_trips_into_daily_goals_and_survives_restart() {
+        use crate::coursera_store::{create_coursera_course, update_coursera_course};
+        use crate::coursera_daily_goals::{get_goal, read_window};
+        let root=std::env::temp_dir().join(format!("me_companion_{}_{}",std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let store=LearningStore::new(&root);
+        let dir=root.join("companion");
+        let course=create_coursera_course(&store,serde_json::from_value(json!({
+            "url":"https://www.coursera.org/learn/agentic-ai",
+            "title":"Agentic AI", "dailyMinutes":60
+        })).unwrap()).unwrap();
+        assert_eq!(synchronize(&store,&dir).unwrap().imported,0);
+        let list=handle_message(&dir,json!({"kind":"list"})).unwrap();
+        assert_eq!(list["keys"][0],"coursera:/learn/agentic-ai");
+        let boundary=now()-60;
+        let mut event=sample();
+        event.start_sec=boundary-10;
+        event.end_sec=boundary+10;
+        let request=json!({"kind":"record","activity":&event});
+        assert_eq!(handle_message(&dir,request.clone()).unwrap()["ok"],true);
+        assert_eq!(handle_message(&dir,request.clone()).unwrap()["ok"],true);
+        assert_eq!(fs::read_dir(dir.join("queue")).unwrap().count(),1);
+        let sealed=fs::read(dir.join("queue").join(format!("{}.dpapi",event.event_id))).unwrap();
+        assert!(serde_json::from_slice::<Value>(&sealed).is_err());
+        let imported=synchronize(&store,&dir).unwrap();
+        assert!(imported.connected);
+        assert_eq!(imported.imported,1);
+        assert_eq!(fs::read_dir(dir.join("queue")).unwrap().count(),0);
+        // Replayed event and an overlapping event are both ignored.
+        handle_message(&dir,request).unwrap();
+        event.event_id="00000000-0000-4000-8000-000000000002".into();
+        event.start_sec+=1;
+        event.end_sec+=1;
+        handle_message(&dir,json!({"kind":"record","activity":&event})).unwrap();
+        assert_eq!(synchronize(&store,&dir).unwrap().imported,0);
+        let first=serde_json::to_value(get_goal(&store,&course.id,"2026-12-15",
+            boundary-86400,boundary,None).unwrap()).unwrap();
+        let second=serde_json::to_value(get_goal(&store,&course.id,"2026-12-16",
+            boundary,boundary+86400,Some(120)).unwrap()).unwrap();
+        assert_eq!(first["estimatedSeconds"],10);
+        assert_eq!(second["estimatedSeconds"],10);
+        assert_eq!(second["studiedSeconds"],120);
+        assert_eq!(second["goalSeconds"],3600);
+        update_coursera_course(&store,serde_json::from_value(json!({
+            "courseId":course.id,"dailyMinutes":90
+        })).unwrap()).unwrap();
+        drop(store);
+        let reopened=LearningStore::new(&root);
+        let persisted=serde_json::to_value(get_goal(&reopened,&course.id,"2026-12-16",
+            boundary,boundary+86400,None).unwrap()).unwrap();
+        assert_eq!(persisted["studiedSeconds"],120);
+        assert_eq!(persisted["goalSeconds"],3600);
+        let history=serde_json::to_value(read_window(&reopened,&course.id,
+            serde_json::from_value(json!([{"dateLocal":"2026-12-17","dayStartSec":boundary+86400,
+                "dayEndSec":boundary+172800}])).unwrap()).unwrap()).unwrap();
+        assert_eq!(history[0]["hasSnapshot"],false);
+        assert_eq!(history[0]["goalSeconds"],5400);
+        drop(reopened);
+        fs::remove_dir_all(root).unwrap();
+    }
+
 }
