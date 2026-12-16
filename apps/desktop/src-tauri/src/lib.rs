@@ -640,6 +640,11 @@ fn sync_coursera_companion(state: State<'_, AppLearningState>) -> Result<courser
 }
 
 #[tauri::command]
+fn coursera_goal_window(state: State<'_, AppLearningState>, course_id: String, days: Vec<coursera_daily_goals::GoalDay>) -> Result<Vec<coursera_daily_goals::DailyGoal>, String> {
+    coursera_daily_goals::read_window(&state.store, &course_id, days)
+}
+
+#[tauri::command]
 fn coursera_daily_goal(state: State<'_, AppLearningState>, course_id: String, date_local: String, day_start_sec: i64, day_end_sec: i64, reported_seconds: Option<i64>) -> Result<coursera_daily_goals::DailyGoal, String> {
     coursera_daily_goals::get_goal(&state.store, &course_id, &date_local, day_start_sec, day_end_sec, reported_seconds)
 }
@@ -1003,6 +1008,7 @@ pub fn run() {
             open_external_link,
             sync_coursera_companion,
             coursera_daily_goal,
+            coursera_goal_window,
             list_coursera_courses,
             get_coursera_course,
             create_coursera_course,
