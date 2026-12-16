@@ -1342,7 +1342,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                                       ? 'Coursera · Partial target'
                                       : item.courseraSessionStatus === 'completed'
                                         ? 'Coursera · Target completed'
-                                        : 'Coursera · Open lesson'}
+                                        : item.dailyGoalDayEndSec !== undefined ? 'Coursera · Daily goal' : 'Coursera · Open lesson'}
                                   </span>
                                 </span>
                                 <span className="me-day-duration">{Math.round((item.endSec - item.startSec) / 60)}m</span>
