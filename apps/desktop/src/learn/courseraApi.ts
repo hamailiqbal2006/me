@@ -289,3 +289,11 @@ export const updateCourseraLessonUrl = (input: {
 
 export const openExternalUrl = (url: string) =>
   invoke<void>('open_external_link', { url });
+
+export interface CourseraDailyGoal {
+  dateLocal: string;
+  goalSeconds: number;
+  reportedSeconds: number;
+}
+export const getCourseraDailyGoal = (courseId: string, dateLocal: string, reportedSeconds?: number) =>
+  invoke<CourseraDailyGoal>('coursera_daily_goal', { courseId, dateLocal, reportedSeconds });
