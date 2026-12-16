@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { localDateTimeToEpochSec } from '@me/learn';
 import type {
   CourseraAccessStatus,
   CourseraAuthMethod,
@@ -294,6 +295,15 @@ export interface CourseraDailyGoal {
   dateLocal: string;
   goalSeconds: number;
   reportedSeconds: number;
+  estimatedSeconds: number;
+  studiedSeconds: number;
 }
-export const getCourseraDailyGoal = (courseId: string, dateLocal: string, reportedSeconds?: number) =>
-  invoke<CourseraDailyGoal>('coursera_daily_goal', { courseId, dateLocal, reportedSeconds });
+export const getCourseraDailyGoal = (courseId: string, dateLocal: string, timezoneId: string, reportedSeconds?: number) => {
+  const next = new Date(dateLocal+'T00:00:00Z');
+  next.setUTCDate(next.getUTCDate()+1);
+  return invoke<CourseraDailyGoal>('coursera_daily_goal', { courseId, dateLocal, reportedSeconds,
+    dayStartSec:localDateTimeToEpochSec(dateLocal,'00:00',timezoneId),
+    dayEndSec:localDateTimeToEpochSec(next.toISOString().slice(0,10),'00:00',timezoneId),
+  });
+};
+export const syncCourseraCompanion = () => invoke<{connected:boolean;imported:number}>('sync_coursera_companion');
