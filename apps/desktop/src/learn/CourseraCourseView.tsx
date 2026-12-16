@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { CourseraCourseAggregateDto } from '@me/contracts';
 import { epochSecToLocalDate } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
-import { getCourseraDailyGoal, openExternalUrl, updateCourseraCourse, type CourseraDailyGoal } from './courseraApi';
+import { getCourseraDailyGoal, syncCourseraCompanion, openExternalUrl, updateCourseraCourse, type CourseraDailyGoal } from './courseraApi';
 import { toUserFriendlyError } from './learningApi';
 
 export interface CourseraCourseViewProps {
@@ -16,6 +16,7 @@ export interface CourseraCourseViewProps {
 }
 export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({ course, onBack, onCourseUpdated }) => {
   const [date, setDate] = useState(() => epochSecToLocalDate(Date.now()/1000, course.timezoneId));
+  const [connected, setConnected] = useState(false);
   const [goal, setGoal] = useState<CourseraDailyGoal | null>(null);
   const [reported, setReported] = useState(0);
   const [minutes, setMinutes] = useState(course.dailyMinutes);
@@ -30,15 +31,31 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({ course, 
   }, [course.timezoneId]);
   useEffect(() => {
     let active = true; setGoal(null); setError('');
-    getCourseraDailyGoal(course.id, date).then(g => {
+    getCourseraDailyGoal(course.id, date, course.timezoneId).then(g => {
       if (active) { setGoal(g); setReported(Math.floor(g.reportedSeconds/60)); }
     }).catch(e => { if(active) setError(toUserFriendlyError(e)); });
     return () => { active = false; };
-  }, [course.id, date, course.dailyMinutes]);
+  }, [course.id, date, course.dailyMinutes, course.timezoneId]);
+  useEffect(() => {
+    let active = true, running = false;
+    const refresh = async () => {
+      if (running) return;
+      running = true;
+      try {
+        const status = await syncCourseraCompanion();
+        const g = await getCourseraDailyGoal(course.id,date,course.timezoneId);
+        if(active) {setConnected(status.connected);setGoal(g);}
+      } catch {if(active) setConnected(false);}
+      finally {running=false;}
+    };
+    void refresh();
+    const id=window.setInterval(()=>void refresh(),30000);
+    return ()=>{active=false;window.clearInterval(id);};
+  },[course.id,date,course.timezoneId]);
   const save = async () => {
     if (!Number.isInteger(reported) || reported < 0 || reported > 1440) return;
     setBusy(true); setError('');
-    try { const updated = await getCourseraDailyGoal(course.id,date,reported*60); setGoal(updated); }
+    try { const updated = await getCourseraDailyGoal(course.id,date,course.timezoneId,reported*60); setGoal(updated); }
     catch(e) { setError(toUserFriendlyError(e)); } finally { setBusy(false); }
   };
   const saveSettings = async () => {
@@ -46,7 +63,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({ course, 
     try { onCourseUpdated(await updateCourseraCourse({courseId:course.id,dailyMinutes:minutes,preferredTimeLocal:time})); }
     catch(e) { setError(toUserFriendlyError(e)); } finally { setBusy(false); }
   };
-  const percent = goal ? Math.min(100, Math.floor(goal.reportedSeconds/goal.goalSeconds*100)) : 0;
+  const percent = goal ? Math.min(100, Math.floor(goal.studiedSeconds/goal.goalSeconds*100)) : 0;
   const open = async () => { try { await openExternalUrl(course.canonicalUrl); } catch(e) { setError(toUserFriendlyError(e)); } };
   return <div className="me-coursera-library-view me-daily-goal-view">
     <header className="me-cl-top"><button type="button" className="me-cl-text" onClick={onBack}>← Learn</button></header>
@@ -57,10 +74,11 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({ course, 
     </section>
     <section className="me-daily-goal-progress">
       <span className="me-cl-provider">Today's goal · {date}</span>
-      <h2>{goal ? Math.floor(goal.reportedSeconds/60)+' / '+goal.goalSeconds/60+' min' : 'Loading…'}</h2>
+      <h2>{goal ? Math.floor(goal.studiedSeconds/60)+' / '+goal.goalSeconds/60+' min' : 'Loading…'}</h2>
       <progress aria-label="Daily learning goal" value={percent} max={100} />
-      {goal && <p>{percent === 100 ? 'Daily goal achieved' : Math.ceil((goal.goalSeconds-goal.reportedSeconds)/60)+' minutes remaining'}</p>}
-      <small>Self-reported study time · Automatic browser tracking not connected.</small>
+      {goal && <p>{percent === 100 ? 'Daily goal achieved' : Math.ceil((goal.goalSeconds-goal.studiedSeconds)/60)+' minutes remaining'}</p>}
+      <small>{connected ? 'Browser companion connected' : 'Browser companion not connected'} · Estimated study time, not verified video playback.</small>
+      {goal && <small>{Math.floor(goal.estimatedSeconds/60)} min estimated · {Math.floor(goal.reportedSeconds/60)} min manually reported. The higher total is used to avoid double counting.</small>
       <details><summary>Update study time</summary>
         <label className="me-coursera-field">Total minutes studied today
           <input type="number" min={0} max={1440} value={reported} onChange={e=>setReported(Number(e.target.value))} />
