@@ -603,7 +603,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             Turn YouTube lectures into daily courses or add a Coursera companion.
           </h2>
           <p style={{ margin: 0, maxWidth: '560px', color: 'var(--ink-secondary)', fontSize: '0.94rem', lineHeight: 1.55 }}>
-            Schedule YouTube study sessions and recall exams, or organize your Coursera curriculum and track progress alongside ME. Plan.
+            Schedule YouTube study sessions and recall exams, or set daily study goals and continue on Coursera.
           </p>
           <MeButton variant="learn" icon="add" onClick={() => setAddModalOpen(true)}>
             Add Your First Course
@@ -789,39 +789,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
 
                         </div>
                         <h3 className="me-learn-course-title" title={cc.title}>{cc.title}</h3>
-                        <div className="me-learn-course-pace">
-                          {cc.totalLessonsCount === 0
-                            ? 'Curriculum not added yet'
-                            : cc.modules.length + ' ' + (cc.modules.length === 1 ? 'module' : 'modules') + ' · ' + cc.totalLessonsCount + ' ' + (cc.totalLessonsCount === 1 ? 'lesson' : 'lessons')}
-                        </div>
-                        <div className="me-learn-course-progress-label">
-                          <span>{cc.totalLessonsCount === 0 ? 'Ready for curriculum' : cc.completedLessonsCount + '/' + cc.totalLessonsCount + ' completed'}</span>
-                          <strong>{cc.totalLessonsCount === 0 ? '—' : Math.round(cc.completedLessonsCount / cc.totalLessonsCount * 100) + '%'}</strong>
-                        </div>
-                        <div
-                          style={{
-                            height: '6px',
-                            borderRadius: '999px',
-                            background: 'var(--surface-sunken)',
-                            overflow: 'hidden',
-                            marginTop: '2px',
-                          }}
-                        >
-                          <div
-                            style={{
-                              height: '100%',
-                              width: `${cc.totalLessonsCount ? Math.round(cc.completedLessonsCount / cc.totalLessonsCount * 100) : 0}%`,
-                              background: cc.totalLessonsCount > 0 && cc.completedLessonsCount === cc.totalLessonsCount ? 'var(--me-mineral)' : 'var(--me-cobalt)',
-                            }}
-                          />
-                        </div>
-                        <div className="me-learn-course-duration">
-                          {cc.totalLessonsCount === 0
-                            ? 'Import an outline to begin'
-                            : cc.remainingEstimatedMinutes > 0
-                              ? `${cc.remainingEstimatedMinutes}m remaining`
-                              : 'Self-reported progress'}
-                        </div>
+                        <div className="me-learn-course-pace">{cc.dailyMinutes} min daily · {cc.preferredTimeLocal}</div>
+                        <div className="me-learn-course-duration">{cc.description ? 'Course overview and daily goal' : 'Daily learning goal'}</div>
                       </div>
                     </button>
 
