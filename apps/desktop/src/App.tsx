@@ -64,7 +64,7 @@ const AppNotificationHost: React.FC<{ reducedMotion: boolean }> = ({ reducedMoti
           if (kind === 'complete') {
             pushNotification('success','Daily learning goal achieved',course.title,{dedupeKey:key});
           } else {
-            pushNotification('learning',kind === 'followup' ? 'Check your daily learning goal' : 'Time to study',
+            pushNotification('learning_reminder',kind === 'followup' ? 'Check your daily learning goal' : 'Time to study',
               course.title+' · '+remaining+' min remaining based on logged study time',{dedupeKey:key});
           }
         }
