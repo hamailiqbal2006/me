@@ -3,6 +3,8 @@ import { AnimatePresence, m } from 'motion/react';
 import type { CalendarEvent, ExamResultRecord, LevelState, PrayerRecord, Task, TodayLearningOverview } from '@me/contracts';
 import { formatSecondsClock, resolveOverviewLearningAction } from '@me/learn';
 import { LearnWorkspace, type LearnNavigationRequest } from '../learn/LearnWorkspace';
+import { listCourseraCourses } from '../learn/courseraApi';
+import { COURSERA_REMINDER_EVENT, readStudyReminders, dueStudyReminders, clearStudyReminder } from '../learn/courseraReminders';
 import { LinksWorkspace } from '../links/LinksWorkspace';
 import './todayWorkspace.css';
 import { PlanWorkspace } from '../plan/PlanWorkspace';
@@ -444,7 +446,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   ).length;
   const totalCount = visibleTasks.length + todayLearningTotalCount + personalPlan.length;
   const completedCount =
-    visibleTasks.filter((t) => t.status === 'completed').length + todayLearningCompletedCount + personalPlan.filter(item => item.completed).length;
+    visibleTasks.filter((t) => t.status === 'completed').length +
+    todayLearningCompletedCount +
+    personalPlan.filter((item) =>
+      item.completed &&
+      item.courseraSessionStatus !== 'partial' &&
+      !(item.courseraSessionStatus != null && item.courseraTargetAchieved === false)
+    ).length;
   const completionRatio = totalCount > 0 ? completedCount / totalCount : 0;
   const allCompleted = totalCount > 0 && completedCount === totalCount;
 
@@ -642,7 +650,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   );
 
   const openCourseOrLearn = useCallback(
-    (courseId?: string, sessionId?: string, preferView?: 'player' | 'exam' | 'course') => {
+    (courseId?: string, sessionId?: string, preferView?: 'player' | 'exam' | 'course' | 'coursera') => {
       if (courseId) {
         setLearnNavRequest({
           requestId: `nav_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -655,6 +663,45 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     },
     []
   );
+
+  // Study-start reminders run at the workspace root, even when Learn is not visible.
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    let checking = false;
+    const check = async () => {
+      if (disposed || checking) return;
+      checking = true;
+      try {
+        const due = dueStudyReminders(readStudyReminders(localStorage), Date.now());
+        if (!due.length) return;
+        const courses = await listCourseraCourses();
+        if (disposed) return;
+        for (const item of due) {
+          const course = courses.find((entry) => entry.id === item.courseId);
+          // Claim only the exact persisted reminder; do not cancel a rescheduled one.
+          if (!clearStudyReminder(localStorage, item.courseId, item.dueAt)) continue;
+          if (!course) continue;
+          pushNotification('learning_reminder', 'Time to study.', course.title, {
+            dedupeKey: `coursera:study-start:${course.id}:${item.dueAt}`,
+            recordInCentre: true, durationMs: 8000, actionLabel: 'Open course',
+            onAction: () => openCourseOrLearn(course.id, undefined, 'coursera'),
+          });
+        }
+        window.dispatchEvent(new Event(COURSERA_REMINDER_EVENT));
+      } catch {
+        // Storage/database may be initializing; retry next tick.
+      } finally { checking = false; }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 5000);
+    window.addEventListener(COURSERA_REMINDER_EVENT, check);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener(COURSERA_REMINDER_EVENT, check);
+    };
+  }, [pushNotification, openCourseOrLearn]);
 
   const handleSelectRail = (route: RailRouteId) => {
     if (IMPLEMENTED_RAIL_ROUTES.has(route)) {
@@ -762,9 +809,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
         ) : activeRoute === 'plan' ? (
           <PlanWorkspace
             initialAdd={planQuickAdd}
-            onOpenLearning={(courseId, sessionId, state) => {
+            onOpenLearning={(courseId, sessionId, state, externalCourseId, externalSessionId) => {
               setPlanQuickAdd(false);
-              openCourseOrLearn(courseId, sessionId, ['exam_ready','exam_active','content_complete','completed'].includes(state ?? '') ? 'exam' : 'player');
+              if (externalCourseId) {
+                openCourseOrLearn(externalCourseId, externalSessionId ?? undefined, 'coursera');
+              } else {
+                openCourseOrLearn(courseId, sessionId, ['exam_ready','exam_active','content_complete','completed'].includes(state ?? '') ? 'exam' : 'player');
+              }
             }}
             onChanged={() => void refreshPersonalPlan()}
           />
@@ -1248,6 +1299,56 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       return combined.map((entry) => {
                         if (entry.kind === 'personal') {
                           const item = entry.item;
+                          if (item.externalCourseId) {
+                            return (
+                              <button
+                                key={entry.key}
+                                type="button"
+                                className="me-day-row me-day-learning-row"
+                                data-completed={item.completed}
+                                title={`${item.title} · Open in ME.`}
+                                onClick={() =>
+                                  openCourseOrLearn(
+                                    item.externalCourseId ?? undefined,
+                                    item.externalSessionId ?? undefined,
+                                    'coursera'
+                                  )
+                                }
+                              >
+                                <span
+                                  className="type-timer me-day-time"
+                                  style={{ color: item.completed ? 'var(--ink-muted)' : 'var(--accent-learn)' }}
+                                >
+                                  {formatClock(new Date(item.startSec * 1000).toISOString())}
+                                </span>
+                                <span
+                                  style={{
+                                    width: 22,
+                                    height: 22,
+                                    borderRadius: '8px',
+                                    background: item.completed ? 'var(--surface-wash-complete)' : 'var(--notif-tint-cobalt)',
+                                    color: item.completed ? 'var(--accent-complete)' : 'var(--accent-learn)',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <MeIcon name={item.completed ? 'complete' : 'learn'} size={14} color={item.completed ? 'var(--accent-complete)' : 'var(--accent-learn)'} />
+                                </span>
+                                <span className="me-day-row-copy">
+                                  <span className="me-day-row-title" style={{ textDecoration: item.completed ? 'line-through' : 'none', color: item.completed ? 'var(--ink-muted)' : undefined }}>{item.title}</span>
+                                  <span className="me-day-row-detail">
+                                    {item.courseraSessionStatus === 'partial'
+                                      ? 'Coursera · Partial target'
+                                      : item.courseraSessionStatus === 'completed'
+                                        ? 'Coursera · Target completed'
+                                        : 'Coursera · Open lesson'}
+                                  </span>
+                                </span>
+                                <span className="me-day-duration">{Math.round((item.endSec - item.startSec) / 60)}m</span>
+                              </button>
+                            );
+                          }
                           return (
                             <button key={entry.key} type="button" className="me-day-row me-day-task-row"
                               aria-pressed={item.completed} title={item.title}

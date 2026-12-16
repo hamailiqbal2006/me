@@ -84,7 +84,15 @@ type Bucket = { completed: number; total: number };
 type Outcome = { item: PlanItem; completed: boolean };
 
 export function planItemStatus(item: PlanItem, nowMs = Date.now()):
-  'completed' | 'missed' | 'in-progress' | 'exam-ready' | 'scheduled' {
+  'completed' | 'partial' | 'missed' | 'in-progress' | 'exam-ready' | 'scheduled' {
+  if (
+    item.courseraSessionStatus === 'partial' ||
+    (item.courseraSessionStatus != null &&
+      item.completed &&
+      item.courseraTargetAchieved === false)
+  ) {
+    return 'partial';
+  }
   if (item.completed || item.state === 'completed') return 'completed';
   if (item.state === 'missed') return 'missed';
   if (item.state === 'in_progress') return 'in-progress';
@@ -285,10 +293,17 @@ export function analyzeRoutine(items: readonly PlanItem[], nowMs = Date.now()): 
   for (const item of items) {
     if (item.startSec < cutoffSec || item.startSec > nowSec) continue;
 
-    const isCompleted = item.completed || item.state === 'completed';
-    const isMissed = item.state === 'missed' ||
+    const isCourseraPartial =
+      item.courseraSessionStatus === 'partial' ||
+      (item.courseraSessionStatus != null &&
+        item.completed &&
+        item.courseraTargetAchieved === false);
+    const isCompleted = !isCourseraPartial && (item.completed || item.state === 'completed');
+    const isMissed = !isCourseraPartial && (
+      item.state === 'missed' ||
       (!isCompleted && item.state !== 'in_progress' && item.state !== 'exam_ready' &&
-        item.state !== 'exam_active' && item.state !== 'content_complete' && item.endSec * 1000 < nowMs);
+        item.state !== 'exam_active' && item.state !== 'content_complete' && item.endSec * 1000 < nowMs)
+    );
 
     if (!isCompleted && !isMissed) continue;
 

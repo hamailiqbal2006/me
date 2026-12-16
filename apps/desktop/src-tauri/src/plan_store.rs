@@ -22,24 +22,28 @@ pub struct PlanItem {
     category: String,
     start_sec: i64,
     end_sec: i64,
-    completed: bool,
+    pub(crate) completed: bool,
     series_id: Option<String>,
     course_id: Option<String>,
     session_id: Option<String>,
+    pub(crate) external_course_id: Option<String>,
+    pub(crate) external_session_id: Option<String>,
+    pub(crate) coursera_session_status: Option<String>,
+    pub(crate) coursera_target_achieved: Option<bool>,
     state: Option<String>,
     lecture_end_sec: Option<i64>,
-    actual_elapsed_sec: u64,
+    pub(crate) actual_elapsed_sec: u64,
     verified_coverage_sec: u64,
 }
 
-fn personal_conflict(conn: &Connection, start: i64, end: i64, id: &str) -> Result<Option<String>, String> {
+pub(crate) fn personal_conflict(conn: &Connection, start: i64, end: i64, id: &str) -> Result<Option<String>, String> {
     conn.query_row(
         "SELECT title FROM plan_blocks WHERE id != ?1 AND start_sec < ?3 AND end_sec > ?2 LIMIT 1",
         params![id, start, end], |r| r.get(0)
     ).optional().map_err(|e| e.to_string())
 }
 
-fn study_conflict(conn: &Connection, start: i64, end: i64) -> Result<Option<String>, String> {
+pub(crate) fn study_conflict(conn: &Connection, start: i64, end: i64) -> Result<Option<String>, String> {
     conn.query_row(
         "SELECT COALESCE(c.short_title,c.title) FROM learning_sessions s JOIN courses c ON c.id=s.course_id
          WHERE c.status='active' AND s.state!='completed'
@@ -54,12 +58,26 @@ pub fn list_window(store: &LearningStore, start: i64, end: i64) -> Result<Vec<Pl
     if end <= start || start < 0 || end > 253402300799 || end-start > 370*86400 { return Err("Invalid calendar range.".into()); }
     let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
     let conn = store.open_conn()?;
-    let mut personal = conn.prepare("SELECT id,title,category,start_sec,end_sec,completed,series_id,actual_elapsed_sec FROM plan_blocks WHERE start_sec < ?2 AND end_sec > ?1").map_err(|e| e.to_string())?;
-    let mut items = personal.query_map(params![start,end], |r| Ok(PlanItem {
-        id:r.get(0)?, title:r.get(1)?, category:r.get(2)?, start_sec:r.get(3)?, end_sec:r.get(4)?,
-        completed:r.get(5)?, series_id:r.get(6)?, course_id:None, session_id:None, state:None, lecture_end_sec:None,
-        actual_elapsed_sec:r.get::<_, i64>(7)?.max(0) as u64, verified_coverage_sec:0
-    })).map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
+    let mut personal = conn.prepare(
+        "SELECT pb.id, pb.title, pb.category, pb.start_sec, pb.end_sec, pb.completed, pb.series_id, pb.actual_elapsed_sec,
+                es.course_id, es.id, es.status, es.target_achieved
+         FROM plan_blocks pb
+         LEFT JOIN external_course_sessions es ON es.plan_block_id = pb.id
+         WHERE pb.start_sec < ?2 AND pb.end_sec > ?1"
+    ).map_err(|e| e.to_string())?;
+    let mut items = personal.query_map(params![start,end], |r| {
+        let sess_status: Option<String> = r.get(10)?;
+        let target_achieved: Option<i64> = r.get(11)?;
+        Ok(PlanItem {
+            id:r.get(0)?, title:r.get(1)?, category:r.get(2)?, start_sec:r.get(3)?, end_sec:r.get(4)?,
+            completed:r.get(5)?, series_id:r.get(6)?, course_id:None, session_id:None,
+            external_course_id:r.get(8)?, external_session_id:r.get(9)?,
+            coursera_session_status:sess_status,
+            coursera_target_achieved:target_achieved.map(|v| v > 0),
+            state:None, lecture_end_sec:None,
+            actual_elapsed_sec:r.get::<_, i64>(7)?.max(0) as u64, verified_coverage_sec:0
+        })
+    }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
     let mut study = conn.prepare(
         "SELECT s.id, COALESCE(c.short_title,c.title), unixepoch(s.scheduled_start_utc),
                 MAX(COALESCE(unixepoch(s.reserved_end_utc),unixepoch(s.scheduled_end_utc)),unixepoch(s.scheduled_end_utc)+s.exam_duration_sec),
@@ -74,7 +92,10 @@ pub fn list_window(store: &LearningStore, start: i64, end: i64) -> Result<Vec<Pl
         let session:String=r.get(0)?;
         Ok(PlanItem { id:format!("study:{session}"), title:r.get(1)?, category:"Learning".into(),
             start_sec:r.get(2)?, end_sec:r.get(3)?, completed:state=="completed", series_id:None,
-            course_id:Some(r.get(5)?), session_id:Some(session), state:Some(state), lecture_end_sec:Some(r.get(6)?),
+            course_id:Some(r.get(5)?), session_id:Some(session),
+            external_course_id:None, external_session_id:None,
+            coursera_session_status:None, coursera_target_achieved:None,
+            state:Some(state), lecture_end_sec:Some(r.get(6)?),
             actual_elapsed_sec:r.get::<_, i64>(7)?.max(0) as u64,
             verified_coverage_sec:r.get::<_, i64>(8)?.max(0) as u64 })
     }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;

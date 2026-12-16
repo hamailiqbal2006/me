@@ -5,13 +5,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::vault_key::SealedHexKey;
 
-struct Migration {
-    version: i64,
-    name: &'static str,
-    sql: &'static str,
+pub(crate) struct Migration {
+    pub(crate) version: i64,
+    pub(crate) name: &'static str,
+    pub(crate) sql: &'static str,
 }
 
-const MIGRATIONS: &[Migration] = &[
+pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
         name: "0001_learning_foundation",
@@ -56,6 +56,31 @@ const MIGRATIONS: &[Migration] = &[
         version: 9,
         name: "0009_plan_time_tracking",
         sql: include_str!("../migrations/0009_plan_time_tracking.sql"),
+    },
+    Migration {
+        version: 10,
+        name: "0010_coursera_companion",
+        sql: include_str!("../migrations/0010_coursera_companion.sql"),
+    },
+    Migration {
+        version: 11,
+        name: "0011_coursera_entry_url",
+        sql: include_str!("../migrations/0011_coursera_entry_url.sql"),
+    },
+    Migration {
+        version: 12,
+        name: "0012_coursera_v2_lifecycle",
+        sql: include_str!("../migrations/0012_coursera_v2_lifecycle.sql"),
+    },
+    Migration {
+        version: 13,
+        name: "0013_coursera_v3_timer_and_prefs",
+        sql: include_str!("../migrations/0013_coursera_v3_timer_and_prefs.sql"),
+    },
+    Migration {
+        version: 14,
+        name: "0014_coursera_v4_access_and_providers",
+        sql: include_str!("../migrations/0014_coursera_v4_access_and_providers.sql"),
     },
 ];
 

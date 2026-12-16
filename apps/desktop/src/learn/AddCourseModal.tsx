@@ -2,12 +2,14 @@ import './learnStudio.css';
 import { StudyTimePicker } from './StudyTimePicker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  CourseraCourseAggregateDto,
   GeneratedLearningPlan,
   LearningCourseAggregate,
   SchedulingMode,
   SourceVideoDescriptor,
   WeekdayIndex,
 } from '@me/contracts';
+import { CourseraImportView } from './CourseraImportView';
 import {
   analyzeDeadlineFeasibility,
   buildAuthoritativeLearningPlan,
@@ -49,8 +51,10 @@ import {
 export interface AddCourseModalProps {
   readonly open: boolean;
   readonly existingCourses: readonly LearningCourseAggregate[];
+  readonly existingCourseraCourses?: readonly CourseraCourseAggregateDto[];
   readonly onClose: () => void;
   readonly onCreated: (course: LearningCourseAggregate) => void;
+  readonly onCourseraCreated?: (course: CourseraCourseAggregateDto) => void;
   readonly onOpenLearningSettings?: () => void;
 }
 
@@ -74,11 +78,20 @@ function currentLocalHHMM(): string {
 export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   open,
   existingCourses,
+  existingCourseraCourses,
   onClose,
   onCreated,
+  onCourseraCreated,
   onOpenLearningSettings,
 }) => {
+  const [sourceKind, setSourceKind] = useState<'youtube' | 'coursera'>('youtube');
   const [stage, setStage] = useState<WizardStage>('import');
+  useEffect(() => {
+    if (open) {
+      setSourceKind('youtube');
+      setStage('import');
+    }
+  }, [open]);
   const [sourceDetailsOpen, setSourceDetailsOpen] = useState(false);
 
   // Stage 1: Source & Automatic Verification State Machine
@@ -730,7 +743,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Add YouTube course"
+      aria-label={sourceKind === 'coursera' ? 'Add Coursera course' : 'Add YouTube course'}
       data-testid="add-course-modal"
       style={{
         position: 'fixed',
@@ -745,7 +758,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         zIndex: 92,
       }}
     >
-      <div className="me-import-shell"
+      <div className={sourceKind === 'coursera' ? 'me-import-shell me-import-shell-coursera' : 'me-import-shell'}
         style={{
           width: 'min(620px, 100%)',
           maxHeight: 'calc(100vh - 64px)',
@@ -769,49 +782,98 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
           }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              {(['import', 'commit', 'confirm'] as const).map((step, i) => {
-                const active = stage === step;
-                const done =
-                  (stage === 'commit' && step === 'import') ||
-                  (stage === 'confirm' && step !== 'confirm');
-                return (
-                  <React.Fragment key={step}>
-                    <span
-                      className="type-timer"
-                      style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        letterSpacing: '0.06em',
-                        color: active
-                          ? 'var(--accent-learn)'
-                          : done
-                            ? 'var(--accent-complete)'
-                            : 'var(--ink-muted)',
-                      }}
-                    >
-                      {i + 1}. {step === 'import' ? 'LINK' : step === 'commit' ? 'SCHEDULE' : 'REVIEW'}
-                    </span>
-                    {i < 2 && <span style={{ color: 'var(--border-strong)' }}>·</span>}
-                  </React.Fragment>
-                );
-              })}
+            {sourceKind === 'youtube' ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {(['import', 'commit', 'confirm'] as const).map((step, i) => {
+                  const active = stage === step;
+                  const done =
+                    (stage === 'commit' && step === 'import') ||
+                    (stage === 'confirm' && step !== 'confirm');
+                  return (
+                    <React.Fragment key={step}>
+                      <span
+                        className="type-timer"
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          letterSpacing: '0.06em',
+                          color: active
+                            ? 'var(--accent-learn)'
+                            : done
+                              ? 'var(--accent-complete)'
+                              : 'var(--ink-muted)',
+                        }}
+                      >
+                        {i + 1}. {step === 'import' ? 'LINK' : step === 'commit' ? 'SCHEDULE' : 'REVIEW'}
+                      </span>
+                      {i < 2 && <span style={{ color: 'var(--border-strong)' }}>·</span>}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            ) : (
+              <span className="type-timer" style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.06em', color: 'var(--accent-learn)' }}>
+                EXTERNAL COMPANION · COURSERA
+              </span>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <h2
+                style={{
+                  margin: 0,
+                  fontFamily: 'var(--font-display)',
+                  fontWeight: 800,
+                  fontSize: 'clamp(1.4rem,2.8vw,2rem)',
+                  letterSpacing: '-0.045em',
+                }}
+              >
+                {sourceKind === 'coursera'
+                  ? 'Add a Coursera course.'
+                  : stage === 'import'
+                    ? 'Add a lecture.'
+                    : stage === 'commit'
+                      ? 'Schedule.'
+                      : 'Review your plan.'}
+              </h2>
+              {stage === 'import' && (
+                <div
+                  role="group"
+                  aria-label="Course source"
+                  style={{
+                    display: 'inline-flex',
+                    padding: '3px',
+                    borderRadius: '10px',
+                    background: 'var(--surface-sunken)',
+                    border: '1px solid var(--border-hairline)',
+                    gap: '3px',
+                  }}
+                >
+                  {(['youtube', 'coursera'] as const).map((kind) => {
+                    const active = sourceKind === kind;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        data-testid={`source-switch-${kind}`}
+                        aria-pressed={active}
+                        onClick={() => setSourceKind(kind)}
+                        className="type-caption"
+                        style={{
+                          padding: '5px 11px',
+                          borderRadius: '7px',
+                          border: 'none',
+                          background: active ? 'var(--accent-learn)' : 'transparent',
+                          color: active ? '#FFFFFF' : 'var(--ink-secondary)',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {kind === 'youtube' ? 'YouTube' : 'Coursera'}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <h2
-              style={{
-                margin: 0,
-                fontFamily: 'var(--font-display)',
-                fontWeight: 800,
-                fontSize: 'clamp(1.4rem,2.8vw,2rem)',
-                letterSpacing: '-0.045em',
-              }}
-            >
-              {stage === 'import'
-                ? 'Add a lecture.'
-                : stage === 'commit'
-                  ? 'Schedule.'
-                  : 'Review your plan.'}
-            </h2>
           </div>
 
           <button
@@ -846,7 +908,15 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             gap: '16px',
           }}
         >
-          {stage === 'import' && (
+          {stage === 'import' && sourceKind === 'coursera' ? (
+            <CourseraImportView
+              existingCourses={existingCourseraCourses ?? []}
+              onCancel={onClose}
+              onCreated={(created) => {
+                onCourseraCreated?.(created);
+              }}
+            />
+          ) : stage === 'import' && (
             <>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <label className="type-caption" style={{ fontWeight: 700, color: 'var(--ink-secondary)' }}>
@@ -1458,6 +1528,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         </div>
 
         {/* Sticky Bottom Bar (Never Off-Screen or Overlapped) */}
+        {sourceKind === 'youtube' && (
         <div
           style={{
             padding: '14px 24px',
@@ -1513,6 +1584,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             </MeButton>
           )}
         </div>
+        )}
       </div>
     </div>
   );

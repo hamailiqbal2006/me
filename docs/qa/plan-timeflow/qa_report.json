@@ -1,0 +1,55 @@
+{
+  "mode": "after",
+  "seedRes": true,
+  "checks": {
+    "domAudit": {
+      "hasHijriOrDatesToRemember": false,
+      "hasBlueSuggestsBanner": false,
+      "dayButtons": 7,
+      "decorativeRailDots": 0,
+      "miniProgressBars": 0,
+      "h1Text": "Plan."
+    },
+    "activityCreated": true
+  },
+  "viewports": [
+    {
+      "name": "1920x1080",
+      "w": 1920,
+      "h": 1080,
+      "dpr": 1,
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1360x880",
+      "w": 1360,
+      "h": 880,
+      "dpr": 1,
+      "horizontalOverflow": false
+    },
+    {
+      "name": "1024x768_dpi150",
+      "w": 1024,
+      "h": 768,
+      "dpr": 1.5,
+      "shot": "03_after_1024x768.png",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "683x768",
+      "w": 683,
+      "h": 768,
+      "dpr": 1,
+      "shot": "04_after_683x768.png",
+      "horizontalOverflow": false
+    },
+    {
+      "name": "480x520",
+      "w": 480,
+      "h": 520,
+      "dpr": 1,
+      "shot": "05_after_480x520.png",
+      "horizontalOverflow": false
+    }
+  ]
+}

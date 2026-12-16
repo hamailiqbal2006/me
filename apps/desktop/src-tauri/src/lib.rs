@@ -1,3 +1,6 @@
+mod coursera_browser;
+mod coursera_store;
+mod coursera_timer;
 mod cs50_provider;
 mod exam_store;
 mod learn_store;
@@ -38,6 +41,8 @@ use youtube_meta::{ApiKeyTestResult, YouTubeCaptionProbeResult, YouTubeMetadataR
 struct AppLearningState {
     store: Arc<LearningStore>,
     local_ai: Arc<LocalAiManager>,
+    coursera_timer: Arc<coursera_timer::CourseraTimerService>,
+    coursera_browser: Arc<coursera_browser::CourseraBrowserManager>,
 }
 
 #[derive(Serialize)]
@@ -618,6 +623,204 @@ fn open_external_link(url: String) -> Result<(), String> {
     links_store::open_external_link(&url)
 }
 
+#[tauri::command]
+fn list_coursera_courses(state: State<'_, AppLearningState>) -> Result<Vec<coursera_store::CourseraCourseAggregateDto>, String> {
+    coursera_store::list_coursera_courses(&state.store)
+}
+
+#[tauri::command]
+fn get_coursera_course(state: State<'_, AppLearningState>, course_id: String) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::get_coursera_course(&state.store, &course_id)
+}
+
+#[tauri::command]
+fn create_coursera_course(state: State<'_, AppLearningState>, input: coursera_store::CreateCourseraCourseInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::create_coursera_course(&state.store, input)
+}
+
+#[tauri::command]
+fn import_coursera_curriculum(
+    state: State<'_, AppLearningState>,
+    input: coursera_store::ImportCourseraCurriculumInput,
+) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::import_coursera_curriculum(&state.store, input)
+}
+
+#[tauri::command]
+fn update_coursera_course(state: State<'_, AppLearningState>, input: coursera_store::UpdateCourseraCourseInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::update_coursera_course(&state.store, input)
+}
+
+#[tauri::command]
+fn delete_coursera_course(state: State<'_, AppLearningState>, course_id: String, confirmed: bool) -> Result<(), String> {
+    coursera_store::delete_coursera_course(&state.store, &course_id, confirmed)
+}
+
+#[tauri::command]
+fn upsert_coursera_module(state: State<'_, AppLearningState>, input: coursera_store::UpsertCourseraModuleInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::upsert_coursera_module(&state.store, input)
+}
+
+#[tauri::command]
+fn delete_coursera_module(state: State<'_, AppLearningState>, course_id: String, module_id: String) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::delete_coursera_module(&state.store, &course_id, &module_id)
+}
+
+#[tauri::command]
+fn reorder_coursera_modules(state: State<'_, AppLearningState>, input: coursera_store::ReorderCourseraModulesInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::reorder_coursera_modules(&state.store, input)
+}
+
+#[tauri::command]
+fn upsert_coursera_lesson(state: State<'_, AppLearningState>, input: coursera_store::UpsertCourseraLessonInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::upsert_coursera_lesson(&state.store, input)
+}
+
+#[tauri::command]
+fn delete_coursera_lesson(state: State<'_, AppLearningState>, course_id: String, lesson_id: String) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::delete_coursera_lesson(&state.store, &course_id, &lesson_id)
+}
+
+#[tauri::command]
+fn reorder_coursera_lessons(state: State<'_, AppLearningState>, input: coursera_store::ReorderCourseraLessonsInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::reorder_coursera_lessons(&state.store, input)
+}
+
+#[tauri::command]
+fn update_coursera_lesson_progress(state: State<'_, AppLearningState>, input: coursera_store::UpdateCourseraLessonProgressInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::update_coursera_lesson_progress(&state.store, input)
+}
+
+#[tauri::command]
+fn confirm_coursera_schedule(state: State<'_, AppLearningState>, input: coursera_store::ConfirmCourseraScheduleInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::confirm_coursera_schedule(&state.store, input)
+}
+
+#[tauri::command]
+fn reschedule_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::RescheduleCourseraSessionInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::reschedule_coursera_session(&state.store, input)
+}
+
+#[tauri::command]
+fn start_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::StartCourseraSessionInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    state.coursera_timer.start_or_resume(input, true)
+}
+
+#[tauri::command]
+fn pause_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::TimerSessionCheckpointInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    let ov = if input.cumulative_elapsed_seconds > 0 { Some(input.cumulative_elapsed_seconds) } else { None };
+    state.coursera_timer.pause(&input.course_id, &input.session_id, &input.checkpoint_id, ov, input.expected_version)
+}
+
+#[tauri::command]
+fn resume_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::StartCourseraSessionInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    state.coursera_timer.start_or_resume(input, true)
+}
+
+#[tauri::command]
+fn save_coursera_timer_checkpoint(state: State<'_, AppLearningState>, input: coursera_store::TimerSessionCheckpointInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    let ov = if input.cumulative_elapsed_seconds > 0 { Some(input.cumulative_elapsed_seconds) } else { None };
+    state.coursera_timer.checkpoint(&input.course_id, &input.session_id, &input.checkpoint_id, ov, input.expected_version)
+}
+
+#[tauri::command]
+fn finish_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::TimerSessionCheckpointInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    let ov = if input.cumulative_elapsed_seconds > 0 { Some(input.cumulative_elapsed_seconds) } else { None };
+    state.coursera_timer.finish(&input.course_id, &input.session_id, &input.checkpoint_id, ov, input.expected_version)
+}
+
+#[tauri::command]
+fn switch_coursera_active_lesson(state: State<'_, AppLearningState>, input: coursera_store::SwitchCourseraActiveLessonInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    state.coursera_timer.switch_active_lesson(input)
+}
+
+#[tauri::command]
+fn get_coursera_active_timer_state(state: State<'_, AppLearningState>) -> Result<Option<coursera_timer::CourseraTimerSnapshotDto>, String> {
+    state.coursera_timer.get_active_snapshot()
+}
+
+#[tauri::command]
+fn notify_coursera_system_suspend(state: State<'_, AppLearningState>) -> Result<(), String> {
+    state.coursera_timer.notify_system_suspend()
+}
+
+#[tauri::command]
+fn notify_coursera_system_resume(state: State<'_, AppLearningState>) -> Result<Option<coursera_timer::CourseraTimerSnapshotDto>, String> {
+    state.coursera_timer.notify_system_resume()
+}
+
+#[tauri::command]
+fn recover_interrupted_coursera_sessions(state: State<'_, AppLearningState>) -> Result<coursera_store::CourseraRecoveryOutcomeDto, String> {
+    state.coursera_timer.recover_if_orphaned()
+}
+
+#[tauri::command]
+fn extend_coursera_lesson_estimate(state: State<'_, AppLearningState>, course_id: String, lesson_id: String, additional_minutes: i64) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::extend_coursera_lesson_estimate(&state.store, &course_id, &lesson_id, additional_minutes)
+}
+
+#[tauri::command]
+fn set_coursera_course_access(state: State<'_, AppLearningState>, input: coursera_store::SetCourseraCourseAccessInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::set_coursera_course_access(&state.store, input)
+}
+
+#[tauri::command]
+fn update_coursera_lesson_url(state: State<'_, AppLearningState>, input: coursera_store::UpdateCourseraLessonUrlInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::update_coursera_lesson_url(&state.store, input)
+}
+
+#[tauri::command]
+fn switch_coursera_account(state: State<'_, AppLearningState>, input: coursera_store::SwitchCourseraAccountInput) -> Result<usize, String> {
+    coursera_store::switch_coursera_account(&state.store, input)
+}
+
+#[tauri::command]
+async fn open_or_navigate_coursera_webview(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+    url: String,
+    bounds: coursera_browser::CourseraBrowserBoundsInput,
+    force_navigate: Option<bool>,
+) -> Result<coursera_browser::CourseraBrowserStateDto, String> {
+    state.coursera_browser.open_or_navigate(&app, &url, bounds, force_navigate.unwrap_or(false))
+}
+
+#[tauri::command]
+async fn set_coursera_webview_bounds(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+    bounds: coursera_browser::CourseraBrowserBoundsInput,
+) -> Result<coursera_browser::CourseraBrowserStateDto, String> {
+    state.coursera_browser.set_bounds(&app, bounds)
+}
+
+#[tauri::command]
+async fn get_coursera_webview_state(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+) -> Result<coursera_browser::CourseraBrowserStateDto, String> {
+    state.coursera_browser.get_state(&app)
+}
+
+#[tauri::command]
+async fn capture_current_coursera_lesson_url(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    lesson_id: String,
+    fallback_url: Option<String>,
+) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    state.coursera_browser.capture_current_lesson_url(&app, &state.store, &course_id, &lesson_id, fallback_url)
+}
+
+#[tauri::command]
+async fn close_coursera_webview(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+) -> Result<(), String> {
+    state.coursera_browser.close(&app)
+}
+
 #[cfg(test)]
 mod s01_sqlcipher_tests {
     use rusqlite::Connection;
@@ -695,9 +898,27 @@ pub fn run() {
             #[cfg(not(debug_assertions))]
             let me_data_dir = base_dir.join("learning_vault");
             let store = Arc::new(LearningStore::new(&me_data_dir));
+            let coursera_timer = coursera_timer::CourseraTimerService::new(store.clone());
+            let _ = coursera_timer.recover_on_startup();
+            let webview_user_data = match std::env::var("WEBVIEW2_USER_DATA_FOLDER") {
+                Ok(v) if !v.trim().is_empty() => std::path::PathBuf::from(v),
+                _ => base_dir.clone(),
+            };
+            let coursera_profile_dir = webview_user_data
+                .join("EBWebView")
+                .join("WV2Profile_4d452d434f5552534552412d56310001");
+            let coursera_browser = Arc::new(coursera_browser::CourseraBrowserManager::new(
+                coursera_profile_dir,
+            ));
             let local_ai = Arc::new(LocalAiManager::default());
-            app.manage(AppLearningState { store, local_ai });
+            app.manage(AppLearningState { store, local_ai, coursera_timer, coursera_browser });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed = event {
+                let state = window.state::<AppLearningState>();
+                state.coursera_timer.flush_on_clean_exit();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_phase01_runtime_info,
@@ -758,6 +979,40 @@ pub fn run() {
             delete_saved_link,
             refresh_link_icon,
             open_external_link,
+            list_coursera_courses,
+            get_coursera_course,
+            create_coursera_course,
+            import_coursera_curriculum,
+            update_coursera_course,
+            delete_coursera_course,
+            upsert_coursera_module,
+            delete_coursera_module,
+            reorder_coursera_modules,
+            upsert_coursera_lesson,
+            delete_coursera_lesson,
+            reorder_coursera_lessons,
+            update_coursera_lesson_progress,
+            confirm_coursera_schedule,
+            reschedule_coursera_session,
+            start_coursera_session,
+            pause_coursera_session,
+            resume_coursera_session,
+            save_coursera_timer_checkpoint,
+            finish_coursera_session,
+            switch_coursera_active_lesson,
+            get_coursera_active_timer_state,
+            notify_coursera_system_suspend,
+            notify_coursera_system_resume,
+            recover_interrupted_coursera_sessions,
+            extend_coursera_lesson_estimate,
+            set_coursera_course_access,
+            update_coursera_lesson_url,
+            switch_coursera_account,
+            open_or_navigate_coursera_webview,
+            set_coursera_webview_bounds,
+            get_coursera_webview_state,
+            capture_current_coursera_lesson_url,
+            close_coursera_webview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ME. desktop application");

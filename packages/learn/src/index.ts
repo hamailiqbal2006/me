@@ -1,4 +1,7 @@
 export * from './urlParser.ts';
+export * from './coursera.ts';
+export * from './courseraCurriculum.ts';
+export * from './courseraCatalog.ts';
 export * from './metadataStateMachine.ts';
 export * from './segmentation.ts';
 export * from './scheduler.ts';

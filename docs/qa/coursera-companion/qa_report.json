@@ -1,0 +1,11 @@
+{
+  "checks": {
+    "rejectsLookalikeUrl": true,
+    "courseViewRendered": true,
+    "explicitCompletionUpdatesProgress": true,
+    "planShowsCourseraSession": true,
+    "planDeepLinksToCourseraLesson": true,
+    "persistedAcrossRestart": true
+  },
+  "timestamp": "2026-12-15T13:03:38.712Z"
+}
