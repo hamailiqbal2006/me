@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { epochSecToLocalDate, epochSecToLocalTime } from '@me/learn';
-import { getCourseraDailyGoal, listCourseraCourses } from './learn/courseraApi';
+import { getCourseraDailyGoal, listCourseraCourses, syncCourseraCompanion } from './learn/courseraApi';
 import {
   GlobalNotificationProvider,
   useGlobalNotifications,
@@ -44,6 +44,7 @@ const AppNotificationHost: React.FC<{ reducedMotion: boolean }> = ({ reducedMoti
       if (stopped || running) return;
       running = true;
       try {
+        await syncCourseraCompanion().catch(() => undefined);
         const courses = await listCourseraCourses();
         for (const course of courses) {
           if (stopped || course.status !== 'active') continue;
@@ -53,10 +54,10 @@ const AppNotificationHost: React.FC<{ reducedMotion: boolean }> = ({ reducedMoti
           const weekday = new Date(date+'T00:00:00Z').getUTCDay();
           if (date < course.startDateLocal || course.restDates?.includes(date) ||
               !course.selectedWeekdays.some(day => day === weekday)) continue;
-          if (time < course.preferredTimeLocal) continue;
-          const goal = await getCourseraDailyGoal(course.id,date);
+          const goal = await getCourseraDailyGoal(course.id,date,course.timezoneId);
           if (stopped) return;
-          const remaining = Math.max(0, Math.ceil((goal.goalSeconds-goal.reportedSeconds)/60));
+          const remaining = Math.max(0, Math.ceil((goal.goalSeconds-goal.studiedSeconds)/60));
+          if (remaining > 0 && time < course.preferredTimeLocal) continue;
           const kind = remaining === 0 ? 'complete' : time >= '22:00' && course.preferredTimeLocal < '22:00' ? 'followup' : 'start';
           const key = 'me.coursera.daily.'+course.id+'.'+date+'.'+kind;
           if (window.localStorage.getItem(key)) continue;
@@ -65,7 +66,7 @@ const AppNotificationHost: React.FC<{ reducedMotion: boolean }> = ({ reducedMoti
             pushNotification('success','Daily learning goal achieved',course.title,{dedupeKey:key});
           } else {
             pushNotification('learning_reminder',kind === 'followup' ? 'Check your daily learning goal' : 'Time to study',
-              course.title+' · '+remaining+' min remaining based on logged study time',{dedupeKey:key});
+              course.title+' · '+remaining+' min remaining based on recorded study time',{dedupeKey:key});
           }
         }
       } catch { /* retry on next check; no activity is inferred from a failure */ }
