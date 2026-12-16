@@ -4,10 +4,14 @@ import type { CourseraLessonDto, CourseraModuleDto, CourseraStudySessionDto } fr
 import {
   advanceCourseraTimerClock,
   buildCourseraSchedulePlan,
+  calculateCourseraDailyProgress,
   calculateCourseraProgress,
   deriveTitleFromCourseraSlug,
+  epochSecToLocalDate,
+  epochSecToLocalTime,
   findOverdueCourseraSessions,
   localDateTimeToEpochSec,
+  resolveCourseraTodayState,
   suggestCourseraRecoverySlots,
   selectCourseraStudySession,
   validateCourseraUrl,
@@ -21,9 +25,11 @@ function makeLesson(overrides: Partial<CourseraLessonDto> & { id: string; title:
     lessonType: 'video',
     estimatedMinutes: null,
     externalUrl: null,
+    urlVerificationStatus: 'missing',
     progressStatus: 'not_started',
     completedAtUtc: null,
     actualStudyMinutes: null,
+    loggedStudySeconds: 0,
     scheduledDateLocal: null,
     scheduledStartSec: null,
     ...overrides,
@@ -187,6 +193,7 @@ describe('Coursera Companion domain engine', () => {
       selectedWeekdays: [1, 3, 5],
       startDateLocal: '2026-12-21',
       deadlineDateLocal: '2026-12-22',
+      allowLessonSplitting: false,
       existingBlocks: [
         {
           id: 'b1',
@@ -205,6 +212,7 @@ describe('Coursera Companion domain engine', () => {
     assert.equal(plan.sessions[0].conflicts.length, 1);
     assert.ok(plan.sessions[0].suggestedAlternativeTimes.length > 0);
     assert.equal(plan.deadlineFit, 'exceeds_deadline');
+    assert.equal(plan.terminationReason, 'impossible_deadline');
   });
 
   it('packs lessons using a different study-minute budget for each weekday', () => {
@@ -221,7 +229,8 @@ describe('Coursera Companion domain engine', () => {
       ],
     }];
 
-    const plan = buildCourseraSchedulePlan({
+    // Non-splitting mode preserves whole lessons without exceeding weekday caps
+    const wholePlan = buildCourseraSchedulePlan({
       courseId: 'c1',
       modules,
       dailyMinutes: 45,
@@ -229,23 +238,63 @@ describe('Coursera Companion domain engine', () => {
       preferredTimeLocal: '19:00',
       selectedWeekdays: [1, 2, 3],
       startDateLocal: '2026-12-15',
+      allowLessonSplitting: false,
       existingBlocks: [],
     });
 
-    assert.equal(plan.requiredSessionsCount, 3);
-    assert.equal(plan.dailyMinutes, 40);
-    assert.equal(plan.weeklyMinutes, 120);
-    assert.deepEqual(plan.sessions.map((session) => session.scheduledDateLocal), [
+    assert.equal(wholePlan.requiredSessionsCount, 3);
+    assert.equal(wholePlan.dailyMinutes, 40);
+    assert.equal(wholePlan.weeklyMinutes, 120);
+    assert.deepEqual(wholePlan.sessions.map((session) => session.scheduledDateLocal), [
       '2026-12-15',
       '2026-12-16',
       '2026-12-21',
     ]);
-    assert.deepEqual(plan.sessions.map((session) => session.lessonIds), [
+    assert.deepEqual(wholePlan.sessions.map((session) => session.lessonIds), [
       ['l1'],
       ['l2', 'l3'],
       ['l4'],
     ]);
-    assert.deepEqual(plan.sessions.map((session) => session.durationMinutes), [20, 55, 30]);
+    assert.deepEqual(wholePlan.sessions.map((session) => session.durationMinutes), [20, 55, 30]);
+
+    // Section 6: exact budget packing (A=2, B=5, C=5, D=5, E=8, F=9 with 30m daily target)
+    const packedModules: CourseraModuleDto[] = [{
+      id: 'm2',
+      courseId: 'c1',
+      orderIndex: 0,
+      title: 'Budget Packing',
+      lessons: [
+        makeLesson({ id: 'a', title: 'Lesson A', estimatedMinutes: 2 }),
+        makeLesson({ id: 'b', title: 'Lesson B', estimatedMinutes: 5 }),
+        makeLesson({ id: 'c', title: 'Lesson C', estimatedMinutes: 5 }),
+        makeLesson({ id: 'd', title: 'Lesson D', estimatedMinutes: 5 }),
+        makeLesson({ id: 'e', title: 'Lesson E', estimatedMinutes: 8 }),
+        makeLesson({ id: 'f', title: 'Lesson F', estimatedMinutes: 9 }),
+      ],
+    }];
+    const packedPlan = buildCourseraSchedulePlan({
+      courseId: 'c1',
+      modules: packedModules,
+      dailyMinutes: 30,
+      preferredTimeLocal: '19:00',
+      selectedWeekdays: [1, 2, 3, 4, 5],
+      startDateLocal: '2026-12-14',
+      existingBlocks: [],
+    });
+    assert.equal(packedPlan.requiredSessionsCount, 2);
+    assert.deepEqual(packedPlan.sessions[0].allocations, [
+      { lessonId: 'a', allocatedMinutes: 2, partNumber: null },
+      { lessonId: 'b', allocatedMinutes: 5, partNumber: null },
+      { lessonId: 'c', allocatedMinutes: 5, partNumber: null },
+      { lessonId: 'd', allocatedMinutes: 5, partNumber: null },
+      { lessonId: 'e', allocatedMinutes: 8, partNumber: null },
+      { lessonId: 'f', allocatedMinutes: 5, partNumber: 1 },
+    ]);
+    assert.equal(packedPlan.sessions[0].durationMinutes, 30);
+    assert.deepEqual(packedPlan.sessions[1].allocations, [
+      { lessonId: 'f', allocatedMinutes: 4, partNumber: 2 },
+    ]);
+    assert.equal(packedPlan.sessions[1].durationMinutes, 4);
   });
 
   it('splits a long lesson into daily time-boxed parts without duplicating lesson progress', () => {
@@ -307,7 +356,45 @@ describe('Coursera Companion domain engine', () => {
       ['M2 Graded Lab · Part 2'],
       ['M2 Graded Lab · Part 3'],
     ]);
+    assert.deepEqual(
+      plan.sessions.map((session) => session.allocations),
+      [
+        [{ lessonId: 'lab', allocatedMinutes: 60, partNumber: 1 }],
+        [{ lessonId: 'lab', allocatedMinutes: 60, partNumber: 2 }],
+        [{ lessonId: 'lab', allocatedMinutes: 60, partNumber: 3 }],
+      ]
+    );
     assert.ok(plan.sessions.every((session) => session.durationMinutes <= 60));
+  });
+
+  it('subtracts partially studied logged seconds when scheduling remaining curriculum time', () => {
+    const plan = buildCourseraSchedulePlan({
+      courseId: 'c1',
+      modules: [{
+        id: 'm1',
+        courseId: 'c1',
+        orderIndex: 0,
+        title: 'Reflection Design Pattern',
+        lessons: [
+          makeLesson({
+            id: 'lab',
+            title: 'M2 Graded Lab',
+            lessonType: 'assignment',
+            estimatedMinutes: 120,
+            loggedStudySeconds: 3600,
+          }),
+        ],
+      }],
+      dailyMinutes: 30,
+      dailyMinutesByWeekday: { 1: 30, 2: 30, 3: 30 },
+      preferredTimeLocal: '19:00',
+      selectedWeekdays: [1, 2, 3],
+      startDateLocal: '2026-12-14',
+      existingBlocks: [],
+    });
+
+    assert.equal(plan.requiredSessionsCount, 2);
+    assert.deepEqual(plan.sessions.map((s) => s.durationMinutes), [30, 30]);
   });
 
 
@@ -337,7 +424,7 @@ describe('Coursera Companion domain engine', () => {
       date: string,
       startSec: number,
       lessonIds: string[],
-      status: 'scheduled' | 'completed' = 'scheduled'
+      status: CourseraStudySessionDto['status'] = 'scheduled'
     ): CourseraStudySessionDto => ({
       id,
       courseId: 'c1',
@@ -345,17 +432,26 @@ describe('Coursera Companion domain engine', () => {
       sessionNumber: startSec,
       lessonIds,
       lessonTitles: lessonIds,
+      allocations: [],
       scheduledStartSec: startSec,
       scheduledEndSec: startSec + 1800,
       scheduledDateLocal: date as CourseraStudySessionDto['scheduledDateLocal'],
+      timezoneId: 'UTC',
       durationMinutes: 30,
+      plannedDurationMinutes: 30,
       actualElapsedSeconds: 0,
       status,
+      targetAchieved: status === 'completed',
       isOverdue: false,
+      startedAtUtc: null,
+      lastCheckpointAtUtc: null,
+      finishedAtUtc: status === 'completed' || status === 'partial' ? '2026-12-15T20:00:00Z' : null,
+      version: 1,
     });
 
     const sessions = [
-      makeSession('yesterday', '2026-12-14', 100, ['old-lesson']),
+      makeSession('yesterday', '2026-12-14', 100, ['old-lesson'], 'missed'),
+      makeSession('partial_done', '2026-12-15', 150, ['partial-lesson'], 'partial'),
       makeSession('tomorrow', '2026-12-16', 300, ['future-lesson']),
       makeSession('today', '2026-12-15', 200, ['today-lesson']),
       makeSession('completed', '2026-12-15', 50, ['done-lesson'], 'completed'),
@@ -363,11 +459,15 @@ describe('Coursera Companion domain engine', () => {
 
     assert.equal(selectCourseraStudySession(sessions, '2026-12-15')?.id, 'today');
     assert.equal(selectCourseraStudySession(sessions, '2026-12-15', 'future-lesson')?.id, 'tomorrow');
-    assert.equal(selectCourseraStudySession(sessions, '2026-12-13')?.id, 'yesterday');
+    // Partial / completed / missed must never be automatically selected when no scheduled session fits
+    assert.equal(selectCourseraStudySession([makeSession('p1', '2026-12-15', 100, ['l1'], 'partial')], '2026-12-15'), null);
     assert.equal(selectCourseraStudySession([], '2026-12-15'), null);
+    // Interrupted session takes precedence so unfinished study can resume
+    const withInterrupted = [...sessions, makeSession('int_1', '2026-12-15', 250, ['int-lesson'], 'interrupted')];
+    assert.equal(selectCourseraStudySession(withInterrupted, '2026-12-15')?.id, 'int_1');
   });
 
-  it('identifies overdue sessions and suggests recovery slots cleanly', () => {
+  it('identifies overdue and missed sessions and suggests recovery slots cleanly', () => {
     const pastEnd = localDateTimeToEpochSec('2026-12-10', '20:00');
     const futureEnd = localDateTimeToEpochSec('2026-12-28', '20:00');
     const overdue = findOverdueCourseraSessions(
@@ -380,13 +480,21 @@ describe('Coursera Companion domain engine', () => {
             sessionNumber: 1,
             lessonIds: ['l3'],
             lessonTitles: ['Regression'],
+            allocations: [],
             scheduledStartSec: pastEnd - 2700,
             scheduledEndSec: pastEnd,
             scheduledDateLocal: '2026-12-10',
+            timezoneId: 'UTC',
             durationMinutes: 45,
+            plannedDurationMinutes: 45,
             actualElapsedSeconds: 0,
             status: 'scheduled',
+            targetAchieved: false,
             isOverdue: true,
+            startedAtUtc: null,
+            lastCheckpointAtUtc: null,
+            finishedAtUtc: null,
+            version: 1,
           },
           {
             id: 's2',
@@ -395,13 +503,21 @@ describe('Coursera Companion domain engine', () => {
             sessionNumber: 2,
             lessonIds: ['l4'],
             lessonTitles: ['Gradient Descent'],
+            allocations: [],
             scheduledStartSec: futureEnd - 2700,
             scheduledEndSec: futureEnd,
             scheduledDateLocal: '2026-12-28',
+            timezoneId: 'UTC',
             durationMinutes: 45,
+            plannedDurationMinutes: 45,
             actualElapsedSeconds: 0,
             status: 'scheduled',
+            targetAchieved: false,
             isOverdue: false,
+            startedAtUtc: null,
+            lastCheckpointAtUtc: null,
+            finishedAtUtc: null,
+            version: 1,
           },
         ],
       },
@@ -412,5 +528,213 @@ describe('Coursera Companion domain engine', () => {
 
     const slots = suggestCourseraRecoverySlots(45, '2026-12-15', []);
     assert.equal(slots.length, 4);
+  });
+
+  it('handles rest days, active session reservation, missing/exhausted durations, and safe termination', () => {
+    const activeSession: CourseraStudySessionDto = {
+      id: 's_paused',
+      courseId: 'c1',
+      planBlockId: 'pb_paused',
+      sessionNumber: 1,
+      lessonIds: ['lab'],
+      lessonTitles: ['Lab · Part 1'],
+      allocations: [
+        { id: 'a1', sessionId: 's_paused', courseId: 'c1', lessonId: 'lab', lessonTitle: 'Lab', sequenceIndex: 0, partNumber: 1, allocatedMinutes: 30, recordedStudySeconds: 600 },
+      ],
+      scheduledStartSec: 1000,
+      scheduledEndSec: 2800,
+      scheduledDateLocal: '2026-12-14',
+      timezoneId: 'Asia/Karachi',
+      durationMinutes: 30,
+      plannedDurationMinutes: 30,
+      actualElapsedSeconds: 600,
+      status: 'paused',
+      targetAchieved: false,
+      targetOutcome: 'pending',
+      isOverdue: false,
+      startedAtUtc: null,
+      lastCheckpointAtUtc: null,
+      finishedAtUtc: null,
+      version: 1,
+    };
+
+    // Lab has 90m estimate, 600s (10m) logged, and 20m remaining in s_paused -> only 60m left to schedule!
+    // Plus Dec 15 is marked a rest day -> skips Dec 15 cleanly!
+    const planWithRest = buildCourseraSchedulePlan({
+      courseId: 'c1',
+      modules: [{
+        id: 'm1',
+        courseId: 'c1',
+        orderIndex: 0,
+        title: 'M1',
+        lessons: [
+          makeLesson({ id: 'lab', title: 'Lab', lessonType: 'assignment', estimatedMinutes: 90, loggedStudySeconds: 600 }),
+          makeLesson({ id: 'missing', title: 'No Estimate Reading', estimatedMinutes: null }),
+          makeLesson({ id: 'exceeded', title: 'Already Over Estimate', estimatedMinutes: 10, loggedStudySeconds: 900 }),
+        ],
+      }],
+      dailyMinutes: 30,
+      preferredTimeLocal: '19:00',
+      selectedWeekdays: [1, 2, 3, 4, 5],
+      restDates: ['2026-12-15'],
+      startDateLocal: '2026-12-14',
+      timezoneId: 'Asia/Karachi',
+      existingBlocks: [],
+      existingSessions: [activeSession],
+    });
+    assert.equal(planWithRest.preservedActiveSessionsCount, 1);
+    assert.equal(planWithRest.missingDurationLessonsCount, 1);
+    assert.deepEqual(planWithRest.exhaustedEstimateLessonIds, ['exceeded']);
+    // Must not schedule on 2026-12-14 (all 30m reserved by s_paused) or 2026-12-15 (rest day)
+    assert.equal(planWithRest.sessions[0].scheduledDateLocal, '2026-12-16');
+    // Unfinished exceeded lesson MUST remain scheduled cleanly rather than disappearing
+    assert.ok(planWithRest.sessions.some((s) => s.lessonIds.includes('exceeded')));
+
+    // Safe termination when no study days are selected
+    const noDays = buildCourseraSchedulePlan({
+      courseId: 'c1',
+      modules: [{
+        id: 'm1',
+        courseId: 'c1',
+        orderIndex: 0,
+        title: 'M1',
+        lessons: [makeLesson({ id: 'l1', title: 'L1', estimatedMinutes: 30 })],
+      }],
+      dailyMinutes: 30,
+      preferredTimeLocal: '19:00',
+      selectedWeekdays: [],
+      startDateLocal: '2026-12-14',
+      existingBlocks: [],
+    });
+    assert.equal(noDays.terminationReason, 'no_study_days');
+    assert.equal(noDays.unscheduledMinutes, 30);
+    assert.deepEqual(noDays.unscheduledLessonIds, ['l1']);
+
+    // Unsplittable lesson exceeding daily budget stops honestly rather than silently exceeding target
+    const unsplittable = buildCourseraSchedulePlan({
+      courseId: 'c1',
+      modules: [{
+        id: 'm1',
+        courseId: 'c1',
+        orderIndex: 0,
+        title: 'M1',
+        lessons: [makeLesson({ id: 'big', title: 'Big Lab', estimatedMinutes: 90 })],
+      }],
+      dailyMinutes: 30,
+      preferredTimeLocal: '19:00',
+      selectedWeekdays: [1, 2, 3],
+      startDateLocal: '2026-12-14',
+      allowLessonSplitting: false,
+      existingBlocks: [],
+    });
+    assert.equal(unsplittable.terminationReason, 'unsplittable_lesson_exceeds_budget');
+    assert.equal(unsplittable.unscheduledMinutes, 90);
+    assert.ok(Boolean(unsplittable.constraintWarning));
+  });
+
+  it('implements the 9-state Today selection machine, rest-day isolation, daily >100% progress, and Asia/Karachi + DST timezones', () => {
+    const mk = (overrides: Partial<CourseraStudySessionDto> & { id: string; status: CourseraStudySessionDto['status']; scheduledDateLocal: string }): CourseraStudySessionDto => ({
+      courseId: 'c1',
+      planBlockId: null,
+      sessionNumber: 1,
+      lessonIds: ['l1'],
+      lessonTitles: ['L1'],
+      allocations: [],
+      scheduledStartSec: localDateTimeToEpochSec(overrides.scheduledDateLocal, '19:00', 'Asia/Karachi'),
+      scheduledEndSec: localDateTimeToEpochSec(overrides.scheduledDateLocal, '19:30', 'Asia/Karachi'),
+      timezoneId: 'Asia/Karachi',
+      durationMinutes: 30,
+      plannedDurationMinutes: 30,
+      actualElapsedSeconds: 0,
+      targetAchieved: overrides.status === 'completed',
+      targetOutcome: overrides.status === 'completed' ? 'achieved' : 'pending',
+      isOverdue: false,
+      startedAtUtc: null,
+      lastCheckpointAtUtc: null,
+      finishedAtUtc: null,
+      version: 1,
+      ...overrides,
+    });
+
+    const today = '2026-12-16'; // Wednesday
+    const nowMidDay = localDateTimeToEpochSec(today, '12:00', 'Asia/Karachi');
+
+    // Tomorrow session alone -> UPCOMING_SESSION (must NOT silently become today's session!)
+    const upcomingOnly = resolveCourseraTodayState({
+      course: {
+        sessions: [mk({ id: 'tom', status: 'scheduled', scheduledDateLocal: '2026-12-17' })],
+        dailyMinutes: 30,
+        selectedWeekdays: [1, 2, 3, 4, 5],
+        restDates: [],
+        totalLessonsCount: 1,
+        completedLessonsCount: 0,
+        skippedLessonsCount: 0,
+        timezoneId: 'Asia/Karachi',
+      },
+      todayDateLocal: today,
+      nowEpochSec: nowMidDay,
+    });
+    assert.equal(upcomingOnly.state, 'UPCOMING_SESSION');
+
+    // Yesterday missed session alone -> RECOVERY_AVAILABLE (never silently substituted for Today!)
+    const missedOnly = resolveCourseraTodayState({
+      course: {
+        sessions: [mk({ id: 'yest', status: 'scheduled', scheduledDateLocal: '2026-12-15' })],
+        dailyMinutes: 30,
+        selectedWeekdays: [1, 2, 3, 4, 5],
+        restDates: [],
+        totalLessonsCount: 1,
+        completedLessonsCount: 0,
+        skippedLessonsCount: 0,
+        timezoneId: 'Asia/Karachi',
+      },
+      todayDateLocal: today,
+      nowEpochSec: nowMidDay,
+    });
+    assert.equal(missedOnly.state, 'RECOVERY_AVAILABLE');
+    assert.equal(missedOnly.missedSessionsCount, 1);
+
+    // Explicit rest day -> REST_DAY
+    const restDay = resolveCourseraTodayState({
+      course: {
+        sessions: [mk({ id: 'tom', status: 'scheduled', scheduledDateLocal: '2026-12-17' })],
+        dailyMinutes: 30,
+        selectedWeekdays: [1, 2, 3, 4, 5],
+        restDates: [today],
+        totalLessonsCount: 1,
+        completedLessonsCount: 0,
+        skippedLessonsCount: 0,
+        timezoneId: 'Asia/Karachi',
+      },
+      todayDateLocal: today,
+      nowEpochSec: nowMidDay,
+    });
+    assert.equal(restDay.state, 'REST_DAY');
+
+    // Exceeding daily target preserves >100% raw percent & extra seconds while capping visualPercent at 100%
+    const dailyOver = calculateCourseraDailyProgress({
+      sessions: [mk({ id: 'd1', status: 'completed', scheduledDateLocal: today, actualElapsedSeconds: 2700 })],
+      todayDateLocal: today,
+      dailyMinutes: 30,
+      timezoneId: 'Asia/Karachi',
+    });
+    assert.equal(dailyOver.eligibleSecondsToday, 2700);
+    assert.equal(dailyOver.visualPercent, 100);
+    assert.equal(dailyOver.rawPercent, 150);
+    assert.equal(dailyOver.exceededBySeconds, 900);
+    assert.equal(dailyOver.targetAchieved, true);
+
+    // Asia/Karachi local midnight boundary & America/New_York DST check
+    const pktEpoch = localDateTimeToEpochSec('2026-12-16', '01:30', 'Asia/Karachi');
+    assert.equal(epochSecToLocalDate(pktEpoch, 'Asia/Karachi'), '2026-12-16');
+    assert.equal(epochSecToLocalDate(pktEpoch, 'UTC'), '2026-12-15');
+    assert.equal(epochSecToLocalTime(pktEpoch, 'Asia/Karachi'), '01:30');
+
+    // US DST spring-forward (2026-03-08): 19:00 before and after transition retains exact local 19:00!
+    const preDst = localDateTimeToEpochSec('2026-03-07', '19:00', 'America/New_York');
+    const postDst = localDateTimeToEpochSec('2026-03-09', '19:00', 'America/New_York');
+    assert.equal(epochSecToLocalTime(preDst, 'America/New_York'), '19:00');
+    assert.equal(epochSecToLocalTime(postDst, 'America/New_York'), '19:00');
+    assert.equal(postDst - preDst, 47 * 3600);
   });
 });

@@ -20,7 +20,7 @@ import { MeIcon } from '../icons/MeIcon';
 import { AddCourseModal } from './AddCourseModal';
 import { CourseDetailView } from './CourseDetailView';
 import { CourseraCourseView } from './CourseraCourseView';
-import { listCourseraCourses, openExternalUrl } from './courseraApi';
+import { listCourseraCourses, openExternalUrl, recoverInterruptedCourseraSessions } from './courseraApi';
 import { AskMeWorkspace } from './AskMeWorkspace';
 import { CourseRepairModal } from './CourseRepairModal';
 import {
@@ -133,6 +133,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
       let extList: CourseraCourseAggregateDto[] | null = null;
       let courseraLoadError: string | null = null;
       try {
+        await recoverInterruptedCourseraSessions().catch(() => undefined);
         extList = await listCourseraCourses();
       } catch (err) {
         courseraLoadError = 'Coursera library could not be refreshed: ' + toUserFriendlyError(err);
@@ -946,92 +947,6 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                     </div>
                   );
                 })}
-
-                {filteredCourseraCourses.map((cc) => (
-                  <div
-                    key={cc.id}
-                    data-testid={`coursera-card-${cc.id}`}
-                    className="me-learn-course-card"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCourseraCourseId(cc.id);
-                        setHighlightedCourseraLessonId(cc.nextLessonId ?? null);
-                      }}
-                      className="me-learn-course-select"
-                    >
-                      <div className="me-learn-course-image">
-                        <MeIcon name="learn" size={32} color="var(--accent-learn)" />
-                      </div>
-                      <div className="me-learn-course-body">
-                        <div className="me-learn-course-meta">
-                          <span style={{ color: 'var(--accent-learn)', fontWeight: 700 }}>
-                            COURSERA{cc.instructor ? ` · ${cc.instructor}` : ''}
-                          </span>
-                          {cc.nextScheduledDateLocal && <span>{cc.nextScheduledDateLocal}</span>}
-                        </div>
-                        <h3 className="me-learn-course-title" title={cc.title}>{cc.title}</h3>
-                        <div className="me-learn-course-pace">
-                          {cc.modules.length} {cc.modules.length === 1 ? 'module' : 'modules'} · {cc.totalLessonsCount} {cc.totalLessonsCount === 1 ? 'lesson' : 'lessons'}
-                        </div>
-                        <div className="me-learn-course-progress-label">
-                          <span>{cc.completedLessonsCount}/{cc.totalLessonsCount} completed</span>
-                          <strong>{cc.progressPercent}%</strong>
-                        </div>
-                        <div
-                          style={{
-                            height: '6px',
-                            borderRadius: '999px',
-                            background: 'var(--surface-sunken)',
-                            overflow: 'hidden',
-                            marginTop: '2px',
-                          }}
-                        >
-                          <div
-                            style={{
-                              height: '100%',
-                              width: `${Math.min(100, cc.progressPercent)}%`,
-                              background: cc.progressPercent >= 100 ? 'var(--me-mineral)' : 'var(--me-cobalt)',
-                            }}
-                          />
-                        </div>
-                        <div className="me-learn-course-duration">
-                          {cc.remainingEstimatedMinutes > 0
-                            ? `${cc.remainingEstimatedMinutes}m remaining`
-                            : 'Self-reported progress'}
-                        </div>
-                      </div>
-                    </button>
-
-                    <div className="me-learn-course-actions">
-                      <MeButton
-                        variant="learn"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedCourseraCourseId(cc.id);
-                          setHighlightedCourseraLessonId(cc.nextLessonId ?? null);
-                        }}
-                      >
-                        Open Course
-                      </MeButton>
-                      <button
-                        type="button"
-                        onClick={() => void openExternalUrl(cc.canonicalUrl)}
-                        className="type-caption"
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--ink-secondary)',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Coursera ↗
-                      </button>
-                    </div>
-                  </div>
-                ))}
               </div>
             )}
           </section>

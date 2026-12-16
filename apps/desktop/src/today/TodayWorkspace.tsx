@@ -444,7 +444,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   ).length;
   const totalCount = visibleTasks.length + todayLearningTotalCount + personalPlan.length;
   const completedCount =
-    visibleTasks.filter((t) => t.status === 'completed').length + todayLearningCompletedCount + personalPlan.filter(item => item.completed).length;
+    visibleTasks.filter((t) => t.status === 'completed').length +
+    todayLearningCompletedCount +
+    personalPlan.filter((item) =>
+      item.completed &&
+      item.courseraSessionStatus !== 'partial' &&
+      !(item.courseraSessionStatus != null && item.courseraTargetAchieved === false)
+    ).length;
   const completionRatio = totalCount > 0 ? completedCount / totalCount : 0;
   const allCompleted = totalCount > 0 && completedCount === totalCount;
 
@@ -1290,7 +1296,13 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                                 </span>
                                 <span className="me-day-row-copy">
                                   <span className="me-day-row-title" style={{ textDecoration: item.completed ? 'line-through' : 'none', color: item.completed ? 'var(--ink-muted)' : undefined }}>{item.title}</span>
-                                  <span className="me-day-row-detail">Coursera · Open lesson</span>
+                                  <span className="me-day-row-detail">
+                                    {item.courseraSessionStatus === 'partial'
+                                      ? 'Coursera · Partial target'
+                                      : item.courseraSessionStatus === 'completed'
+                                        ? 'Coursera · Target completed'
+                                        : 'Coursera · Open lesson'}
+                                  </span>
                                 </span>
                                 <span className="me-day-duration">{Math.round((item.endSec - item.startSec) / 60)}m</span>
                               </button>

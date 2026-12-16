@@ -409,6 +409,10 @@
   border-left-color: var(--accent-complete);
 }
 
+.me-plan-flow-task[data-status='partial'] {
+  border-left-color: var(--me-champagne, #D9BD86);
+}
+
 .me-plan-flow-task[data-status='missed'] {
   border-left-color: var(--me-vermilion);
 }
@@ -480,6 +484,10 @@
 
 .me-plan-flow-status[data-status='completed'] {
   color: var(--accent-complete);
+}
+
+.me-plan-flow-status[data-status='partial'] {
+  color: var(--me-champagne, #D9BD86);
 }
 
 .me-plan-flow-status[data-status='missed'] {

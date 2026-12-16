@@ -1,4 +1,5 @@
 mod coursera_store;
+mod coursera_timer;
 mod cs50_provider;
 mod exam_store;
 mod learn_store;
@@ -39,6 +40,7 @@ use youtube_meta::{ApiKeyTestResult, YouTubeCaptionProbeResult, YouTubeMetadataR
 struct AppLearningState {
     store: Arc<LearningStore>,
     local_ai: Arc<LocalAiManager>,
+    coursera_timer: Arc<coursera_timer::CourseraTimerService>,
 }
 
 #[derive(Serialize)]
@@ -697,6 +699,74 @@ fn reschedule_coursera_session(state: State<'_, AppLearningState>, input: course
     coursera_store::reschedule_coursera_session(&state.store, input)
 }
 
+#[tauri::command]
+fn start_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::StartCourseraSessionInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    state.coursera_timer.start_or_resume(input, true)
+}
+
+#[tauri::command]
+fn pause_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::TimerSessionCheckpointInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    let ov = if input.cumulative_elapsed_seconds > 0 { Some(input.cumulative_elapsed_seconds) } else { None };
+    state.coursera_timer.pause(&input.course_id, &input.session_id, &input.checkpoint_id, ov, input.expected_version)
+}
+
+#[tauri::command]
+fn resume_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::StartCourseraSessionInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    state.coursera_timer.start_or_resume(input, true)
+}
+
+#[tauri::command]
+fn save_coursera_timer_checkpoint(state: State<'_, AppLearningState>, input: coursera_store::TimerSessionCheckpointInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    let ov = if input.cumulative_elapsed_seconds > 0 { Some(input.cumulative_elapsed_seconds) } else { None };
+    state.coursera_timer.checkpoint(&input.course_id, &input.session_id, &input.checkpoint_id, ov, input.expected_version)
+}
+
+#[tauri::command]
+fn finish_coursera_session(state: State<'_, AppLearningState>, input: coursera_store::TimerSessionCheckpointInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    let ov = if input.cumulative_elapsed_seconds > 0 { Some(input.cumulative_elapsed_seconds) } else { None };
+    state.coursera_timer.finish(&input.course_id, &input.session_id, &input.checkpoint_id, ov, input.expected_version)
+}
+
+#[tauri::command]
+fn switch_coursera_active_lesson(state: State<'_, AppLearningState>, input: coursera_store::SwitchCourseraActiveLessonInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    state.coursera_timer.switch_active_lesson(input)
+}
+
+#[tauri::command]
+fn get_coursera_active_timer_state(state: State<'_, AppLearningState>) -> Result<Option<coursera_timer::CourseraTimerSnapshotDto>, String> {
+    state.coursera_timer.get_active_snapshot()
+}
+
+#[tauri::command]
+fn notify_coursera_system_suspend(state: State<'_, AppLearningState>) -> Result<(), String> {
+    state.coursera_timer.notify_system_suspend()
+}
+
+#[tauri::command]
+fn notify_coursera_system_resume(state: State<'_, AppLearningState>) -> Result<Option<coursera_timer::CourseraTimerSnapshotDto>, String> {
+    state.coursera_timer.notify_system_resume()
+}
+
+#[tauri::command]
+fn recover_interrupted_coursera_sessions(state: State<'_, AppLearningState>) -> Result<coursera_store::CourseraRecoveryOutcomeDto, String> {
+    state.coursera_timer.recover_if_orphaned()
+}
+
+#[tauri::command]
+fn extend_coursera_lesson_estimate(state: State<'_, AppLearningState>, course_id: String, lesson_id: String, additional_minutes: i64) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::extend_coursera_lesson_estimate(&state.store, &course_id, &lesson_id, additional_minutes)
+}
+
+#[tauri::command]
+fn set_coursera_course_access(state: State<'_, AppLearningState>, input: coursera_store::SetCourseraCourseAccessInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::set_coursera_course_access(&state.store, input)
+}
+
+#[tauri::command]
+fn update_coursera_lesson_url(state: State<'_, AppLearningState>, input: coursera_store::UpdateCourseraLessonUrlInput) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    coursera_store::update_coursera_lesson_url(&state.store, input)
+}
+
 #[cfg(test)]
 mod s01_sqlcipher_tests {
     use rusqlite::Connection;
@@ -774,9 +844,17 @@ pub fn run() {
             #[cfg(not(debug_assertions))]
             let me_data_dir = base_dir.join("learning_vault");
             let store = Arc::new(LearningStore::new(&me_data_dir));
+            let coursera_timer = coursera_timer::CourseraTimerService::new(store.clone());
+            let _ = coursera_timer.recover_on_startup();
             let local_ai = Arc::new(LocalAiManager::default());
-            app.manage(AppLearningState { store, local_ai });
+            app.manage(AppLearningState { store, local_ai, coursera_timer });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed = event {
+                let state = window.state::<AppLearningState>();
+                state.coursera_timer.flush_on_clean_exit();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_phase01_runtime_info,
@@ -852,6 +930,19 @@ pub fn run() {
             update_coursera_lesson_progress,
             confirm_coursera_schedule,
             reschedule_coursera_session,
+            start_coursera_session,
+            pause_coursera_session,
+            resume_coursera_session,
+            save_coursera_timer_checkpoint,
+            finish_coursera_session,
+            switch_coursera_active_lesson,
+            get_coursera_active_timer_state,
+            notify_coursera_system_suspend,
+            notify_coursera_system_resume,
+            recover_interrupted_coursera_sessions,
+            extend_coursera_lesson_estimate,
+            set_coursera_course_access,
+            update_coursera_lesson_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ME. desktop application");

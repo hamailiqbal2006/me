@@ -1,14 +1,19 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  CourseraAccessStatus,
   CourseraCourseAggregateDto,
   CourseraCourseStatus,
   CourseraLessonProgressStatus,
   CourseraLessonType,
+  CourseraRecoveryOutcomeDto,
+  CourseraTimerSnapshotDto,
+  CourseraUrlVerificationStatus,
   WeekdayIndex,
 } from '@me/contracts';
 
 export interface CreateCourseraCoursePayload {
   url: string;
+  originalUrl?: string | null;
   title: string;
   instructor?: string | null;
   description?: string | null;
@@ -18,6 +23,7 @@ export interface CreateCourseraCoursePayload {
   selectedWeekdays?: WeekdayIndex[] | null;
   startDateLocal?: string | null;
   deadlineDateLocal?: string | null;
+  timezoneId?: string | null;
   initialModules?: {
     title: string;
     lessons: {
@@ -37,17 +43,28 @@ export interface UpdateCourseraCoursePayload {
   estimatedTotalMinutes?: number | null;
   status?: CourseraCourseStatus;
   dailyMinutes?: number;
+  weekdayMinutes?: Record<string, number>;
   preferredTimeLocal?: string;
   selectedWeekdays?: WeekdayIndex[];
+  restDates?: string[];
   startDateLocal?: string;
   deadlineDateLocal?: string | null;
+  timezoneId?: string;
+  allowLessonSplitting?: boolean;
   entryUrl?: string | null;
+}
+
+export interface SaveCourseraAllocationPayload {
+  lessonId: string;
+  allocatedMinutes: number;
+  partNumber?: number | null;
 }
 
 export interface SaveCourseraScheduleBlockPayload {
   sessionNumber: number;
   lessonIds: string[];
   lessonTitles: string[];
+  allocations?: SaveCourseraAllocationPayload[];
   startSec: number;
   endSec: number;
   scheduledDateLocal: string;
@@ -57,10 +74,14 @@ export interface SaveCourseraScheduleBlockPayload {
 export interface ConfirmCourseraSchedulePayload {
   courseId: string;
   dailyMinutes: number;
+  weekdayMinutes?: Record<string, number>;
   preferredTimeLocal: string;
   selectedWeekdays: WeekdayIndex[];
+  restDates?: string[];
   startDateLocal: string;
   deadlineDateLocal?: string | null;
+  timezoneId?: string;
+  allowLessonSplitting?: boolean;
   sessions: SaveCourseraScheduleBlockPayload[];
 }
 
@@ -110,6 +131,7 @@ export const upsertCourseraLesson = (input: {
   lessonType: CourseraLessonType;
   estimatedMinutes?: number | null;
   externalUrl?: string | null;
+  urlVerificationStatus?: CourseraUrlVerificationStatus | null;
 }) => invoke<CourseraCourseAggregateDto>('upsert_coursera_lesson', { input });
 
 export const deleteCourseraLesson = (courseId: string, lessonId: string) =>
@@ -142,6 +164,86 @@ export const rescheduleCourseraSession = (input: {
   newEndSec: number;
   newScheduledDateLocal: string;
 }) => invoke<CourseraCourseAggregateDto>('reschedule_coursera_session', { input });
+
+export const startCourseraSession = (input: {
+  courseId: string;
+  sessionId: string;
+  initialLessonId?: string | null;
+  checkpointId?: string | null;
+  expectedVersion?: number | null;
+}) => invoke<CourseraCourseAggregateDto>('start_coursera_session', { input });
+
+export const pauseCourseraSession = (input: {
+  courseId: string;
+  sessionId: string;
+  cumulativeElapsedSeconds: number;
+  checkpointId: string;
+  expectedVersion?: number | null;
+}) => invoke<CourseraCourseAggregateDto>('pause_coursera_session', { input });
+
+export const resumeCourseraSession = (input: {
+  courseId: string;
+  sessionId: string;
+  initialLessonId?: string | null;
+  checkpointId?: string | null;
+  expectedVersion?: number | null;
+}) => invoke<CourseraCourseAggregateDto>('resume_coursera_session', { input });
+
+export const saveCourseraTimerCheckpoint = (input: {
+  courseId: string;
+  sessionId: string;
+  cumulativeElapsedSeconds: number;
+  checkpointId: string;
+  expectedVersion?: number | null;
+}) => invoke<CourseraCourseAggregateDto>('save_coursera_timer_checkpoint', { input });
+
+export const finishCourseraSession = (input: {
+  courseId: string;
+  sessionId: string;
+  cumulativeElapsedSeconds: number;
+  checkpointId: string;
+  expectedVersion?: number | null;
+}) => invoke<CourseraCourseAggregateDto>('finish_coursera_session', { input });
+
+export const switchCourseraActiveLesson = (input: {
+  courseId: string;
+  sessionId: string;
+  lessonId: string;
+  cumulativeElapsedSeconds?: number | null;
+  checkpointId: string;
+  expectedVersion?: number | null;
+}) => invoke<CourseraCourseAggregateDto>('switch_coursera_active_lesson', { input });
+
+export const getCourseraActiveTimerState = () =>
+  invoke<CourseraTimerSnapshotDto | null>('get_coursera_active_timer_state');
+
+export const notifyCourseraSystemSuspend = () =>
+  invoke<void>('notify_coursera_system_suspend');
+
+export const notifyCourseraSystemResume = () =>
+  invoke<CourseraTimerSnapshotDto | null>('notify_coursera_system_resume');
+
+export const recoverInterruptedCourseraSessions = () =>
+  invoke<CourseraRecoveryOutcomeDto>('recover_interrupted_coursera_sessions');
+
+export const extendCourseraLessonEstimate = (
+  courseId: string,
+  lessonId: string,
+  additionalMinutes: number
+) => invoke<CourseraCourseAggregateDto>('extend_coursera_lesson_estimate', { courseId, lessonId, additionalMinutes });
+
+export const setCourseraCourseAccess = (input: {
+  courseId: string;
+  accessStatus: CourseraAccessStatus;
+  accountLabel?: string | null;
+}) => invoke<CourseraCourseAggregateDto>('set_coursera_course_access', { input });
+
+export const updateCourseraLessonUrl = (input: {
+  courseId: string;
+  lessonId: string;
+  externalUrl?: string | null;
+  urlVerificationStatus: CourseraUrlVerificationStatus;
+}) => invoke<CourseraCourseAggregateDto>('update_coursera_lesson_url', { input });
 
 export const openExternalUrl = (url: string) =>
   invoke<void>('open_external_link', { url });

@@ -56,6 +56,7 @@ const isExamReserved = (item: PlanItem) =>
 const statusLabel = (status: ReturnType<typeof planItemStatus>, isTrackingRunning: boolean) => {
   if (isTrackingRunning || status === 'in-progress') return 'Active';
   if (status === 'completed') return 'Completed';
+  if (status === 'partial') return 'Partial target';
   if (status === 'missed') return 'Missed';
   if (status === 'exam-ready') return 'Exam ready';
   return 'Upcoming';
@@ -552,7 +553,9 @@ export function PlanWorkspace({
         <span className="me-plan-flow-status" data-status={effectiveStatus}>
           {isRunning
             ? `Active · ${stopwatchLabel(trackingElapsedSec)}`
-            : statusLabel(status, false)}
+            : item.courseraSessionStatus === 'partial'
+              ? 'Partial target'
+              : statusLabel(status, false)}
         </span>
 
         <div className="me-plan-flow-actions">

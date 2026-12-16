@@ -11,11 +11,13 @@ import type {
 } from '@me/contracts';
 import {
   buildCourseraSchedulePlan,
+  detectLocalTimezoneId,
   findOverdueCourseraSessions,
+  getKnownCourseraCourseSnapshot,
+  parseCourseraCurriculumImport,
+  resolveCourseraTodayState,
   selectCourseraStudySession,
   suggestCourseraRecoverySlots,
-  parseCourseraCurriculumImport,
-  getKnownCourseraCourseSnapshot,
   validateCourseraUrl,
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
@@ -29,10 +31,12 @@ import {
   deleteCourseraCourse,
   deleteCourseraLesson,
   deleteCourseraModule,
+  extendCourseraLessonEstimate,
   openExternalUrl,
   reorderCourseraLessons,
   reorderCourseraModules,
   rescheduleCourseraSession,
+  setCourseraCourseAccess,
   updateCourseraCourse,
   updateCourseraLessonProgress,
   upsertCourseraLesson,
@@ -52,25 +56,26 @@ const WEEKDAYS: { index: WeekdayIndex; short: string }[] = [
 const DAY_MINUTE_PRESETS = [15, 30, 45, 60, 90, 120, 180, 240, 360] as const;
 const COURSERA_LOGIN_URL = 'https://www.coursera.org/?authMode=login';
 const COURSERA_MY_LEARNING_URL = 'https://www.coursera.org/my-learning';
-const COURSERA_ACCESS_CONFIRMATION_TTL_MS = 12 * 60 * 60 * 1000;
-const COURSERA_ACCESS_CONFIRMATION_KEY = 'me.coursera.access-confirmed.v1';
-
-function hasRecentCourseraAccessConfirmation(): boolean {
-  try {
-    const timestamp = Number(localStorage.getItem(COURSERA_ACCESS_CONFIRMATION_KEY));
-    return Number.isFinite(timestamp) && timestamp > 0 && timestamp <= Date.now()
-      && Date.now() - timestamp < COURSERA_ACCESS_CONFIRMATION_TTL_MS;
-  } catch {
-    return false;
-  }
-}
 
 type WeekdayMinuteMap = Record<WeekdayIndex, number>;
 
-function loadCourseDayMinutes(courseId: string, fallback: number): WeekdayMinuteMap {
+function loadCourseDayMinutes(
+  courseId: string,
+  fallback: number,
+  persisted?: Partial<Record<WeekdayIndex, number>> | null
+): WeekdayMinuteMap {
   const defaultMinutes = fallback === 45 ? 30 : fallback || 30;
   const base = Math.max(15, Math.min(360, Math.round(defaultMinutes)));
   const values: WeekdayMinuteMap = { 0: base, 1: base, 2: base, 3: base, 4: base, 5: base, 6: base };
+  if (persisted) {
+    for (const day of WEEKDAYS) {
+      const val = persisted[day.index];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        values[day.index] = Math.max(15, Math.min(360, Math.round(val)));
+      }
+    }
+    return values;
+  }
   try {
     const raw = localStorage.getItem(`me.coursera.day-minutes.${courseId}`);
     if (!raw) return values;
@@ -130,28 +135,14 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [courseraAccessConfirmed, setCourseraAccessConfirmed] = useState(() => hasRecentCourseraAccessConfirmation());
+  const courseraAccessConfirmed =
+    course.accessStatus === 'user_confirmed' || course.accessStatus === 'provider_verified';
   const [courseraPlayerPage, setCourseraPlayerPage] = useState<'login' | 'my-learning' | 'course'>(() =>
-    hasRecentCourseraAccessConfirmation() ? 'course' : 'login'
+    course.accessStatus === 'user_confirmed' || course.accessStatus === 'provider_verified' ? 'course' : 'login'
   );
   const [showCourseraBrowser, setShowCourseraBrowser] = useState(false);
   const [hasCheckedMyLearning, setHasCheckedMyLearning] = useState(false);
   const [studyTimerLocked, setStudyTimerLocked] = useState(false);
-
-  useEffect(() => {
-    if (!courseraAccessConfirmed) return;
-    let timestamp = 0;
-    try { timestamp = Number(localStorage.getItem(COURSERA_ACCESS_CONFIRMATION_KEY)); } catch { /* expire below */ }
-    if (!Number.isFinite(timestamp) || timestamp <= 0) return;
-    const expiresIn = Math.max(0, timestamp + COURSERA_ACCESS_CONFIRMATION_TTL_MS - Date.now());
-    const expiry = window.setTimeout(() => {
-      try { localStorage.removeItem(COURSERA_ACCESS_CONFIRMATION_KEY); } catch { /* ignore storage restrictions */ }
-      setCourseraAccessConfirmed(false);
-      setCourseraPlayerPage('login');
-      setShowCourseraBrowser(false);
-    }, expiresIn);
-    return () => window.clearTimeout(expiry);
-  }, [courseraAccessConfirmed]);
 
   // Course edit / delete state
   const [editingCourse, setEditingCourse] = useState(false);
@@ -188,13 +179,18 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
 
   // Schedule planning state
   const [dailyMinutesByWeekday, setDailyMinutesByWeekday] = useState<WeekdayMinuteMap>(
-    () => loadCourseDayMinutes(course.id, course.dailyMinutes)
+    () => loadCourseDayMinutes(course.id, course.dailyMinutes, course.weekdayMinutes)
   );
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(highlightedLessonId ?? null);
   const [preferredTime, setPreferredTime] = useState(course.preferredTimeLocal);
   const [selectedWeekdays, setSelectedWeekdays] = useState<WeekdayIndex[]>([...course.selectedWeekdays]);
   const [startDateLocal, setStartDateLocal] = useState(course.startDateLocal || dateKey(new Date()));
   const [deadlineDateLocal, setDeadlineDateLocal] = useState(course.deadlineDateLocal ?? '');
+  const [restDates, setRestDates] = useState<string[]>(() => [...(course.restDates ?? [])]);
+  const [restDateDraft, setRestDateDraft] = useState('');
+  const [allowLessonSplitting, setAllowLessonSplitting] = useState<boolean>(
+    () => course.allowLessonSplitting ?? true
+  );
   const [proposal, setProposal] = useState<CourseraSchedulePlanSummary | null>(null);
   const [sessionOverrides, setSessionOverrides] = useState<Record<number, { dateLocal?: string; timeLocal?: string }>>({});
   const [recoverySlots, setRecoverySlots] = useState<{
@@ -214,11 +210,13 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     setEditEstHours(
       course.estimatedTotalMinutes ? String(Math.round((course.estimatedTotalMinutes / 60) * 10) / 10) : ''
     );
-    setDailyMinutesByWeekday(loadCourseDayMinutes(course.id, course.dailyMinutes));
+    setDailyMinutesByWeekday(loadCourseDayMinutes(course.id, course.dailyMinutes, course.weekdayMinutes));
     setPreferredTime(course.preferredTimeLocal);
     setSelectedWeekdays([...course.selectedWeekdays]);
     setStartDateLocal(course.startDateLocal || dateKey(new Date()));
     setDeadlineDateLocal(course.deadlineDateLocal ?? '');
+    setRestDates([...(course.restDates ?? [])]);
+    setAllowLessonSplitting(course.allowLessonSplitting ?? true);
   }, [course]);
 
   // Populate the one verified course snapshot automatically when the learner
@@ -257,9 +255,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           instructor: course.instructor ?? snapshot.instructor,
           description: course.description ?? snapshot.description,
           estimatedTotalMinutes: snapshot.estimatedTotalMinutes,
-          // The supplied lecture deep link currently resolves to Coursera's
-          // 404 page, so use the verified course home as the safe entry point.
-          entryUrl: snapshot.courseUrl,
+          entryUrl: course.entryUrl ?? course.originalUserUrl ?? snapshot.courseUrl,
         });
         onCourseUpdated(enriched);
         const firstLesson = enriched.modules
@@ -317,10 +313,24 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     () => course.modules.flatMap((module) => module.lessons),
     [course.modules]
   );
+  const timezoneId = course.timezoneId || detectLocalTimezoneId();
   const todayKey = dateKey(new Date());
+  const todayState = useMemo(
+    () =>
+      resolveCourseraTodayState({
+        course,
+        todayDateLocal: todayKey,
+        nowEpochSec: Math.floor(Date.now() / 1000),
+      }),
+    [course, todayKey]
+  );
+  const dailyProgress = todayState.dailyProgress;
   const currentStudySession = useMemo(
-    () => selectCourseraStudySession(course.sessions, todayKey, highlightedLessonId),
-    [course.sessions, todayKey, highlightedLessonId]
+    () =>
+      (highlightedLessonId ? selectCourseraStudySession(course.sessions, todayKey, highlightedLessonId) : null)
+      ?? todayState.session
+      ?? selectCourseraStudySession(course.sessions, todayKey, highlightedLessonId),
+    [todayState.session, course.sessions, todayKey, highlightedLessonId]
   );
   const currentSessionLesson = currentStudySession
     ? currentStudySession.lessonIds
@@ -414,14 +424,24 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     }
   };
 
-  const confirmCourseraAccess = () => {
+  const confirmCourseraAccess = async () => {
     if (!hasCheckedMyLearning || courseraPlayerPage !== 'my-learning') return;
-    try { localStorage.setItem(COURSERA_ACCESS_CONFIRMATION_KEY, String(Date.now())); } catch { /* keep the confirmation for this view */ }
-    setCourseraAccessConfirmed(true);
-    setCourseraPlayerPage('course');
-    setShowCourseraBrowser(false);
-    setHasCheckedMyLearning(false);
+    setBusy(true);
     setErrorMsg(null);
+    try {
+      const updated = await setCourseraCourseAccess({
+        courseId: course.id,
+        accessStatus: 'user_confirmed',
+      });
+      onCourseUpdated(updated);
+      setCourseraPlayerPage('course');
+      setShowCourseraBrowser(false);
+      setHasCheckedMyLearning(false);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const openCourseraLogin = () => {
@@ -441,12 +461,23 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     setShowCourseraBrowser(true);
   };
 
-  const resetCourseraAccess = () => {
-    try { localStorage.removeItem(COURSERA_ACCESS_CONFIRMATION_KEY); } catch { /* ignore storage restrictions */ }
-    setCourseraAccessConfirmed(false);
-    setHasCheckedMyLearning(false);
-    setCourseraPlayerPage('login');
-    setShowCourseraBrowser(true);
+  const resetCourseraAccess = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await setCourseraCourseAccess({
+        courseId: course.id,
+        accessStatus: 'unknown',
+      });
+      onCourseUpdated(updated);
+      setHasCheckedMyLearning(false);
+      setCourseraPlayerPage('login');
+      setShowCourseraBrowser(true);
+    } catch (err) {
+      setErrorMsg(toUserFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSaveCourseDetails = async () => {
@@ -727,6 +758,10 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
         deadlineDateLocal: deadlineDateLocal.trim() || null,
         estimatedTotalMinutes: course.estimatedTotalMinutes,
         existingBlocks,
+        existingSessions: course.sessions,
+        timezoneId,
+        restDates,
+        allowLessonSplitting,
         overridesBySessionIndex: overrides,
         nowEpochSec: Math.floor(Date.now() / 1000),
       });
@@ -747,17 +782,31 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
     setBusy(true);
     setErrorMsg(null);
     try {
+      try {
+        localStorage.setItem(`me.coursera.day-minutes.${course.id}`, JSON.stringify(dailyMinutesByWeekday));
+      } catch {
+        // Best-effort mirror; database holds the authoritative weekday budget.
+      }
       const updated = await confirmCourseraSchedule({
         courseId: course.id,
         dailyMinutes: averageDailyMinutes,
+        weekdayMinutes: dailyMinutesByWeekday,
         preferredTimeLocal: preferredTime,
         selectedWeekdays,
+        restDates,
+        timezoneId,
+        allowLessonSplitting,
         startDateLocal,
         deadlineDateLocal: deadlineDateLocal.trim() || null,
         sessions: proposal.sessions.map((s) => ({
           sessionNumber: s.sessionNumber,
           lessonIds: [...s.lessonIds],
           lessonTitles: [...s.lessonTitles],
+          allocations: s.allocations?.map((a) => ({
+            lessonId: a.lessonId,
+            allocatedMinutes: a.allocatedMinutes,
+            partNumber: a.partNumber ?? null,
+          })),
           startSec: s.startSec,
           endSec: s.endSec,
           scheduledDateLocal: s.scheduledDateLocal,
@@ -1095,7 +1144,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
           Curriculum <span>{course.totalLessonsCount || '—'}</span>
         </button>
         <button type="button" onClick={() => setSection('schedule')} aria-pressed={section === 'schedule'}>
-          Plan <span>{course.sessions.filter((session) => session.status === 'scheduled').length}</span>
+          Plan <span>{course.sessions.filter((session) => ['scheduled', 'running', 'paused', 'interrupted'].includes(session.status)).length}</span>
         </button>
       </nav>
 
@@ -1135,8 +1184,8 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   <MeButton variant="learn" size="sm" onClick={openCourseraLogin}>Sign in</MeButton>
                   <MeButton variant="secondary" size="sm" onClick={openCourseraMyLearning}>Check My Learning</MeButton>
                   {hasCheckedMyLearning && courseraPlayerPage === 'my-learning' && showCourseraBrowser && (
-                    <MeButton variant="secondary" size="sm" onClick={confirmCourseraAccess}>
-                      I can see Agentic AI in My Learning
+                    <MeButton variant="secondary" size="sm" disabled={busy} onClick={() => void confirmCourseraAccess()}>
+                      I can see {course.title} in My Learning
                     </MeButton>
                   )}
                 </>
@@ -1144,7 +1193,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                 <>
                   <MeButton variant="secondary" size="sm" onClick={openCourseraMyLearning}>My Learning</MeButton>
                   <MeButton variant="secondary" size="sm" onClick={openCourseraCourse}>Open course</MeButton>
-                  <button type="button" className="me-coursera-text-button" onClick={resetCourseraAccess}>Switch account</button>
+                  <button type="button" className="me-coursera-text-button" disabled={busy} onClick={() => void resetCourseraAccess()}>Switch account</button>
                 </>
               )}
             </div>
@@ -1162,13 +1211,11 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
               onStart={() => {
                 if (currentSessionLesson) {
                   setSelectedLessonId(currentSessionLesson.id);
-                  if (currentSessionLesson.progressStatus === 'not_started') {
-                    void handleLessonProgress(currentSessionLesson, 'in_progress');
-                  }
                 }
                 setCourseraPlayerPage('course');
                 setShowCourseraBrowser(true);
               }}
+              onCourseUpdated={onCourseUpdated}
               onSaved={async () => {
                 const updated = await getCourseraCourse(course.id);
                 onCourseUpdated(updated);
@@ -1178,13 +1225,29 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
             <section className="me-coursera-no-session">
               <div>
                 <span>YOUR STUDY PLAN</span>
-                <strong>{course.totalLessonsCount === 0 ? 'Your curriculum is being prepared' : 'No study session scheduled yet'}</strong>
+                <strong>
+                  {todayState.state === 'COURSE_COMPLETE'
+                    ? 'Course curriculum completed'
+                    : todayState.state === 'TARGET_ACHIEVED'
+                      ? "Today's study target achieved"
+                      : todayState.state === 'REST_DAY'
+                        ? 'Rest day scheduled'
+                        : course.totalLessonsCount === 0
+                          ? 'Your curriculum is being prepared'
+                          : 'No study session scheduled yet'}
+                </strong>
                 <p>
-                  Choose study days and a 30- or 60-minute daily target. ME will split longer activities into manageable sessions and add them to Plan.
+                  {todayState.state === 'COURSE_COMPLETE'
+                    ? 'All planned lessons in this course are completed or skipped.'
+                    : todayState.state === 'TARGET_ACHIEVED'
+                      ? `You studied ${Math.floor(dailyProgress.eligibleSecondsToday / 60)} min of your ${Math.round(dailyProgress.dailyTargetSeconds / 60)}-minute daily goal.`
+                      : todayState.state === 'REST_DAY'
+                        ? 'Today is marked as a rest day in your study plan.'
+                        : 'Choose study days and a 30- or 60-minute daily target. ME will split longer activities into manageable sessions and add them to Plan.'}
                 </p>
               </div>
               <MeButton variant="learn" size="md" disabled={course.totalLessonsCount === 0} onClick={() => setSection('schedule')}>
-                Build weekly study plan
+                {course.sessions.length > 0 ? 'Adjust study plan' : 'Build weekly study plan'}
               </MeButton>
             </section>
           )}
@@ -1232,6 +1295,33 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                     Add lesson link
                   </MeButton>
                 )}
+                {activeLesson.progressStatus !== 'completed' &&
+                  activeLesson.estimatedMinutes != null &&
+                  activeLesson.loggedStudySeconds >= activeLesson.estimatedMinutes * 60 && (
+                    <MeButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy || studyTimerLocked}
+                      onClick={() => {
+                        setBusy(true);
+                        setErrorMsg(null);
+                        void extendCourseraLessonEstimate(course.id, activeLesson.id, 15)
+                          .then((updated) => {
+                            onCourseUpdated(updated);
+                            onNotify?.(
+                              'learning',
+                              'Lesson estimate extended.',
+                              `Added 15 min to ${activeLesson.title} so remaining work can be scheduled.`,
+                              { dedupeKey: `coursera:extend:${activeLesson.id}` }
+                            );
+                          })
+                          .catch((err) => setErrorMsg(toUserFriendlyError(err)))
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      +15m extra time
+                    </MeButton>
+                  )}
                 {nextLesson && (
                   <MeButton variant="learn" size="sm" onClick={() => openLessonInStudy(nextLesson)}>
                     Next lesson →
@@ -1917,7 +2007,67 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                   }}
                 />
               </label>
+              <label className="type-caption">
+                Rest days <span>Optional</span>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <input
+                    type="date"
+                    value={restDateDraft}
+                    onChange={(event) => setRestDateDraft(event.target.value)}
+                  />
+                  <MeButton
+                    variant="secondary"
+                    size="sm"
+                    disabled={!restDateDraft}
+                    onClick={() => {
+                      if (!restDateDraft || restDates.includes(restDateDraft)) return;
+                      setRestDates((prev) => [...prev, restDateDraft].sort());
+                      setRestDateDraft('');
+                      setProposal(null);
+                    }}
+                  >
+                    Add
+                  </MeButton>
+                </div>
+              </label>
+              <label className="type-caption" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px', alignSelf: 'end', paddingBottom: '6px' }}>
+                <input
+                  type="checkbox"
+                  checked={allowLessonSplitting}
+                  onChange={(event) => {
+                    setAllowLessonSplitting(event.target.checked);
+                    setProposal(null);
+                  }}
+                />
+                Split long lessons across days
+              </label>
             </div>
+            {restDates.length > 0 && (
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="type-caption" style={{ color: 'var(--ink-muted)' }}>Rest dates:</span>
+                {restDates.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => {
+                      setRestDates((prev) => prev.filter((item) => item !== d));
+                      setProposal(null);
+                    }}
+                    className="type-caption"
+                    style={{
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      border: '1px solid var(--border-hairline)',
+                      background: 'var(--surface-sunken)',
+                      color: 'var(--ink-primary)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {d} ×
+                  </button>
+                ))}
+              </div>
+            )}
 
             {course.totalLessonsCount === 0 && !course.estimatedTotalMinutes && (
               <p className="me-coursera-schedule-hint">
@@ -1939,6 +2089,20 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                     <span style={{ color: 'var(--me-vermilion)' }}>Exceeds chosen deadline</span>
                   )}
                 </div>
+                {(proposal.constraintWarning || proposal.unscheduledMinutes > 0) && (
+                  <div
+                    className="type-caption"
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      background: 'color-mix(in srgb, var(--me-vermilion) 10%, transparent)',
+                      color: 'var(--me-vermilion)',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {proposal.constraintWarning ?? `${proposal.unscheduledMinutes} remaining minutes could not fit inside current schedule constraints.`}
+                  </div>
+                )}
 
                 {proposal.sessions.map((s, idx) => (
                   <div
@@ -2112,12 +2276,32 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({
                       color:
                         s.status === 'completed'
                           ? 'var(--me-mineral)'
-                          : s.isOverdue
-                            ? 'var(--me-vermilion)'
-                            : 'var(--accent-learn)',
+                          : s.status === 'partial'
+                            ? 'var(--me-champagne, #D9BD86)'
+                            : s.status === 'missed' || s.isOverdue || s.status === 'interrupted'
+                              ? 'var(--me-vermilion)'
+                              : s.status === 'cancelled'
+                                ? 'var(--ink-muted)'
+                                : 'var(--accent-learn)',
                     }}
                   >
-                    {s.status === 'completed' ? 'Completed' : s.isOverdue ? 'Overdue' : 'Scheduled'}
+                    {s.status === 'completed'
+                      ? 'Completed'
+                      : s.status === 'partial'
+                        ? 'Partial target'
+                        : s.status === 'running'
+                          ? 'In progress'
+                          : s.status === 'paused'
+                            ? 'Paused'
+                            : s.status === 'interrupted'
+                              ? 'Interrupted'
+                              : s.status === 'cancelled'
+                                ? 'Cancelled'
+                                : s.status === 'missed'
+                                  ? 'Missed'
+                                  : s.isOverdue
+                                    ? 'Overdue'
+                                    : 'Scheduled'}
                   </span>
                 </div>
               ))

@@ -1,57 +1,51 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { CourseraStudySessionDto } from '@me/contracts';
-import { advanceCourseraTimerClock } from '@me/learn';
-import { addPlanElapsed } from '../plan/planApi';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  CourseraCourseAggregateDto,
+  CourseraSessionStatus,
+  CourseraStudySessionDto,
+} from '@me/contracts';
+import {
+  finishCourseraSession,
+  getCourseraActiveTimerState,
+  pauseCourseraSession,
+  resumeCourseraSession,
+  startCourseraSession,
+  switchCourseraActiveLesson,
+} from './courseraApi';
+import { toUserFriendlyError } from './learningApi';
 
-type TimerStatus = 'idle' | 'running' | 'paused' | 'finished';
-
-// Serialize elapsed-time writes across quick route changes/remounts so a pending
-// flush cannot be credited twice by a newly mounted timer component.
-const persistedSecondsByPlanBlock = new Map<string, number>();
-let courseraPlanFlushQueue: Promise<void> = Promise.resolve();
-
-interface TimerState {
-  elapsedSeconds: number;
-  status: TimerStatus;
-  lastTickAtMs?: number;
-}
-
-interface CourseraStudyTimerProps {
+export interface CourseraStudyTimerProps {
   readonly courseId: string;
   readonly session: CourseraStudySessionDto;
   readonly disabled?: boolean;
   readonly onStart?: () => void;
   readonly onRunningChange?: (running: boolean) => void;
+  readonly onCourseUpdated?: (course: CourseraCourseAggregateDto) => void;
   readonly onSaved?: () => void | Promise<void>;
   readonly sessionLabel?: string;
   readonly sessionDateLabel?: string;
 }
 
-function formatTimer(seconds: number): string {
-  const safe = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(safe / 3600);
-  const minutes = Math.floor((safe % 3600) / 60);
-  const remainder = safe % 60;
-  return [hours, minutes, remainder].map((part) => String(part).padStart(2, '0')).join(':');
+function formatTimer(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-function readTimerState(key: string, databaseSeconds: number): TimerState {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return { elapsedSeconds: Math.max(0, databaseSeconds), status: 'idle' };
-    const parsed = JSON.parse(raw) as Partial<TimerState>;
-    const validStatus: TimerStatus =
-      parsed.status === 'running' || parsed.status === 'paused' || parsed.status === 'finished'
-        ? parsed.status
-        : 'idle';
-    return {
-      elapsedSeconds: Math.max(databaseSeconds, Number.isFinite(parsed.elapsedSeconds) ? Number(parsed.elapsedSeconds) : 0),
-      // Never resume a running clock after a crash/restart. Recover its saved seconds, then pause.
-      status: validStatus === 'running' ? 'paused' : validStatus,
-    };
-  } catch {
-    return { elapsedSeconds: Math.max(0, databaseSeconds), status: 'idle' };
+function nextCheckpointId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID()}`;
   }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function isTerminalStatus(status: CourseraSessionStatus): boolean {
+  return status === 'completed' || status === 'partial' || status === 'cancelled';
 }
 
 export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
@@ -60,236 +54,384 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   disabled = false,
   onStart,
   onRunningChange,
+  onCourseUpdated,
   onSaved,
-  sessionLabel = "TODAY'S STUDY SESSION",
+  sessionLabel,
   sessionDateLabel,
 }) => {
-  const storageKey = `me.coursera.study-timer.v1:${courseId}:${session.id}`;
-  const [timer, setTimer] = useState<TimerState>(() =>
-    readTimerState(storageKey, session.actualElapsedSeconds)
+  const [status, setStatus] = useState<CourseraSessionStatus>(session.status);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(session.actualElapsedSeconds);
+  const [activeLessonId, setActiveLessonId] = useState<string | null>(
+    session.activeLessonId ?? session.allocations[0]?.lessonId ?? session.lessonIds[0] ?? null
   );
-  const [error, setError] = useState<string | null>(null);
-  const stateRef = useRef(timer);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const mountedRef = useRef(true);
-  const persistedSecondsRef = useRef(Math.max(0, session.actualElapsedSeconds));
-  const flushRef = useRef<Promise<void> | null>(null);
-  const recoveredRef = useRef(false);
-
-  const persist = useCallback((next: TimerState) => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      // SQLCipher remains the durable source of truth for already-flushed seconds.
-    }
-  }, [storageKey]);
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   useEffect(() => {
-    stateRef.current = timer;
-    persist(timer);
-  }, [timer, persist]);
-
-  useEffect(() => {
-    persistedSecondsRef.current = Math.max(persistedSecondsRef.current, session.actualElapsedSeconds);
-    if (session.planBlockId) {
-      persistedSecondsByPlanBlock.set(
-        session.planBlockId,
-        Math.max(persistedSecondsByPlanBlock.get(session.planBlockId) ?? 0, session.actualElapsedSeconds)
-      );
-    }
-    setTimer((previous) => ({
-      ...previous,
-      elapsedSeconds: Math.max(previous.elapsedSeconds, session.actualElapsedSeconds),
-    }));
-  }, [session.actualElapsedSeconds]);
-
-  const flushPending = useCallback(async (requestedTarget?: number) => {
-    const target = Math.max(
-      persistedSecondsRef.current,
-      Math.floor(requestedTarget ?? stateRef.current.elapsedSeconds)
+    setStatus(session.status);
+    setElapsedSeconds((prev) =>
+      session.status === 'running'
+        ? Math.max(prev, session.actualElapsedSeconds)
+        : session.actualElapsedSeconds
     );
-    if (target <= persistedSecondsRef.current) return;
-    if (!session.planBlockId) {
-      throw new Error('This study block is no longer linked to ME Plan. Rebuild your study schedule to save time.');
-    }
+    setActiveLessonId(
+      session.activeLessonId ?? session.allocations[0]?.lessonId ?? session.lessonIds[0] ?? null
+    );
+  }, [
+    session.id,
+    session.status,
+    session.actualElapsedSeconds,
+    session.activeLessonId,
+    session.allocations,
+    session.lessonIds,
+  ]);
 
-    if (flushRef.current) await flushRef.current;
-    const planBlockId = session.planBlockId;
-    const operation = courseraPlanFlushQueue.then(async () => {
-      persistedSecondsRef.current = Math.max(
-        persistedSecondsRef.current,
-        persistedSecondsByPlanBlock.get(planBlockId) ?? 0
-      );
-      while (persistedSecondsRef.current < target) {
-        const chunk = Math.min(60, target - persistedSecondsRef.current);
-        await addPlanElapsed(planBlockId, chunk);
-        persistedSecondsRef.current += chunk;
-        persistedSecondsByPlanBlock.set(planBlockId, persistedSecondsRef.current);
+  useEffect(() => {
+    onRunningChange?.(status === 'running');
+  }, [status, onRunningChange]);
+
+  // Synchronize live display from the authoritative Rust CourseraTimerService clock.
+  // Rust owns the unbiased monotonic clock, sleep exclusion, and 5-second checkpoints,
+  // so navigating across ME workspaces never interrupts or pauses an active study timer.
+  const syncActiveTimerSnapshot = useCallback(async () => {
+    try {
+      const snap = await getCourseraActiveTimerState();
+      if (!mountedRef.current || !snap || snap.sessionId !== session.id) return;
+      setElapsedSeconds(Math.max(0, snap.elapsedSeconds));
+      if (snap.activeLessonId) {
+        setActiveLessonId(snap.activeLessonId);
       }
-    });
-    courseraPlanFlushQueue = operation.catch(() => undefined);
-    flushRef.current = operation;
-    try {
-      await operation;
-      setError(null);
-    } catch (reason) {
-      const message = reason instanceof Error ? reason.message : 'Study time could not be saved.';
-      if (mountedRef.current) setError(message);
-      throw reason;
-    } finally {
-      if (flushRef.current === operation) flushRef.current = null;
-    }
-  }, [session.planBlockId]);
-
-  useEffect(() => {
-    if (recoveredRef.current) return;
-    recoveredRef.current = true;
-    if (timer.elapsedSeconds > session.actualElapsedSeconds) {
-      onRunningChange?.(true);
-      void flushPending(timer.elapsedSeconds)
-        .then(() => onRunningChange?.(false))
-        .catch(() => undefined);
-    }
-  }, [flushPending, onRunningChange, session.actualElapsedSeconds, timer.elapsedSeconds]);
-
-  useEffect(() => {
-    if (timer.status !== 'running') return;
-    const interval = window.setInterval(() => {
-      const now = Date.now();
-      setTimer((previous) => {
-        if (previous.status !== 'running') return previous;
-        const clock = advanceCourseraTimerClock(
-          previous.elapsedSeconds,
-          previous.lastTickAtMs ?? now,
-          now
-        );
-        return { ...previous, ...clock };
-      });
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [timer.status]);
-
-  useEffect(() => {
-    if (timer.status !== 'running') return;
-    const interval = window.setInterval(() => {
-      void flushPending().catch(() => undefined);
-    }, 15_000);
-    return () => window.clearInterval(interval);
-  }, [flushPending, timer.status]);
-
-  const pauseAndFlush = useCallback(async (nextStatus: 'paused' | 'finished', notify = true) => {
-    const current = stateRef.current;
-    if (current.status !== 'running' && current.status !== 'paused' && current.status !== 'finished') return;
-    const elapsedSeconds = current.status === 'running' && current.lastTickAtMs != null
-      ? advanceCourseraTimerClock(current.elapsedSeconds, current.lastTickAtMs, Date.now()).elapsedSeconds
-      : current.elapsedSeconds;
-    const next: TimerState = { elapsedSeconds, status: nextStatus };
-    stateRef.current = next;
-    setTimer(next);
-    persist(next);
-    try {
-      await flushPending(next.elapsedSeconds);
-      onRunningChange?.(false);
-      if (notify) await onSaved?.();
+      if (snap.state !== status) {
+        setStatus(snap.state);
+      }
     } catch {
-      // The pending delta remains in local storage and is retried when the view opens.
+      // Transient IPC lookup failure must not clear valid local display state.
     }
-  }, [flushPending, onRunningChange, onSaved, persist]);
+  }, [session.id, status]);
 
   useEffect(() => {
-    const handlePageHide = () => {
-      const current = stateRef.current;
-      if (current.status !== 'running') return;
-      const elapsedSeconds = current.lastTickAtMs != null
-        ? advanceCourseraTimerClock(current.elapsedSeconds, current.lastTickAtMs, Date.now()).elapsedSeconds
-        : current.elapsedSeconds;
-      const next: TimerState = { elapsedSeconds, status: 'paused' };
-      stateRef.current = next;
-      persist(next);
-      void flushPending(next.elapsedSeconds)
-        .then(() => onRunningChange?.(false))
-        .catch(() => undefined);
-    };
-    window.addEventListener('pagehide', handlePageHide);
-    return () => {
-      window.removeEventListener('pagehide', handlePageHide);
-      handlePageHide();
-    };
-  }, [flushPending, onRunningChange, persist]);
+    if (status !== 'running') return;
+    void syncActiveTimerSnapshot();
+    const id = window.setInterval(() => {
+      void syncActiveTimerSnapshot();
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [status, syncActiveTimerSnapshot]);
 
-  const start = () => {
-    if (disabled) return;
-    if (!session.planBlockId) {
-      setError('This study block is no longer linked to ME Plan. Rebuild your study schedule.');
-      return;
+  const applyUpdatedCourse = useCallback(
+    async (updated: CourseraCourseAggregateDto) => {
+      if (!mountedRef.current) return;
+      const freshSession = updated.sessions.find((item) => item.id === session.id);
+      if (freshSession) {
+        setStatus(freshSession.status);
+        setElapsedSeconds(freshSession.actualElapsedSeconds);
+        setActiveLessonId(
+          freshSession.activeLessonId ??
+            freshSession.allocations[0]?.lessonId ??
+            freshSession.lessonIds[0] ??
+            null
+        );
+      }
+      onCourseUpdated?.(updated);
+      await onSaved?.();
+    },
+    [session.id, onCourseUpdated, onSaved]
+  );
+
+  const handleStartOrResume = async () => {
+    if (disabled || busy || isTerminalStatus(status)) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated =
+        status === 'paused' || status === 'interrupted'
+          ? await resumeCourseraSession({
+              courseId,
+              sessionId: session.id,
+              checkpointId: nextCheckpointId('resume'),
+            })
+          : await startCourseraSession({
+              courseId,
+              sessionId: session.id,
+              initialLessonId: activeLessonId,
+              checkpointId: nextCheckpointId('start'),
+            });
+      await applyUpdatedCourse(updated);
+      onStart?.();
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMsg(toUserFriendlyError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setBusy(false);
+      }
     }
-    const next: TimerState = { ...stateRef.current, status: 'running', lastTickAtMs: Date.now() };
-    stateRef.current = next;
-    setTimer(next);
-    setError(null);
-    onRunningChange?.(true);
-    onStart?.();
+  };
+
+  const handlePause = async () => {
+    if (busy || status !== 'running') return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      // Pass 0 when active in Rust so CourseraTimerService uses its authoritative unbiased elapsed time.
+      const updated = await pauseCourseraSession({
+        courseId,
+        sessionId: session.id,
+        cumulativeElapsedSeconds: 0,
+        checkpointId: nextCheckpointId('pause'),
+      });
+      await applyUpdatedCourse(updated);
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMsg(toUserFriendlyError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleFinish = async () => {
+    if (busy || isTerminalStatus(status)) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await finishCourseraSession({
+        courseId,
+        sessionId: session.id,
+        cumulativeElapsedSeconds: status === 'running' ? 0 : elapsedSeconds,
+        checkpointId: nextCheckpointId('finish'),
+      });
+      await applyUpdatedCourse(updated);
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMsg(toUserFriendlyError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleSwitchLesson = async (lessonId: string) => {
+    if (busy || lessonId === activeLessonId || isTerminalStatus(status)) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const updated = await switchCourseraActiveLesson({
+        courseId,
+        sessionId: session.id,
+        lessonId,
+        checkpointId: nextCheckpointId('switch'),
+      });
+      await applyUpdatedCourse(updated);
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMsg(toUserFriendlyError(err));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setBusy(false);
+      }
+    }
   };
 
   const targetSeconds = Math.max(60, session.durationMinutes * 60);
-  const progress = Math.min(100, (timer.elapsedSeconds / targetSeconds) * 100);
-  const remainingSeconds = Math.max(0, targetSeconds - timer.elapsedSeconds);
-  const sessionTitle = session.lessonTitles[0] ?? 'Course study session';
+  const progressPct = Math.min(100, Math.round((elapsedSeconds / targetSeconds) * 100));
+  const targetReached = elapsedSeconds >= targetSeconds;
+  const remainingSeconds = Math.max(0, targetSeconds - elapsedSeconds);
+  const extraSeconds = Math.max(0, elapsedSeconds - targetSeconds);
+
+  const allocationItems = useMemo(() => {
+    if (session.allocations.length > 0) {
+      return session.allocations.map((alloc, index) => ({
+        lessonId: alloc.lessonId,
+        title: alloc.lessonTitle || session.lessonTitles[index] || `Activity ${index + 1}`,
+        allocatedMinutes: alloc.allocatedMinutes,
+        loggedSeconds: alloc.recordedStudySeconds,
+      }));
+    }
+    return session.lessonIds.map((lessonId, index) => ({
+      lessonId,
+      title: session.lessonTitles[index] ?? `Activity ${index + 1}`,
+      allocatedMinutes: null as number | null,
+      loggedSeconds: 0,
+    }));
+  }, [session.allocations, session.lessonIds, session.lessonTitles]);
+
+  const statusBadge =
+    status === 'running'
+      ? 'Studying now'
+      : status === 'paused'
+        ? 'Paused'
+        : status === 'interrupted'
+          ? 'Interrupted — resume ready'
+          : status === 'completed'
+            ? 'Target achieved'
+            : status === 'partial'
+              ? 'Finished (partial target)'
+              : status === 'missed'
+                ? 'Missed — resume or recover'
+                : status === 'cancelled'
+                  ? 'Cancelled'
+                  : session.isOverdue
+                    ? 'Missed session'
+                    : 'Scheduled';
+
+  const canFinish =
+    !disabled &&
+    !isTerminalStatus(status) &&
+    (status === 'running' || status === 'paused' || status === 'interrupted' || elapsedSeconds > 0);
 
   return (
-    <section className="me-coursera-timer-card" data-testid="coursera-study-timer">
+    <section
+      className="me-coursera-timer-card"
+      data-testid="coursera-study-timer"
+      aria-label="Coursera study session timer"
+    >
       <div className="me-coursera-timer-heading">
         <div>
-          <span className="me-coursera-timer-eyebrow">{sessionLabel}</span>
-          <h3>{sessionTitle}</h3>
-          <p>{sessionDateLabel ? `${sessionDateLabel} · ` : ''}{session.durationMinutes} min target · {session.lessonIds.length} learning item{session.lessonIds.length === 1 ? '' : 's'}</p>
+          <span className="me-coursera-timer-eyebrow">
+            {sessionLabel ?? "TODAY'S STUDY SESSION"}
+            {sessionDateLabel ? ` · ${sessionDateLabel}` : ''}
+          </span>
+          <h3>
+            Session {String(session.sessionNumber).padStart(2, '0')} ·{' '}
+            {session.lessonTitles.join(', ') || 'Coursera study block'}
+          </h3>
+          <p>
+            Daily target: {session.durationMinutes} min · Background checkpoints save automatically every 5 seconds.
+          </p>
         </div>
-        <span className={`me-coursera-timer-state is-${timer.status}`}>
-          {timer.status === 'running' ? 'In progress' : timer.status === 'paused' ? 'Paused' : timer.status === 'finished' ? 'Finished' : 'Ready'}
+        <span
+          className={`me-coursera-timer-state${
+            status === 'running'
+              ? ' is-running'
+              : status === 'completed'
+                ? ' is-finished'
+                : ''
+          }`}
+        >
+          {statusBadge}
         </span>
       </div>
 
-      <div className="me-coursera-timer-readout" aria-live="off">
-        <strong>{formatTimer(timer.elapsedSeconds)}</strong>
+      <div className="me-coursera-timer-readout">
+        <strong>{formatTimer(elapsedSeconds)}</strong>
         <span>/ {formatTimer(targetSeconds)}</span>
       </div>
-      <div className="me-coursera-timer-track" role="progressbar" aria-label="Daily study target" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
-        <span style={{ width: `${progress}%` }} />
+
+      <div className="me-coursera-timer-track" aria-hidden="true">
+        <span style={{ width: `${progressPct}%` }} />
       </div>
+
       <div className="me-coursera-timer-meta">
-        <span>{remainingSeconds > 0 ? `${formatTimer(remainingSeconds)} remaining` : 'Daily target reached'}</span>
-        <span>{Math.round(progress)}%</span>
+        <span>
+          {targetReached
+            ? extraSeconds > 0
+              ? `Daily target achieved · +${formatTimer(extraSeconds)} extra study`
+              : 'Daily target achieved'
+            : `${formatTimer(remainingSeconds)} left to reach today's target`}
+        </span>
+        <span>{progressPct}%</span>
       </div>
+
+      {allocationItems.length > 1 && !isTerminalStatus(status) && (
+        <div
+          style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}
+          aria-label="Focus activity inside this session"
+        >
+          <span className="me-coursera-timer-note" style={{ marginRight: '4px' }}>
+            Active lesson:
+          </span>
+          {allocationItems.map((item) => {
+            const isCurrent = item.lessonId === activeLessonId;
+            return (
+              <button
+                key={item.lessonId}
+                type="button"
+                disabled={busy}
+                onClick={() => void handleSwitchLesson(item.lessonId)}
+                className={isCurrent ? 'me-coursera-timer-primary' : 'me-coursera-timer-secondary'}
+                style={{ minHeight: '28px', padding: '4px 10px', fontSize: '0.74rem' }}
+              >
+                {item.title}
+                {item.loggedSeconds > 0 ? ` (${Math.floor(item.loggedSeconds / 60)}m)` : ''}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="me-coursera-timer-actions">
-        {timer.status === 'running' ? (
-          <button type="button" className="me-coursera-timer-secondary" onClick={() => void pauseAndFlush('paused')}>
-            Pause
-          </button>
-        ) : (
-          <button type="button" className="me-coursera-timer-primary" disabled={disabled} onClick={start}>
-            {disabled ? 'Confirm Coursera access first' : timer.elapsedSeconds > 0 ? 'Resume study' : 'Start today’s study'}
+        {!isTerminalStatus(status) && status !== 'running' && (
+          <button
+            type="button"
+            className="me-coursera-timer-primary"
+            disabled={disabled || busy}
+            onClick={() => void handleStartOrResume()}
+          >
+            {status === 'paused' || status === 'interrupted'
+              ? 'Resume Study'
+              : elapsedSeconds > 0
+                ? 'Resume Study'
+                : 'Start Study'}
           </button>
         )}
-        <button
-          type="button"
-          className="me-coursera-timer-secondary"
-          disabled={timer.elapsedSeconds === 0 || timer.status === 'finished'}
-          onClick={() => void pauseAndFlush('finished')}
-        >
-          Finish session
-        </button>
+
+        {status === 'running' && (
+          <button
+            type="button"
+            className="me-coursera-timer-secondary"
+            disabled={busy}
+            onClick={() => void handlePause()}
+          >
+            Pause Timer
+          </button>
+        )}
+
+        {canFinish && (
+          <button
+            type="button"
+            className={targetReached ? 'me-coursera-timer-primary' : 'me-coursera-timer-secondary'}
+            disabled={busy}
+            onClick={() => void handleFinish()}
+          >
+            {targetReached ? 'Finish Session (Target Met)' : 'Finish Session (Partial Target)'}
+          </button>
+        )}
       </div>
 
-      {timer.elapsedSeconds >= targetSeconds && timer.status === 'running' && (
-        <p className="me-coursera-timer-success">Your daily target is complete. Keep studying or finish this session.</p>
+      {disabled && !isTerminalStatus(status) && (
+        <p className="me-coursera-timer-note">
+          Confirm access to this course in Coursera above before starting the timer.
+        </p>
       )}
-      {error && <p className="me-coursera-timer-error" role="alert">{error} Time remains saved locally and will retry on the next open.</p>}
-      <p className="me-coursera-timer-note">ME records active study time in your encrypted Plan. Completing the timer does not mark the Coursera lesson complete.</p>
+
+      {status === 'completed' && (
+        <p className="me-coursera-timer-success">
+          Session completed ({formatTimer(elapsedSeconds)} recorded). Mark individual lessons complete in ME only when finished in Coursera.
+        </p>
+      )}
+
+      {status === 'partial' && (
+        <p className="me-coursera-timer-note">
+          Session ended early ({formatTimer(elapsedSeconds)} recorded · partial target). Remaining lesson work stays ready for your next session.
+        </p>
+      )}
+
+      {errorMsg && <p className="me-coursera-timer-error">{errorMsg}</p>}
     </section>
   );
 };

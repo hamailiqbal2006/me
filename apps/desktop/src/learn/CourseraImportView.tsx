@@ -253,8 +253,10 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
 
     setSaving(true);
     try {
+      const rawUrl = urlInput.trim();
       const created = await createCourseraCourse({
-        url: knownSnapshot?.courseUrl ?? urlInput.trim(),
+        url: knownSnapshot?.courseUrl ?? rawUrl,
+        originalUrl: rawUrl,
         title: titleInput.trim(),
         instructor: instructorInput.trim() || null,
         description: descriptionInput.trim() || null,
@@ -263,6 +265,7 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
         preferredTimeLocal: '19:00',
         selectedWeekdays: [1, 2, 3, 4, 5],
         startDateLocal: todayLocal,
+        timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         initialModules: modules
           .filter((module) => module.title.trim())
           .map((module) => ({

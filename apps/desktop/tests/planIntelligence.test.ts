@@ -134,7 +134,16 @@ test('status classification distinguishes completed, missed and currently runnin
   const missed = makeItem('missed', new Date(2026, 11, 13), 9, false);
   const active = makeItem('active', new Date(2026, 11, 14), 11, false);
   active.endSec = Math.floor(now / 1000) + 3600;
+  const partial: PlanItem = {
+    ...makeItem('partial', new Date(2026, 11, 14), 10, true),
+    courseraSessionStatus: 'partial',
+    courseraTargetAchieved: false,
+  };
   assert.equal(planItemStatus(completed, now), 'completed');
+  assert.equal(planItemStatus(partial, now), 'partial');
   assert.equal(planItemStatus(missed, now), 'missed');
   assert.equal(planItemStatus(active, now), 'in-progress');
+  const routineResult = analyzeRoutine([partial], now + 7200_000);
+  assert.equal(routineResult.completed, 0);
+  assert.equal(routineResult.missed, 0);
 });
