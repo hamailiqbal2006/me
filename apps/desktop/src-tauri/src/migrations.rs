@@ -92,6 +92,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         name: "0016_coursera_activity",
         sql: include_str!("../migrations/0016_coursera_activity.sql"),
     },
+    Migration {
+        version: 17,
+        name: "0017_coursera_manual_report",
+        sql: include_str!("../migrations/0017_coursera_manual_report.sql"),
+    },
 ];
 
 fn epoch_utc_iso_now() -> String {
