@@ -78,7 +78,7 @@ export const CourseraCourseView: React.FC<CourseraCourseViewProps> = ({ course, 
       <progress aria-label="Daily learning goal" value={percent} max={100} />
       {goal && <p>{percent === 100 ? 'Daily goal achieved' : Math.ceil((goal.goalSeconds-goal.studiedSeconds)/60)+' minutes remaining'}</p>}
       <small>{connected ? 'Browser companion connected' : 'Browser companion not connected'} · Estimated study time, not verified video playback.</small>
-      {goal && <small>{Math.floor(goal.estimatedSeconds/60)} min estimated · {Math.floor(goal.reportedSeconds/60)} min manually reported. The higher total is used to avoid double counting.</small>
+      {goal && <small>{Math.floor(goal.estimatedSeconds/60)} min estimated · {Math.floor(goal.reportedSeconds/60)} min manually reported. The higher total is used to avoid double counting.</small>}
       <details><summary>Update study time</summary>
         <label className="me-coursera-field">Total minutes studied today
           <input type="number" min={0} max={1440} value={reported} onChange={e=>setReported(Number(e.target.value))} />
