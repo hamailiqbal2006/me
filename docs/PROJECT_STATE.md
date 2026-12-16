@@ -1,5 +1,9 @@
 # ME. — Project State
 
+## Latest checkpoint — 2026-12-17
+
+The historical phase records below are preserved. The current cross-workspace status, requirements recovered from owner conversations, remaining acceptance gates, and prioritized development backlog are maintained in [CODEX_HANDOVER.md](./CODEX_HANDOVER.md). The daily-goals branch baseline `1ae93bfa` passed Desktop validation (run 49845477242): typecheck, 149 JavaScript tests, frontend build, 38 Rust tests in each of two configurations. Native browser and visual UAT are still pending. Draft PR #6 is not merged. Only Today, Learn, Links and Plan rail routes are enabled; other planned workspaces are not complete. No main-branch or local-vault changes were made by this documentation update.
+
 **Last Updated:** 2026-12-08  
 **Canonical Project Root:** `d:\ME`  
 **Current Phase:** `Phase 03.1.3 — Critical Learning Stabilization, Real Assessment Integration & Complete Learn UX Reconstruction (Implemented, Native E2E + Vulkan LLM Verified)`  

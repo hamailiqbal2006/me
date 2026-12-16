@@ -1,5 +1,7 @@
 # ME. — Development Roadmap
 
+**Current execution order (2026-12-17):** follow the prioritized continuation roadmap in [CODEX_HANDOVER.md](./CODEX_HANDOVER.md), section 6, while retaining the approved original scope and explicit approval gates below. Historical phase labels are not completion evidence for later code.
+
 **Methodology:** Contract-First Functional Vertical Slices  
 **Current Phase:** Phase 03.1.2 — Intelligent Learning, Adaptive Sessions, Grounded Examinations & Complete UX Simplification *(Implemented & E2E verified; character progression art deferred cleanly)*  
 

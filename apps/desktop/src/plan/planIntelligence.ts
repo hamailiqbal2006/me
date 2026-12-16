@@ -85,6 +85,11 @@ type Outcome = { item: PlanItem; completed: boolean };
 
 export function planItemStatus(item: PlanItem, nowMs = Date.now()):
   'completed' | 'partial' | 'missed' | 'in-progress' | 'exam-ready' | 'scheduled' {
+  if(item.dailyGoalDayEndSec !== undefined) {
+    if(item.completed) return 'completed';
+    if(item.dailyGoalDayEndSec*1000 <= nowMs) return 'missed';
+    return item.actualElapsedSec>0?'in-progress':'scheduled';
+  }
   if (
     item.courseraSessionStatus === 'partial' ||
     (item.courseraSessionStatus != null &&
@@ -302,7 +307,7 @@ export function analyzeRoutine(items: readonly PlanItem[], nowMs = Date.now()): 
     const isMissed = !isCourseraPartial && (
       item.state === 'missed' ||
       (!isCompleted && item.state !== 'in_progress' && item.state !== 'exam_ready' &&
-        item.state !== 'exam_active' && item.state !== 'content_complete' && item.endSec * 1000 < nowMs)
+        item.state !== 'exam_active' && item.state !== 'content_complete' && (item.dailyGoalDayEndSec ?? item.endSec) * 1000 < nowMs)
     );
 
     if (!isCompleted && !isMissed) continue;

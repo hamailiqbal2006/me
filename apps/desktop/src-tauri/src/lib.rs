@@ -1,4 +1,6 @@
 mod coursera_browser;
+mod coursera_companion;
+mod coursera_daily_goals;
 mod coursera_store;
 mod coursera_timer;
 mod cs50_provider;
@@ -43,6 +45,7 @@ struct AppLearningState {
     local_ai: Arc<LocalAiManager>,
     coursera_timer: Arc<coursera_timer::CourseraTimerService>,
     coursera_browser: Arc<coursera_browser::CourseraBrowserManager>,
+    companion_dir: std::path::PathBuf,
 }
 
 #[derive(Serialize)]
@@ -623,6 +626,29 @@ fn open_external_link(url: String) -> Result<(), String> {
     links_store::open_external_link(&url)
 }
 
+pub fn try_coursera_native_host() -> bool {
+    if std::env::args().nth(1).as_deref().is_some_and(coursera_companion::is_native_origin) {
+        let _ = coursera_companion::run_native_host();
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+fn sync_coursera_companion(state: State<'_, AppLearningState>) -> Result<coursera_companion::CompanionStatus, String> {
+    coursera_companion::synchronize(&state.store, &state.companion_dir)
+}
+
+#[tauri::command]
+fn coursera_goal_window(state: State<'_, AppLearningState>, course_id: String, days: Vec<coursera_daily_goals::GoalDay>) -> Result<Vec<coursera_daily_goals::DailyGoal>, String> {
+    coursera_daily_goals::read_window(&state.store, &course_id, days)
+}
+
+#[tauri::command]
+fn coursera_daily_goal(state: State<'_, AppLearningState>, course_id: String, date_local: String, day_start_sec: i64, day_end_sec: i64, reported_seconds: Option<i64>) -> Result<coursera_daily_goals::DailyGoal, String> {
+    coursera_daily_goals::get_goal(&state.store, &course_id, &date_local, day_start_sec, day_end_sec, reported_seconds)
+}
+
 #[tauri::command]
 fn list_coursera_courses(state: State<'_, AppLearningState>) -> Result<Vec<coursera_store::CourseraCourseAggregateDto>, String> {
     coursera_store::list_coursera_courses(&state.store)
@@ -911,7 +937,13 @@ pub fn run() {
                 coursera_profile_dir,
             ));
             let local_ai = Arc::new(LocalAiManager::default());
-            app.manage(AppLearningState { store, local_ai, coursera_timer, coursera_browser });
+            // Keep custom development vaults isolated from the installed app's activity queue.
+            let companion_dir = if me_data_dir == base_dir.join("learning_vault") {
+                base_dir.join("coursera_companion")
+            } else {
+                me_data_dir.join("coursera_companion")
+            };
+            app.manage(AppLearningState { store, local_ai, coursera_timer, coursera_browser, companion_dir });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -979,6 +1011,9 @@ pub fn run() {
             delete_saved_link,
             refresh_link_icon,
             open_external_link,
+            sync_coursera_companion,
+            coursera_daily_goal,
+            coursera_goal_window,
             list_coursera_courses,
             get_coursera_course,
             create_coursera_course,
