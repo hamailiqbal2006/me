@@ -3,6 +3,8 @@ import { AnimatePresence, m } from 'motion/react';
 import type { CalendarEvent, ExamResultRecord, LevelState, PrayerRecord, Task, TodayLearningOverview } from '@me/contracts';
 import { formatSecondsClock, resolveOverviewLearningAction } from '@me/learn';
 import { LearnWorkspace, type LearnNavigationRequest } from '../learn/LearnWorkspace';
+import { listCourseraCourses } from '../learn/courseraApi';
+import { COURSERA_REMINDER_EVENT, readStudyReminders, dueStudyReminders, clearStudyReminder } from '../learn/courseraReminders';
 import { LinksWorkspace } from '../links/LinksWorkspace';
 import './todayWorkspace.css';
 import { PlanWorkspace } from '../plan/PlanWorkspace';
@@ -661,6 +663,45 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
     },
     []
   );
+
+  // Study-start reminders run at the workspace root, even when Learn is not visible.
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    let checking = false;
+    const check = async () => {
+      if (disposed || checking) return;
+      checking = true;
+      try {
+        const due = dueStudyReminders(readStudyReminders(localStorage), Date.now());
+        if (!due.length) return;
+        const courses = await listCourseraCourses();
+        if (disposed) return;
+        for (const item of due) {
+          const course = courses.find((entry) => entry.id === item.courseId);
+          // Claim only the exact persisted reminder; do not cancel a rescheduled one.
+          if (!clearStudyReminder(localStorage, item.courseId, item.dueAt)) continue;
+          if (!course) continue;
+          pushNotification('learning_reminder', 'Time to study.', course.title, {
+            dedupeKey: `coursera:study-start:${course.id}:${item.dueAt}`,
+            recordInCentre: true, durationMs: 8000, actionLabel: 'Open course',
+            onAction: () => openCourseOrLearn(course.id, undefined, 'coursera'),
+          });
+        }
+        window.dispatchEvent(new Event(COURSERA_REMINDER_EVENT));
+      } catch {
+        // Storage/database may be initializing; retry next tick.
+      } finally { checking = false; }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 5000);
+    window.addEventListener(COURSERA_REMINDER_EVENT, check);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener(COURSERA_REMINDER_EVENT, check);
+    };
+  }, [pushNotification, openCourseOrLearn]);
 
   const handleSelectRail = (route: RailRouteId) => {
     if (IMPLEMENTED_RAIL_ROUTES.has(route)) {

@@ -386,6 +386,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     return (
       <div className="me-learn-dashboard">
         <CourseraCourseView
+          key={selectedCourseraCourse.id}
           course={selectedCourseraCourse}
           highlightedLessonId={highlightedCourseraLessonId}
           onBack={() => {
@@ -785,7 +786,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
                           <span style={{ color: 'var(--accent-learn)', fontWeight: 700 }}>
                             COURSERA{cc.instructor ? ` · ${cc.instructor}` : ''}
                           </span>
-                          {cc.nextScheduledDateLocal && <span>{cc.nextScheduledDateLocal}</span>}
+
                         </div>
                         <h3 className="me-learn-course-title" title={cc.title}>{cc.title}</h3>
                         <div className="me-learn-course-pace">
