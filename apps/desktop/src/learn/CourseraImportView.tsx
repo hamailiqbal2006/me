@@ -11,7 +11,7 @@ import {
 } from '@me/learn';
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import { toUserFriendlyError } from './learningApi';
-import { createCourseraCourse } from './courseraApi';
+import { createCourseraCourse, importCourseraCurriculum } from './courseraApi';
 
 const LESSON_TYPES: { id: CourseraLessonType; label: string }[] = [
   { id: 'video', label: 'Video' },
@@ -254,7 +254,23 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
     setSaving(true);
     try {
       const rawUrl = urlInput.trim();
-      const created = await createCourseraCourse({
+      const preparedModules = modules
+        .filter((module) => module.title.trim())
+        .map((module) => ({
+          title: module.title.trim(),
+          lessons: module.lessons
+            .filter((lesson) => lesson.title.trim())
+            .map((lesson) => {
+              const minutes = Number.parseInt(lesson.estimatedMinutes, 10);
+              return {
+                title: lesson.title.trim(),
+                lessonType: lesson.lessonType,
+                estimatedMinutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null,
+                externalUrl: lesson.externalUrl.trim() || null,
+              };
+            }),
+        }));
+      let created = await createCourseraCourse({
         url: knownSnapshot?.courseUrl ?? rawUrl,
         originalUrl: rawUrl,
         title: titleInput.trim(),
@@ -266,23 +282,16 @@ export const CourseraImportView: React.FC<CourseraImportViewProps> = ({
         selectedWeekdays: [1, 2, 3, 4, 5],
         startDateLocal: todayLocal,
         timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-        initialModules: modules
-          .filter((module) => module.title.trim())
-          .map((module) => ({
-            title: module.title.trim(),
-            lessons: module.lessons
-              .filter((lesson) => lesson.title.trim())
-              .map((lesson) => {
-                const minutes = Number.parseInt(lesson.estimatedMinutes, 10);
-                return {
-                  title: lesson.title.trim(),
-                  lessonType: lesson.lessonType,
-                  estimatedMinutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null,
-                  externalUrl: lesson.externalUrl.trim() || null,
-                };
-              }),
-          })),
       });
+      if (preparedModules.length > 0) {
+        created = await importCourseraCurriculum({
+          courseId: created.id,
+          replaceExisting: false,
+          sourceType: knownSnapshot ? knownSnapshot.sourceType : curriculumFileName ? 'learner_import' : 'manual',
+          snapshotVersion: knownSnapshot?.snapshotVersion ?? null,
+          modules: preparedModules,
+        });
+      }
       onCreated(created);
     } catch (err) {
       setErrorMsg(toUserFriendlyError(err));

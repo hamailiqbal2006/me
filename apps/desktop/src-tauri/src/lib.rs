@@ -1,3 +1,4 @@
+mod coursera_browser;
 mod coursera_store;
 mod coursera_timer;
 mod cs50_provider;
@@ -41,6 +42,7 @@ struct AppLearningState {
     store: Arc<LearningStore>,
     local_ai: Arc<LocalAiManager>,
     coursera_timer: Arc<coursera_timer::CourseraTimerService>,
+    coursera_browser: Arc<coursera_browser::CourseraBrowserManager>,
 }
 
 #[derive(Serialize)]
@@ -767,6 +769,58 @@ fn update_coursera_lesson_url(state: State<'_, AppLearningState>, input: courser
     coursera_store::update_coursera_lesson_url(&state.store, input)
 }
 
+#[tauri::command]
+fn switch_coursera_account(state: State<'_, AppLearningState>, input: coursera_store::SwitchCourseraAccountInput) -> Result<usize, String> {
+    coursera_store::switch_coursera_account(&state.store, input)
+}
+
+#[tauri::command]
+async fn open_or_navigate_coursera_webview(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+    url: String,
+    bounds: coursera_browser::CourseraBrowserBoundsInput,
+    force_navigate: Option<bool>,
+) -> Result<coursera_browser::CourseraBrowserStateDto, String> {
+    state.coursera_browser.open_or_navigate(&app, &url, bounds, force_navigate.unwrap_or(false))
+}
+
+#[tauri::command]
+async fn set_coursera_webview_bounds(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+    bounds: coursera_browser::CourseraBrowserBoundsInput,
+) -> Result<coursera_browser::CourseraBrowserStateDto, String> {
+    state.coursera_browser.set_bounds(&app, bounds)
+}
+
+#[tauri::command]
+async fn get_coursera_webview_state(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+) -> Result<coursera_browser::CourseraBrowserStateDto, String> {
+    state.coursera_browser.get_state(&app)
+}
+
+#[tauri::command]
+async fn capture_current_coursera_lesson_url(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+    course_id: String,
+    lesson_id: String,
+    fallback_url: Option<String>,
+) -> Result<coursera_store::CourseraCourseAggregateDto, String> {
+    state.coursera_browser.capture_current_lesson_url(&app, &state.store, &course_id, &lesson_id, fallback_url)
+}
+
+#[tauri::command]
+async fn close_coursera_webview(
+    app: tauri::AppHandle,
+    state: State<'_, AppLearningState>,
+) -> Result<(), String> {
+    state.coursera_browser.close(&app)
+}
+
 #[cfg(test)]
 mod s01_sqlcipher_tests {
     use rusqlite::Connection;
@@ -846,8 +900,18 @@ pub fn run() {
             let store = Arc::new(LearningStore::new(&me_data_dir));
             let coursera_timer = coursera_timer::CourseraTimerService::new(store.clone());
             let _ = coursera_timer.recover_on_startup();
+            let webview_user_data = match std::env::var("WEBVIEW2_USER_DATA_FOLDER") {
+                Ok(v) if !v.trim().is_empty() => std::path::PathBuf::from(v),
+                _ => base_dir.clone(),
+            };
+            let coursera_profile_dir = webview_user_data
+                .join("EBWebView")
+                .join("WV2Profile_4d452d434f5552534552412d56310001");
+            let coursera_browser = Arc::new(coursera_browser::CourseraBrowserManager::new(
+                coursera_profile_dir,
+            ));
             let local_ai = Arc::new(LocalAiManager::default());
-            app.manage(AppLearningState { store, local_ai, coursera_timer });
+            app.manage(AppLearningState { store, local_ai, coursera_timer, coursera_browser });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -943,6 +1007,12 @@ pub fn run() {
             extend_coursera_lesson_estimate,
             set_coursera_course_access,
             update_coursera_lesson_url,
+            switch_coursera_account,
+            open_or_navigate_coursera_webview,
+            set_coursera_webview_bounds,
+            get_coursera_webview_state,
+            capture_current_coursera_lesson_url,
+            close_coursera_webview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ME. desktop application");

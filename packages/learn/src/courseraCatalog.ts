@@ -3,6 +3,8 @@ import type { CourseraCurriculumImportModule } from './courseraCurriculum.ts';
 export interface KnownCourseraCourseSnapshot {
   readonly courseKey: string;
   readonly courseUrl: string;
+  readonly sourceType: 'snapshot';
+  readonly snapshotVersion: string;
   readonly title: string;
   readonly instructor: string;
   readonly description: string;
@@ -23,6 +25,8 @@ export interface KnownCourseraCourseSnapshot {
 const DLAI_AGENTIC_AI_SNAPSHOT: KnownCourseraCourseSnapshot = {
   courseKey: 'coursera:/learn/dlai-agentic-ai',
   courseUrl: 'https://www.coursera.org/learn/dlai-agentic-ai',
+  sourceType: 'snapshot',
+  snapshotVersion: '2026-12-15',
   title: 'Agentic AI',
   instructor: 'Andrew Ng',
   description: 'Build agentic AI workflows with reflection, tool use, planning and multi-agent patterns; connect LLMs to external tools and evaluate reliable systems.',

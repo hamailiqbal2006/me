@@ -19,6 +19,7 @@ export interface CourseraStudyTimerProps {
   readonly session: CourseraStudySessionDto;
   readonly disabled?: boolean;
   readonly onStart?: () => void;
+  readonly onLessonFocusChange?: (lessonId: string) => void;
   readonly onRunningChange?: (running: boolean) => void;
   readonly onCourseUpdated?: (course: CourseraCourseAggregateDto) => void;
   readonly onSaved?: () => void | Promise<void>;
@@ -53,6 +54,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
   session,
   disabled = false,
   onStart,
+  onLessonFocusChange,
   onRunningChange,
   onCourseUpdated,
   onSaved,
@@ -236,6 +238,7 @@ export const CourseraStudyTimer: React.FC<CourseraStudyTimerProps> = ({
         checkpointId: nextCheckpointId('switch'),
       });
       await applyUpdatedCourse(updated);
+      onLessonFocusChange?.(lessonId);
     } catch (err) {
       if (mountedRef.current) {
         setErrorMsg(toUserFriendlyError(err));

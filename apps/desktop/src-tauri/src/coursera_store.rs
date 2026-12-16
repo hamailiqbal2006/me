@@ -54,9 +54,22 @@ const VALID_URL_VERIFICATION_STATES: &[&str] = &[
 const VALID_ACCESS_STATES: &[&str] = &[
     "unknown",
     "sign_in_required",
+    "signing_in",
+    "access_check_required",
     "user_confirmed",
     "provider_verified",
     "expired",
+    "unavailable",
+    "external_browser_required",
+    "connection_error",
+];
+const VALID_AUTH_METHODS: &[&str] = &["email_password", "external_browser", "provider_oauth"];
+const VALID_CURRICULUM_SOURCE_TYPES: &[&str] = &[
+    "authorized_api",
+    "snapshot",
+    "learner_import",
+    "manual",
+    "partial",
     "unavailable",
 ];
 const TRACKING_PARAMS: &[&str] = &["utm_", "trk", "fbclid", "gclid", "mc_", "ref", "referrer"];
@@ -180,9 +193,14 @@ pub struct CourseraCourseAggregateDto {
     pub estimated_total_minutes: Option<i64>,
     pub status: String,
     pub access_status: String,
+    pub access_browser_profile_id: String,
     pub access_account_label: Option<String>,
+    pub access_auth_method: Option<String>,
+    pub access_last_error: Option<String>,
     pub access_confirmed_at_utc: Option<String>,
     pub access_expires_at_utc: Option<String>,
+    pub curriculum_source_type: String,
+    pub curriculum_snapshot_version: Option<String>,
     pub daily_minutes: i64,
     pub weekday_minutes: HashMap<String, i64>,
     pub preferred_time_local: String,
@@ -261,6 +279,10 @@ pub struct ImportCourseraCurriculumInput {
     pub course_id: String,
     pub modules: Vec<InitialCourseraModuleInput>,
     pub replace_existing: bool,
+    #[serde(default)]
+    pub source_type: Option<String>,
+    #[serde(default)]
+    pub snapshot_version: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -423,6 +445,20 @@ pub struct SetCourseraCourseAccessInput {
     pub course_id: String,
     pub access_status: String,
     pub account_label: Option<String>,
+    #[serde(default)]
+    pub browser_profile_id: Option<String>,
+    #[serde(default)]
+    pub auth_method: Option<String>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitchCourseraAccountInput {
+    #[serde(default)]
+    pub browser_profile_id: Option<String>,
+    pub new_account_label: Option<String>,
 }
 
 fn is_coursera_host(host: &str) -> bool {
@@ -625,13 +661,51 @@ fn clean_opt_timezone(raw: Option<String>) -> Option<String> {
         .filter(|s| !s.is_empty() && s.chars().count() <= 80 && !s.chars().any(|c| c.is_control()))
 }
 
+pub fn slugify_title_for_match(title: &str) -> String {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for ch in title.trim().to_ascii_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+pub fn validate_lesson_url_for_course(
+    raw: &str,
+    expected_course_key: &str,
+    require_lesson_item_path: bool,
+) -> Result<String, String> {
+    let (normalized_full, full_key) = validate_and_normalize_coursera_url(raw, false)?;
+    let (normalized_home, course_key) = validate_and_normalize_coursera_url(raw, true)
+        .map_err(|_| "Link must point to a Coursera course or lesson page.".to_string())?;
+    if course_key != expected_course_key {
+        return Err("This Coursera link belongs to a different course.".into());
+    }
+    if full_key.contains("action=enroll") || normalized_full.to_ascii_lowercase().contains("authmode=") {
+        return Err("Sign-in and enrollment links cannot be saved as lesson URLs.".into());
+    }
+    if require_lesson_item_path && normalized_full == normalized_home {
+        return Err("Open a specific video, reading, quiz, lab, or assignment before saving the lesson link.".into());
+    }
+    Ok(normalized_full)
+}
+
 fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<CourseraCourseAggregateDto, String> {
     let row = conn
         .query_row(
             "SELECT id, platform, canonical_url, normalized_course_key, title, instructor, description,
                     estimated_total_minutes, status, daily_minutes, preferred_time_local, selected_weekdays_json,
                     start_date_local, deadline_date_local, created_at_utc, updated_at_utc, entry_url,
-                    original_user_url, timezone_id
+                    original_user_url, timezone_id, curriculum_source_type, curriculum_snapshot_version
              FROM external_courses WHERE id = ?1",
             params![course_id],
             |r| {
@@ -655,6 +729,8 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
                     r.get::<_, Option<String>>(16)?,
                     r.get::<_, Option<String>>(17)?,
                     r.get::<_, String>(18)?,
+                    r.get::<_, String>(19)?,
+                    r.get::<_, Option<String>>(20)?,
                 ))
             },
         )
@@ -666,12 +742,12 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
     let now_sec = current_epoch_sec();
     let now_iso = unix_to_utc_iso(now_sec);
 
-    let access_row: Option<(String, Option<String>, Option<String>, Option<String>)> = conn
+    let access_row: Option<(String, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
         .query_row(
-            "SELECT access_status, account_label, confirmed_at_utc, expires_at_utc
+            "SELECT access_status, browser_profile_id, account_label, auth_method, last_error, confirmed_at_utc, expires_at_utc
              FROM coursera_course_access WHERE course_id = ?1",
             params![course_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
@@ -695,8 +771,17 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
         None => (HashMap::new(), Vec::new(), true, row.18.clone()),
     };
     let effective_timezone_id = if row.18 == "UTC" && pref_tz != "UTC" { pref_tz } else { row.18.clone() };
-    let (raw_access_status, access_account_label, access_confirmed_at_utc, access_expires_at_utc) =
-        access_row.unwrap_or_else(|| ("unknown".to_string(), None, None, None));
+    let (
+        raw_access_status,
+        access_browser_profile_id,
+        access_account_label,
+        access_auth_method,
+        access_last_error,
+        access_confirmed_at_utc,
+        access_expires_at_utc,
+    ) = access_row.unwrap_or_else(|| {
+        ("unknown".to_string(), "coursera_default".to_string(), None, None, None, None, None)
+    });
     let access_status = if raw_access_status == "user_confirmed"
         && access_expires_at_utc
             .as_deref()
@@ -1010,9 +1095,14 @@ fn assemble_course_aggregate(conn: &Connection, course_id: &str) -> Result<Cours
         estimated_total_minutes: row.7,
         status: row.8,
         access_status,
+        access_browser_profile_id,
         access_account_label,
+        access_auth_method,
+        access_last_error,
         access_confirmed_at_utc,
         access_expires_at_utc,
+        curriculum_source_type: row.19,
+        curriculum_snapshot_version: row.20,
         daily_minutes: row.9,
         weekday_minutes,
         preferred_time_local: row.10,
@@ -1255,16 +1345,33 @@ pub fn import_coursera_curriculum(
     let mut conn = store.open_conn()?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
 
-    let course_exists: i64 = tx
+    let (course_key, original_user_url): (String, Option<String>) = tx
         .query_row(
-            "SELECT COUNT(*) FROM external_courses WHERE id = ?1",
+            "SELECT normalized_course_key, original_user_url FROM external_courses WHERE id = ?1",
             params![&input.course_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .map_err(|e| e.to_string())?;
-    if course_exists == 0 {
-        return Err("Coursera course not found.".into());
-    }
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Coursera course not found.".to_string())?;
+
+    let matched_orig_slug = original_user_url.as_deref().and_then(|u| {
+        let (_, k) = validate_and_normalize_coursera_url(u, false).ok()?;
+        let (_, ck) = validate_and_normalize_coursera_url(u, true).ok()?;
+        if ck == course_key && k != ck {
+            let clean = u.split('?').next().unwrap_or(u).trim_end_matches('/');
+            clean.split('/').last().map(slugify_title_for_match).filter(|s| !s.is_empty())
+        } else {
+            None
+        }
+    });
+
+    let source_type = match input.source_type.as_deref().map(|s| s.trim().to_ascii_lowercase()) {
+        Some(ref st) if VALID_CURRICULUM_SOURCE_TYPES.contains(&st.as_str()) => st.clone(),
+        Some(_) => return Err("Unsupported curriculum source type.".into()),
+        None => "learner_import".to_string(),
+    };
+    let snapshot_version = clean_opt_text(input.snapshot_version, 64);
 
     let base_order: i64 = if input.replace_existing {
         let progress_count: i64 = tx
@@ -1324,9 +1431,21 @@ pub fn import_coursera_curriculum(
             let lesson_type = lesson.lesson_type.trim().to_ascii_lowercase();
             let (external_url, url_ver_status) = match lesson.external_url {
                 Some(raw_url) if !raw_url.trim().is_empty() => {
-                    (Some(validate_and_normalize_coursera_url(&raw_url, false)?.0), "unverified")
+                    let clean_url = validate_lesson_url_for_course(&raw_url, &course_key, false)?;
+                    (Some(clean_url), "unverified")
                 }
-                _ => (None, "missing"),
+                _ => {
+                    let title_slug = slugify_title_for_match(&lesson_title);
+                    if let (Some(ref orig_url), Some(ref orig_slug)) = (&original_user_url, &matched_orig_slug) {
+                        if !title_slug.is_empty() && &title_slug == orig_slug {
+                            (Some(orig_url.clone()), "access_dependent")
+                        } else {
+                            (None, "missing")
+                        }
+                    } else {
+                        (None, "missing")
+                    }
+                }
             };
             let estimated_minutes = lesson.estimated_minutes.filter(|minutes| *minutes > 0);
             tx.execute(
@@ -1353,8 +1472,12 @@ pub fn import_coursera_curriculum(
     }
 
     tx.execute(
-        "UPDATE external_courses SET updated_at_utc = ?1 WHERE id = ?2",
-        params![&now, &input.course_id],
+        "UPDATE external_courses
+         SET curriculum_source_type = ?1,
+             curriculum_snapshot_version = COALESCE(?2, curriculum_snapshot_version),
+             updated_at_utc = ?3
+         WHERE id = ?4",
+        params![&source_type, &snapshot_version, &now, &input.course_id],
     )
     .map_err(|e| e.to_string())?;
 
@@ -1714,6 +1837,19 @@ pub fn upsert_coursera_lesson(
 
     let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
     let mut conn = store.open_conn()?;
+    let expected_course_key: String = conn
+        .query_row(
+            "SELECT normalized_course_key FROM external_courses WHERE id = ?1",
+            params![&input.course_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Coursera course not found.".to_string())?;
+    if let Some(ref clean) = external_url {
+        let require_item = matches!(effective_ver.as_str(), "user_confirmed" | "provider_verified");
+        validate_lesson_url_for_course(clean, &expected_course_key, require_item)?;
+    }
     let now = now_utc_iso();
     let tx = conn.transaction().map_err(|e| e.to_string())?;
 
@@ -3157,15 +3293,28 @@ pub fn set_coursera_course_access(
         return Err("Unsupported Coursera access status.".into());
     }
     let clean_label = sanitize_account_label(input.account_label)?;
+    let profile_id = clean_opt_text(input.browser_profile_id, 64).unwrap_or_else(|| "coursera_default".to_string());
+    let auth_method = match input.auth_method {
+        Some(ref m) => {
+            let norm = m.trim().to_ascii_lowercase();
+            if !VALID_AUTH_METHODS.contains(&norm.as_str()) {
+                return Err("Unsupported authentication method.".into());
+            }
+            Some(norm)
+        }
+        None => None,
+    };
+    let last_error = clean_opt_text(input.last_error, 240);
 
     let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
     let mut conn = store.open_conn()?;
     let now = now_utc_iso();
-    let confirmed_at = if matches!(access_status.as_str(), "user_confirmed" | "provider_verified") {
-        Some(now.clone())
-    } else {
-        None
-    };
+    let is_confirmed = matches!(access_status.as_str(), "user_confirmed" | "provider_verified");
+    let clears_confirmation = matches!(
+        access_status.as_str(),
+        "unknown" | "sign_in_required" | "expired" | "unavailable"
+    );
+    let confirmed_at = if is_confirmed { Some(now.clone()) } else { None };
 
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let course_exists: i64 = tx
@@ -3179,21 +3328,101 @@ pub fn set_coursera_course_access(
         return Err("Coursera course not found.".into());
     }
 
+    let profile_auth_state = match access_status.as_str() {
+        "user_confirmed" | "provider_verified" | "access_check_required" => "authenticated",
+        "signing_in" => "signing_in",
+        "sign_in_required" => "sign_in_required",
+        "expired" => "expired",
+        "external_browser_required" => "external_browser_required",
+        "connection_error" => "connection_error",
+        _ => "unknown",
+    };
+
+    tx.execute(
+        "INSERT INTO coursera_browser_profiles (
+            profile_id, account_label, auth_state, last_auth_check_utc, updated_at_utc
+         ) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(profile_id) DO UPDATE SET
+            account_label = COALESCE(excluded.account_label, coursera_browser_profiles.account_label),
+            auth_state = excluded.auth_state,
+            last_auth_check_utc = excluded.last_auth_check_utc,
+            updated_at_utc = excluded.updated_at_utc",
+        params![&profile_id, &clean_label, profile_auth_state, &now, &now],
+    )
+    .map_err(|e| e.to_string())?;
+
     tx.execute(
         "INSERT INTO coursera_course_access (
-            course_id, access_status, account_label, confirmed_at_utc, expires_at_utc, updated_at_utc
-         ) VALUES (?1, ?2, ?3, ?4, NULL, ?5)
+            course_id, access_status, browser_profile_id, account_label, auth_method, last_error,
+            confirmed_at_utc, expires_at_utc, updated_at_utc
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)
          ON CONFLICT(course_id) DO UPDATE SET
             access_status = excluded.access_status,
-            account_label = COALESCE(excluded.account_label, coursera_course_access.account_label),
-            confirmed_at_utc = COALESCE(excluded.confirmed_at_utc, coursera_course_access.confirmed_at_utc),
+            browser_profile_id = excluded.browser_profile_id,
+            account_label = CASE WHEN ?9 THEN excluded.account_label ELSE COALESCE(excluded.account_label, coursera_course_access.account_label) END,
+            auth_method = COALESCE(excluded.auth_method, coursera_course_access.auth_method),
+            last_error = excluded.last_error,
+            confirmed_at_utc = CASE WHEN ?9 THEN NULL ELSE COALESCE(excluded.confirmed_at_utc, coursera_course_access.confirmed_at_utc) END,
             updated_at_utc = excluded.updated_at_utc",
-        params![&input.course_id, &access_status, &clean_label, &confirmed_at, &now],
+        params![
+            &input.course_id,
+            &access_status,
+            &profile_id,
+            &clean_label,
+            &auth_method,
+            &last_error,
+            &confirmed_at,
+            &now,
+            clears_confirmation,
+        ],
     )
     .map_err(|e| e.to_string())?;
 
     tx.commit().map_err(|e| e.to_string())?;
     assemble_course_aggregate(&conn, &input.course_id)
+}
+
+pub fn switch_coursera_account(
+    store: &LearningStore,
+    input: SwitchCourseraAccountInput,
+) -> Result<usize, String> {
+    let profile_id = clean_opt_text(input.browser_profile_id, 64).unwrap_or_else(|| "coursera_default".to_string());
+    let new_label = sanitize_account_label(input.new_account_label)?;
+    let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
+    let mut conn = store.open_conn()?;
+    let now = now_utc_iso();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+    tx.execute(
+        "INSERT INTO coursera_browser_profiles (
+            profile_id, account_label, auth_state, last_auth_check_utc, updated_at_utc
+         ) VALUES (?1, ?2, 'sign_in_required', ?3, ?3)
+         ON CONFLICT(profile_id) DO UPDATE SET
+            account_label = excluded.account_label,
+            auth_state = 'sign_in_required',
+            last_auth_check_utc = excluded.last_auth_check_utc,
+            updated_at_utc = excluded.updated_at_utc",
+        params![&profile_id, &new_label, &now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let invalidated = tx
+        .execute(
+            "UPDATE coursera_course_access
+             SET access_status = 'sign_in_required',
+                 account_label = ?1,
+                 confirmed_at_utc = NULL,
+                 expires_at_utc = NULL,
+                 last_error = NULL,
+                 updated_at_utc = ?2
+             WHERE browser_profile_id = ?3
+               AND access_status IN ('user_confirmed', 'provider_verified', 'access_check_required', 'signing_in', 'external_browser_required')",
+            params![&new_label, &now, &profile_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(invalidated)
 }
 
 pub fn update_coursera_lesson_url(
@@ -3204,14 +3433,28 @@ pub fn update_coursera_lesson_url(
     if !VALID_URL_VERIFICATION_STATES.contains(&ver.as_str()) {
         return Err("Unsupported lesson URL verification status.".into());
     }
+
+    let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
+    let conn = store.open_conn()?;
+    let expected_course_key: String = conn
+        .query_row(
+            "SELECT normalized_course_key FROM external_courses WHERE id = ?1",
+            params![&input.course_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Coursera course not found.".to_string())?;
+
+    let require_item_path = matches!(ver.as_str(), "user_confirmed" | "provider_verified");
     let normalized_url = match input.external_url {
-        Some(ref raw) if !raw.trim().is_empty() => Some(validate_and_normalize_coursera_url(raw, false)?.0),
+        Some(ref raw) if !raw.trim().is_empty() => {
+            Some(validate_lesson_url_for_course(raw, &expected_course_key, require_item_path)?)
+        }
         _ => None,
     };
     let effective_ver = if normalized_url.is_none() { "missing".to_string() } else { ver };
 
-    let _guard = store.lock.lock().map_err(|_| "Storage lock poisoned")?;
-    let conn = store.open_conn()?;
     let now = now_utc_iso();
     let updated = conn
         .execute(
@@ -3315,6 +3558,8 @@ mod tests {
             ImportCourseraCurriculumInput {
                 course_id: created.id.clone(),
                 replace_existing: true,
+                source_type: None,
+                snapshot_version: None,
                 modules: vec![
                     InitialCourseraModuleInput {
                         title: "Module 1 · Foundations".into(),
@@ -3369,6 +3614,8 @@ mod tests {
             ImportCourseraCurriculumInput {
                 course_id: created.id.clone(),
                 replace_existing: true,
+                source_type: None,
+                snapshot_version: None,
                 modules: vec![InitialCourseraModuleInput {
                     title: "Replacement".into(),
                     lessons: vec![],
@@ -3382,6 +3629,8 @@ mod tests {
             ImportCourseraCurriculumInput {
                 course_id: created.id.clone(),
                 replace_existing: false,
+                source_type: None,
+                snapshot_version: None,
                 modules: vec![InitialCourseraModuleInput {
                     title: "Module 3 · Applied practice".into(),
                     lessons: vec![InitialCourseraLessonInput {
@@ -4405,12 +4654,18 @@ mod tests {
             course_id: c1.id.clone(),
             access_status: "user_confirmed".into(),
             account_label: Some("CAUTH=secretcookie".into()),
+            browser_profile_id: None,
+            auth_method: None,
+            last_error: None,
         }).is_err());
 
         let c1_acc = set_coursera_course_access(&store, SetCourseraCourseAccessInput {
             course_id: c1.id.clone(),
             access_status: "user_confirmed".into(),
             account_label: Some("Personal Coursera Plus".into()),
+            browser_profile_id: None,
+            auth_method: Some("email_password".into()),
+            last_error: None,
         }).unwrap();
         let c2_fresh = get_coursera_course(&store, &c2.id).unwrap();
         assert_eq!(c1_acc.access_status, "user_confirmed");
@@ -4681,6 +4936,150 @@ mod tests {
         ).is_err());
         let after_fail = get_coursera_course(&store, "extc_v12").unwrap();
         assert_eq!(after_fail.sessions.len(), 3, "Failed schedule confirm must roll back cleanly");
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn phase04_access_lifecycle_account_switching_and_lesson_url_resolution() {
+        let dir = temp_vault_dir("phase04_auth_url");
+        let store = LearningStore::new(&dir);
+
+        let c1 = create_coursera_course(
+            &store,
+            CreateCourseraCourseInput {
+                url: "https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai".into(),
+                original_url: None,
+                title: "Agentic AI".into(),
+                instructor: Some("Andrew Ng".into()),
+                description: None,
+                estimated_total_minutes: Some(120),
+                daily_minutes: Some(30),
+                preferred_time_local: Some("19:00".into()),
+                selected_weekdays: Some(vec![1, 2, 3, 4, 5]),
+                start_date_local: Some("2026-12-16".into()),
+                deadline_date_local: None,
+                timezone_id: Some("Asia/Karachi".into()),
+                initial_modules: None,
+            },
+        ).unwrap();
+        let c2 = create_coursera_course(
+            &store,
+            CreateCourseraCourseInput {
+                url: "https://www.coursera.org/learn/machine-learning".into(),
+                original_url: None,
+                title: "Machine Learning".into(),
+                instructor: None,
+                description: None,
+                estimated_total_minutes: Some(60),
+                daily_minutes: Some(30),
+                preferred_time_local: None,
+                selected_weekdays: None,
+                start_date_local: None,
+                deadline_date_local: None,
+                timezone_id: None,
+                initial_modules: None,
+            },
+        ).unwrap();
+
+        let c1_imp = import_coursera_curriculum(
+            &store,
+            ImportCourseraCurriculumInput {
+                course_id: c1.id.clone(),
+                replace_existing: false,
+                source_type: Some("snapshot".into()),
+                snapshot_version: Some("2026-12-15".into()),
+                modules: vec![InitialCourseraModuleInput {
+                    title: "Module 1".into(),
+                    lessons: vec![
+                        InitialCourseraLessonInput {
+                            title: "Welcome!".into(),
+                            lesson_type: "video".into(),
+                            estimated_minutes: Some(2),
+                            external_url: None,
+                        },
+                        InitialCourseraLessonInput {
+                            title: "What is agentic AI?".into(),
+                            lesson_type: "video".into(),
+                            estimated_minutes: Some(5),
+                            external_url: None,
+                        },
+                    ],
+                }],
+            },
+        ).unwrap();
+        assert_eq!(c1_imp.curriculum_source_type, "snapshot");
+        assert_eq!(c1_imp.curriculum_snapshot_version.as_deref(), Some("2026-12-15"));
+        let welcome_lesson = &c1_imp.modules[0].lessons[0];
+        let matched_lesson = &c1_imp.modules[0].lessons[1];
+        assert!(welcome_lesson.external_url.is_none());
+        assert_eq!(welcome_lesson.url_verification_status, "missing");
+        assert_eq!(
+            matched_lesson.external_url.as_deref(),
+            Some("https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai")
+        );
+        assert_eq!(matched_lesson.url_verification_status, "access_dependent");
+
+        assert!(update_coursera_lesson_url(&store, UpdateCourseraLessonUrlInput {
+            course_id: c1.id.clone(),
+            lesson_id: welcome_lesson.id.clone(),
+            external_url: Some("https://www.coursera.org/learn/machine-learning/lecture/abc/intro".into()),
+            url_verification_status: "user_confirmed".into(),
+        }).is_err(), "Cross-course URL must be rejected");
+
+        assert!(update_coursera_lesson_url(&store, UpdateCourseraLessonUrlInput {
+            course_id: c1.id.clone(),
+            lesson_id: welcome_lesson.id.clone(),
+            external_url: Some("https://www.coursera.org/learn/dlai-agentic-ai".into()),
+            url_verification_status: "user_confirmed".into(),
+        }).is_err(), "Course home root must not be captured as direct lesson URL");
+
+        let captured = update_coursera_lesson_url(&store, UpdateCourseraLessonUrlInput {
+            course_id: c1.id.clone(),
+            lesson_id: welcome_lesson.id.clone(),
+            external_url: Some("https://www.coursera.org/learn/dlai-agentic-ai/lecture/xyz12/welcome".into()),
+            url_verification_status: "user_confirmed".into(),
+        }).unwrap();
+        assert_eq!(captured.modules[0].lessons[0].url_verification_status, "user_confirmed");
+
+        set_coursera_course_access(&store, SetCourseraCourseAccessInput {
+            course_id: c1.id.clone(),
+            access_status: "signing_in".into(),
+            account_label: Some("Learner A".into()),
+            browser_profile_id: Some("coursera_default".into()),
+            auth_method: Some("email_password".into()),
+            last_error: None,
+        }).unwrap();
+        set_coursera_course_access(&store, SetCourseraCourseAccessInput {
+            course_id: c1.id.clone(),
+            access_status: "user_confirmed".into(),
+            account_label: Some("Learner A".into()),
+            browser_profile_id: Some("coursera_default".into()),
+            auth_method: Some("email_password".into()),
+            last_error: None,
+        }).unwrap();
+        set_coursera_course_access(&store, SetCourseraCourseAccessInput {
+            course_id: c2.id.clone(),
+            access_status: "external_browser_required".into(),
+            account_label: Some("Learner A".into()),
+            browser_profile_id: Some("coursera_default".into()),
+            auth_method: Some("external_browser".into()),
+            last_error: Some("Google OAuth requires external browser".into()),
+        }).unwrap();
+
+        let invalidated = switch_coursera_account(&store, SwitchCourseraAccountInput {
+            browser_profile_id: Some("coursera_default".into()),
+            new_account_label: Some("Learner B".into()),
+        }).unwrap();
+        assert_eq!(invalidated, 2, "Switching account must invalidate both course confirmations");
+
+        let c1_after = get_coursera_course(&store, &c1.id).unwrap();
+        let c2_after = get_coursera_course(&store, &c2.id).unwrap();
+        assert_eq!(c1_after.access_status, "sign_in_required");
+        assert_eq!(c1_after.access_account_label.as_deref(), Some("Learner B"));
+        assert!(c1_after.access_confirmed_at_utc.is_none());
+        assert_eq!(c2_after.access_status, "sign_in_required");
 
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);

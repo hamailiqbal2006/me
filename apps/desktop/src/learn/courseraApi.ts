@@ -1,8 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   CourseraAccessStatus,
+  CourseraAuthMethod,
+  CourseraBrowserStateDto,
   CourseraCourseAggregateDto,
   CourseraCourseStatus,
+  CourseraCurriculumSourceType,
   CourseraLessonProgressStatus,
   CourseraLessonType,
   CourseraRecoveryOutcomeDto,
@@ -97,6 +100,8 @@ export const createCourseraCourse = (input: CreateCourseraCoursePayload) =>
 export interface ImportCourseraCurriculumPayload {
   courseId: string;
   replaceExisting: boolean;
+  sourceType?: CourseraCurriculumSourceType | null;
+  snapshotVersion?: string | null;
   modules: NonNullable<CreateCourseraCoursePayload['initialModules']>;
 }
 
@@ -236,7 +241,44 @@ export const setCourseraCourseAccess = (input: {
   courseId: string;
   accessStatus: CourseraAccessStatus;
   accountLabel?: string | null;
+  browserProfileId?: string | null;
+  authMethod?: CourseraAuthMethod | null;
+  lastError?: string | null;
 }) => invoke<CourseraCourseAggregateDto>('set_coursera_course_access', { input });
+
+export const switchCourseraAccount = (input: {
+  browserProfileId?: string | null;
+  newAccountLabel?: string | null;
+}) => invoke<number>('switch_coursera_account', { input });
+
+export interface CourseraBrowserBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  visible: boolean;
+}
+
+export const openOrNavigateCourseraWebview = (
+  url: string,
+  bounds: CourseraBrowserBounds,
+  forceNavigate = false
+) => invoke<CourseraBrowserStateDto>('open_or_navigate_coursera_webview', { url, bounds, forceNavigate });
+
+export const setCourseraWebviewBounds = (bounds: CourseraBrowserBounds) =>
+  invoke<CourseraBrowserStateDto>('set_coursera_webview_bounds', { bounds });
+
+export const getCourseraWebviewState = () =>
+  invoke<CourseraBrowserStateDto>('get_coursera_webview_state');
+
+export const captureCurrentCourseraLessonUrl = (input: {
+  courseId: string;
+  lessonId: string;
+  fallbackUrl?: string | null;
+}) => invoke<CourseraCourseAggregateDto>('capture_current_coursera_lesson_url', input);
+
+export const closeCourseraWebview = () =>
+  invoke<void>('close_coursera_webview');
 
 export const updateCourseraLessonUrl = (input: {
   courseId: string;

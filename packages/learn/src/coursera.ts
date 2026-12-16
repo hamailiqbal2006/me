@@ -1,6 +1,12 @@
 import type {
+  CourseraAccessStatus,
+  CourseraCapabilityItem,
   CourseraCourseAggregateDto,
+  CourseraCurriculumSourceType,
   CourseraDailyProgressSummary,
+  CourseraLessonDto,
+  CourseraLessonResolution,
+  CourseraLessonUrlStats,
   CourseraModuleDto,
   CourseraProgressMetrics,
   CourseraScheduleConflictItem,
@@ -1069,4 +1075,339 @@ export function suggestCourseraRecoverySlots(
     }
   }
   return candidates;
+}
+
+export function slugifyTitleForMatch(title: string): string {
+  return title
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function isCourseraAccessGranted(status: CourseraAccessStatus): boolean {
+  return (
+    status === 'user_confirmed' ||
+    status === 'provider_verified' ||
+    status === 'external_browser_required'
+  );
+}
+
+export function doesCourseraAccessRequireAuth(status: CourseraAccessStatus): boolean {
+  return (
+    status === 'unknown' ||
+    status === 'sign_in_required' ||
+    status === 'signing_in' ||
+    status === 'access_check_required' ||
+    status === 'expired' ||
+    status === 'unavailable' ||
+    status === 'connection_error'
+  );
+}
+
+export function getCourseraAccessStateLabel(status: CourseraAccessStatus): string {
+  switch (status) {
+    case 'unknown':
+      return 'Sign-in needed';
+    case 'sign_in_required':
+      return 'Sign-in required';
+    case 'signing_in':
+      return 'Signing in';
+    case 'access_check_required':
+      return 'Check My Learning';
+    case 'user_confirmed':
+      return 'Access confirmed';
+    case 'provider_verified':
+      return 'Provider verified';
+    case 'expired':
+      return 'Session expired';
+    case 'unavailable':
+      return 'Access unavailable';
+    case 'external_browser_required':
+      return 'External browser mode';
+    case 'connection_error':
+      return 'Connection error';
+    default:
+      return 'Sign-in needed';
+  }
+}
+
+export function validateCourseraLessonCandidateUrl(
+  course: Pick<CourseraCourseAggregateDto, 'normalizedCourseKey'>,
+  rawUrl: string,
+  options: { requireLessonPath?: boolean } = {}
+): { valid: true; normalizedUrl: string } | { valid: false; reason: string } {
+  const full = validateCourseraUrl(rawUrl, { requireCoursePath: false });
+  if (!full.valid) {
+    return { valid: false, reason: full.reason };
+  }
+  const home = validateCourseraUrl(rawUrl, { requireCoursePath: true });
+  if (!home.valid) {
+    return { valid: false, reason: home.reason };
+  }
+  if (home.normalizedCourseKey !== course.normalizedCourseKey) {
+    return { valid: false, reason: 'This Coursera link belongs to a different course.' };
+  }
+  const lower = full.canonicalUrl.toLowerCase();
+  if (lower.includes('action=enroll') || lower.includes('authmode=')) {
+    return { valid: false, reason: 'Sign-in and enrollment pages cannot be saved as lesson URLs.' };
+  }
+  const requireLessonPath = options.requireLessonPath ?? true;
+  if (requireLessonPath && full.canonicalUrl === home.canonicalUrl) {
+    return {
+      valid: false,
+      reason: 'Navigate inside a specific lecture, reading, quiz, or lab before saving its link.',
+    };
+  }
+  return { valid: true, normalizedUrl: full.canonicalUrl };
+}
+
+export function resolveCourseraLessonUrl(params: {
+  readonly course: Pick<
+    CourseraCourseAggregateDto,
+    'canonicalUrl' | 'entryUrl' | 'originalUserUrl' | 'normalizedCourseKey'
+  >;
+  readonly lesson: Pick<
+    CourseraLessonDto,
+    'id' | 'title' | 'externalUrl' | 'urlVerificationStatus'
+  >;
+  readonly authorizedProviderUrl?: string | null;
+}): CourseraLessonResolution {
+  const { course, lesson, authorizedProviderUrl } = params;
+  const fallbackCourseUrl = course.entryUrl ?? course.canonicalUrl;
+
+  if (
+    lesson.externalUrl &&
+    (lesson.urlVerificationStatus === 'user_confirmed' || lesson.urlVerificationStatus === 'provider_verified')
+  ) {
+    const check = validateCourseraLessonCandidateUrl(course, lesson.externalUrl, { requireLessonPath: true });
+    if (check.valid) {
+      return {
+        lessonId: lesson.id,
+        targetUrl: check.normalizedUrl,
+        resolutionKind: 'direct_confirmed',
+        verificationStatus: lesson.urlVerificationStatus,
+        requiresLearnerConfirmation: false,
+        matchedFromOriginalUrl: false,
+      };
+    }
+  }
+
+  if (authorizedProviderUrl) {
+    const providerCheck = validateCourseraLessonCandidateUrl(course, authorizedProviderUrl, {
+      requireLessonPath: true,
+    });
+    if (providerCheck.valid) {
+      return {
+        lessonId: lesson.id,
+        targetUrl: providerCheck.normalizedUrl,
+        resolutionKind: 'direct_confirmed',
+        verificationStatus: 'provider_verified',
+        requiresLearnerConfirmation: false,
+        matchedFromOriginalUrl: false,
+      };
+    }
+  }
+
+  if (
+    lesson.externalUrl &&
+    (lesson.urlVerificationStatus === 'access_dependent' || lesson.urlVerificationStatus === 'unverified')
+  ) {
+    const candidateCheck = validateCourseraLessonCandidateUrl(course, lesson.externalUrl, {
+      requireLessonPath: false,
+    });
+    if (candidateCheck.valid) {
+      return {
+        lessonId: lesson.id,
+        targetUrl: candidateCheck.normalizedUrl,
+        resolutionKind: 'candidate_access_dependent',
+        verificationStatus: lesson.urlVerificationStatus,
+        requiresLearnerConfirmation: true,
+        matchedFromOriginalUrl: false,
+      };
+    }
+  }
+
+  // Only associate the original pasted URL to a lesson when its lecture slug matches
+  // this specific lesson title—never clone one lecture link across unrelated activities.
+  if (course.originalUserUrl) {
+    const origCheck = validateCourseraLessonCandidateUrl(course, course.originalUserUrl, {
+      requireLessonPath: true,
+    });
+    if (origCheck.valid) {
+      const cleanPath = origCheck.normalizedUrl.split('?')[0] ?? origCheck.normalizedUrl;
+      const lastSeg = cleanPath.replace(/\/+$/, '').split('/').pop() ?? '';
+      const urlSlug = slugifyTitleForMatch(lastSeg);
+      const lessonSlug = slugifyTitleForMatch(lesson.title);
+      if (urlSlug && lessonSlug && urlSlug === lessonSlug) {
+        return {
+          lessonId: lesson.id,
+          targetUrl: origCheck.normalizedUrl,
+          resolutionKind: 'candidate_access_dependent',
+          verificationStatus: 'access_dependent',
+          requiresLearnerConfirmation: true,
+          matchedFromOriginalUrl: true,
+        };
+      }
+    }
+  }
+
+  return {
+    lessonId: lesson.id,
+    targetUrl: fallbackCourseUrl,
+    resolutionKind: 'navigation_required',
+    verificationStatus: lesson.urlVerificationStatus,
+    requiresLearnerConfirmation: true,
+    matchedFromOriginalUrl: false,
+  };
+}
+
+export function summarizeCourseLessonUrls(
+  course: Pick<CourseraCourseAggregateDto, 'modules'>
+): CourseraLessonUrlStats {
+  let verifiedCount = 0;
+  let accessDependentCount = 0;
+  let unverifiedCount = 0;
+  let missingCount = 0;
+  let invalidCount = 0;
+  let totalCount = 0;
+
+  for (const mod of course.modules) {
+    for (const lesson of mod.lessons) {
+      totalCount += 1;
+      switch (lesson.urlVerificationStatus) {
+        case 'user_confirmed':
+        case 'provider_verified':
+          verifiedCount += 1;
+          break;
+        case 'access_dependent':
+          accessDependentCount += 1;
+          break;
+        case 'unverified':
+          unverifiedCount += 1;
+          break;
+        case 'invalid':
+          invalidCount += 1;
+          break;
+        case 'missing':
+        default:
+          missingCount += 1;
+          break;
+      }
+    }
+  }
+
+  return {
+    verifiedCount,
+    accessDependentCount,
+    unverifiedCount,
+    missingCount,
+    invalidCount,
+    unresolvedCount: totalCount - verifiedCount,
+    totalCount,
+  };
+}
+
+export function getCourseraCapabilityMatrix(): readonly CourseraCapabilityItem[] {
+  return [
+    {
+      id: 'individual_email_auth',
+      label: 'Coursera email/password sign-in inside persistent ME browser',
+      level: 'limited',
+      note: 'Supported inside isolated WebView2 profile unless anti-bot verification or an external IdP blocks embedded login.',
+    },
+    {
+      id: 'google_oauth_embedded',
+      label: 'Google Sign-In inside embedded WebView2',
+      level: 'unsupported',
+      note: 'Blocked by Google OAuth embedded-browser policy (403 disallowed_useragent); ME redirects to the external system browser.',
+    },
+    {
+      id: 'organization_rest_api',
+      label: 'Authorized Coursera REST Catalog / Enrollment APIs',
+      level: 'requires_authorization',
+      note: 'Coursera REST APIs require an enterprise/campus organization credential; personal and Coursera Plus accounts do not issue developer keys.',
+    },
+    {
+      id: 'curriculum_retrieval',
+      label: 'Curriculum structure loading',
+      level: 'limited',
+      note: 'Uses versioned course snapshots where available plus learner CSV/JSON or manual outlines.',
+    },
+    {
+      id: 'lesson_url_resolution',
+      label: 'Direct individual lesson URL resolution',
+      level: 'limited',
+      note: 'Unauthenticated lecture requests may return 404; ME resolves saved links and supports learner-directed URL capture after sign-in.',
+    },
+    {
+      id: 'persistent_browser_session',
+      label: 'Persistent Coursera browser session inside ME',
+      level: 'supported',
+      note: 'Dedicated persistent WebView2 profile reused across lessons without full teardown.',
+    },
+    {
+      id: 'official_progress_sync',
+      label: 'Automatic Coursera playback & gradebook completion sync',
+      level: 'unsupported',
+      note: 'Coursera tracks official course completion internally; ME tracks study sessions via Rust timer and learner-confirmed lesson completion.',
+    },
+  ];
+}
+
+export function getCourseraCurriculumProviderInfo(params: {
+  readonly sourceType?: CourseraCurriculumSourceType | null;
+  readonly snapshotVersion?: string | null;
+  readonly totalLessonsCount: number;
+}): {
+  readonly sourceType: CourseraCurriculumSourceType;
+  readonly label: string;
+  readonly description: string;
+} {
+  const effectiveSource: CourseraCurriculumSourceType =
+    params.totalLessonsCount === 0
+      ? params.sourceType === 'unavailable'
+        ? 'unavailable'
+        : 'manual'
+      : params.sourceType ?? 'learner_import';
+
+  switch (effectiveSource) {
+    case 'authorized_api':
+      return {
+        sourceType: 'authorized_api',
+        label: 'Authorized API',
+        description: 'Synchronized through an organization-authorized Coursera integration.',
+      };
+    case 'snapshot':
+      return {
+        sourceType: 'snapshot',
+        label: params.snapshotVersion ? `Verified snapshot (${params.snapshotVersion})` : 'Verified snapshot',
+        description: 'Versioned static syllabus snapshot (not a live Coursera API sync).',
+      };
+    case 'learner_import':
+      return {
+        sourceType: 'learner_import',
+        label: 'Learner outline import',
+        description: 'Course outline structured from learner-supplied file or manual entries.',
+      };
+    case 'partial':
+      return {
+        sourceType: 'partial',
+        label: 'Partial curriculum',
+        description: 'Only part of the course outline has been added so far.',
+      };
+    case 'unavailable':
+      return {
+        sourceType: 'unavailable',
+        label: 'Provider unavailable',
+        description: 'Automatic catalog retrieval requires organization credentials unavailable to personal accounts.',
+      };
+    case 'manual':
+    default:
+      return {
+        sourceType: 'manual',
+        label: 'Custom outline',
+        description: 'No automatic catalog provider exists for personal Coursera accounts; build modules manually or import JSON/CSV.',
+      };
+  }
 }

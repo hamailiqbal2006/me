@@ -88,10 +88,68 @@ export interface CourseraTodayStateSummary {
 export type CourseraAccessStatus =
   | 'unknown'
   | 'sign_in_required'
+  | 'signing_in'
+  | 'access_check_required'
   | 'user_confirmed'
   | 'provider_verified'
   | 'expired'
+  | 'unavailable'
+  | 'external_browser_required'
+  | 'connection_error';
+
+export type CourseraAuthMethod = 'email_password' | 'external_browser' | 'provider_oauth';
+
+export type CourseraCurriculumSourceType =
+  | 'authorized_api'
+  | 'snapshot'
+  | 'learner_import'
+  | 'manual'
+  | 'partial'
   | 'unavailable';
+
+export type CourseraCapabilitySupportLevel =
+  | 'supported'
+  | 'limited'
+  | 'requires_authorization'
+  | 'unsupported'
+  | 'unverified';
+
+export interface CourseraCapabilityItem {
+  readonly id: string;
+  readonly label: string;
+  readonly level: CourseraCapabilitySupportLevel;
+  readonly note: string;
+}
+
+export interface CourseraBrowserStateDto {
+  readonly exists: boolean;
+  readonly visible: boolean;
+  readonly profileId: string;
+  readonly currentUrl: string | null;
+  readonly lastEventReason: string | null;
+  readonly lastError: string | null;
+  readonly externalFallbackRecommended: boolean;
+  readonly profileDirectory: string;
+}
+
+export interface CourseraLessonResolution {
+  readonly lessonId: string;
+  readonly targetUrl: string;
+  readonly resolutionKind: 'direct_confirmed' | 'candidate_access_dependent' | 'navigation_required';
+  readonly verificationStatus: CourseraUrlVerificationStatus;
+  readonly requiresLearnerConfirmation: boolean;
+  readonly matchedFromOriginalUrl: boolean;
+}
+
+export interface CourseraLessonUrlStats {
+  readonly verifiedCount: number;
+  readonly accessDependentCount: number;
+  readonly unverifiedCount: number;
+  readonly missingCount: number;
+  readonly invalidCount: number;
+  readonly unresolvedCount: number;
+  readonly totalCount: number;
+}
 
 export interface CourseraSessionAllocationDto {
   readonly id: string;
@@ -177,9 +235,14 @@ export interface CourseraCourseAggregateDto {
   readonly estimatedTotalMinutes: number | null;
   readonly status: CourseraCourseStatus;
   readonly accessStatus: CourseraAccessStatus;
+  readonly accessBrowserProfileId?: string;
   readonly accessAccountLabel: string | null;
+  readonly accessAuthMethod?: CourseraAuthMethod | null;
+  readonly accessLastError?: string | null;
   readonly accessConfirmedAtUtc: UtcIsoString | null;
   readonly accessExpiresAtUtc: UtcIsoString | null;
+  readonly curriculumSourceType?: CourseraCurriculumSourceType;
+  readonly curriculumSnapshotVersion?: string | null;
   readonly dailyMinutes: number;
   readonly weekdayMinutes?: Readonly<Record<string, number>>;
   readonly preferredTimeLocal: string;

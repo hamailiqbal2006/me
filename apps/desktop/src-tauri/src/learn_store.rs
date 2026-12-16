@@ -4954,7 +4954,7 @@ pub(crate) mod tests {
         let max_ver: i64 = verify_conn
             .query_row("SELECT MAX(version) FROM schema_migrations;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(max_ver, 13);
+        assert_eq!(max_ver, 14);
         let cat_count: i64 = verify_conn
             .query_row("SELECT COUNT(*) FROM link_categories;", [], |r| r.get(0))
             .unwrap();

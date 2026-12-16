@@ -737,4 +737,171 @@ describe('Coursera Companion domain engine', () => {
     assert.equal(epochSecToLocalTime(postDst, 'America/New_York'), '19:00');
     assert.equal(postDst - preDst, 47 * 3600);
   });
+
+  it('resolves lesson URLs strictly without fabricating or cross-contaminating courses', async () => {
+    const mod = await import('../src/coursera.ts');
+    const course = {
+      canonicalUrl: 'https://www.coursera.org/learn/dlai-agentic-ai',
+      entryUrl: null,
+      originalUserUrl: 'https://www.coursera.org/learn/dlai-agentic-ai/lecture/q9A5l/what-is-agentic-ai',
+      normalizedCourseKey: 'coursera:/learn/dlai-agentic-ai',
+    };
+
+    // Original pasted lecture q9A5l associates strictly with slug-matched lesson only as access_dependent
+    const matchedRes = mod.resolveCourseraLessonUrl({
+      course,
+      lesson: { id: 'l2', title: 'What is agentic AI?', externalUrl: null, urlVerificationStatus: 'missing' },
+    });
+    assert.equal(matchedRes.resolutionKind, 'candidate_access_dependent');
+    assert.equal(matchedRes.verificationStatus, 'access_dependent');
+    assert.equal(matchedRes.matchedFromOriginalUrl, true);
+    assert.equal(matchedRes.targetUrl, course.originalUserUrl);
+
+    // Unrelated lesson never steals q9A5l
+    const otherRes = mod.resolveCourseraLessonUrl({
+      course,
+      lesson: { id: 'l1', title: 'Welcome!', externalUrl: null, urlVerificationStatus: 'missing' },
+    });
+    assert.equal(otherRes.resolutionKind, 'navigation_required');
+    assert.equal(otherRes.matchedFromOriginalUrl, false);
+    assert.equal(otherRes.targetUrl, course.canonicalUrl);
+
+    // User-confirmed lesson URL resolves directly
+    const confirmedRes = mod.resolveCourseraLessonUrl({
+      course,
+      lesson: {
+        id: 'l1',
+        title: 'Welcome!',
+        externalUrl: 'https://www.coursera.org/learn/dlai-agentic-ai/lecture/abc12/welcome',
+        urlVerificationStatus: 'user_confirmed',
+      },
+    });
+    assert.equal(confirmedRes.resolutionKind, 'direct_confirmed');
+    assert.equal(confirmedRes.requiresLearnerConfirmation, false);
+
+    // Cross-course, login, and generic course-home URLs are rejected for direct capture
+    const crossCheck = mod.validateCourseraLessonCandidateUrl(
+      course,
+      'https://www.coursera.org/learn/machine-learning/lecture/xyz/intro'
+    );
+    assert.equal(crossCheck.valid, false);
+    const rootCheck = mod.validateCourseraLessonCandidateUrl(
+      course,
+      'https://www.coursera.org/learn/dlai-agentic-ai',
+      { requireLessonPath: true }
+    );
+    assert.equal(rootCheck.valid, false);
+
+    // Capability matrix truthfully flags Google embedded auth & organization REST APIs
+    const caps = mod.getCourseraCapabilityMatrix();
+    const googleCap = caps.find((c) => c.id === 'google_oauth_embedded');
+    const orgApiCap = caps.find((c) => c.id === 'organization_rest_api');
+    assert.equal(googleCap?.level, 'unsupported');
+    assert.equal(orgApiCap?.level, 'requires_authorization');
+
+    // URL stats summary matches verified vs unresolved lessons
+    const stats = mod.summarizeCourseLessonUrls({
+      modules: [
+        {
+          id: 'm1',
+          courseId: 'c1',
+          orderIndex: 0,
+          title: 'M1',
+          lessons: [
+            {
+              id: 'l1', courseId: 'c1', moduleId: 'm1', orderIndex: 0, title: 'Welcome!', lessonType: 'video',
+              estimatedMinutes: 2, externalUrl: 'https://www.coursera.org/learn/dlai-agentic-ai/lecture/abc12/welcome',
+              urlVerificationStatus: 'user_confirmed', progressStatus: 'not_started', completedAtUtc: null,
+              actualStudyMinutes: null, loggedStudySeconds: 0, scheduledDateLocal: null, scheduledStartSec: null,
+            },
+            {
+              id: 'l2', courseId: 'c1', moduleId: 'm1', orderIndex: 1, title: 'What is agentic AI?', lessonType: 'video',
+              estimatedMinutes: 5, externalUrl: course.originalUserUrl,
+              urlVerificationStatus: 'access_dependent', progressStatus: 'not_started', completedAtUtc: null,
+              actualStudyMinutes: null, loggedStudySeconds: 0, scheduledDateLocal: null, scheduledStartSec: null,
+            },
+            {
+              id: 'l3', courseId: 'c1', moduleId: 'm1', orderIndex: 2, title: 'Next', lessonType: 'video',
+              estimatedMinutes: 5, externalUrl: null,
+              urlVerificationStatus: 'missing', progressStatus: 'not_started', completedAtUtc: null,
+              actualStudyMinutes: null, loggedStudySeconds: 0, scheduledDateLocal: null, scheduledStartSec: null,
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(stats.verifiedCount, 1);
+    assert.equal(stats.accessDependentCount, 1);
+    assert.equal(stats.missingCount, 1);
+    assert.equal(stats.unresolvedCount, 2);
+  });
+
+  it('aggregates multiple partial sessions toward one daily target and handles midnight-crossing study windows', () => {
+    const today = '2026-12-16';
+    const partialSessions: CourseraStudySessionDto[] = [
+      {
+        id: 'p1',
+        courseId: 'c1',
+        planBlockId: null,
+        sessionNumber: 1,
+        lessonIds: ['l1'],
+        lessonTitles: ['Lesson 1'],
+        allocations: [],
+        scheduledStartSec: localDateTimeToEpochSec(today, '09:00', 'Asia/Karachi'),
+        scheduledEndSec: localDateTimeToEpochSec(today, '09:30', 'Asia/Karachi'),
+        scheduledDateLocal: today,
+        timezoneId: 'Asia/Karachi',
+        durationMinutes: 30,
+        plannedDurationMinutes: 30,
+        actualElapsedSeconds: 700,
+        status: 'partial',
+        targetAchieved: false,
+        targetOutcome: 'partial',
+        isOverdue: false,
+        startedAtUtc: '2026-12-16T04:00:00Z',
+        lastCheckpointAtUtc: '2026-12-16T04:11:40Z',
+        finishedAtUtc: '2026-12-16T04:11:40Z',
+        version: 2,
+      },
+      {
+        id: 'p2',
+        courseId: 'c1',
+        planBlockId: null,
+        sessionNumber: 2,
+        lessonIds: ['l1'],
+        lessonTitles: ['Lesson 1'],
+        allocations: [],
+        scheduledStartSec: localDateTimeToEpochSec(today, '23:45', 'Asia/Karachi'),
+        scheduledEndSec: localDateTimeToEpochSec(today, '23:45', 'Asia/Karachi') + 1800,
+        scheduledDateLocal: today,
+        timezoneId: 'Asia/Karachi',
+        durationMinutes: 30,
+        plannedDurationMinutes: 30,
+        actualElapsedSeconds: 1150,
+        status: 'partial',
+        targetAchieved: false,
+        targetOutcome: 'partial',
+        isOverdue: false,
+        startedAtUtc: '2026-12-16T18:45:00Z',
+        lastCheckpointAtUtc: '2026-12-16T19:04:10Z',
+        finishedAtUtc: '2026-12-16T19:04:10Z',
+        version: 2,
+      },
+    ];
+
+    const summary = calculateCourseraDailyProgress({
+      sessions: partialSessions,
+      todayDateLocal: today,
+      dailyMinutes: 30,
+      timezoneId: 'Asia/Karachi',
+    });
+    // Both partial sessions together reach 1850s > 1800s daily target while remaining on scheduledDateLocal = today
+    assert.equal(summary.eligibleSecondsToday, 1850);
+    assert.equal(summary.targetAchieved, true);
+    assert.equal(summary.exceededBySeconds, 50);
+
+    // Midnight-crossing session attributes cleanly to its scheduled local date rather than spilling next day
+    assert.equal(epochSecToLocalDate(partialSessions[1].scheduledStartSec, 'Asia/Karachi'), today);
+    assert.equal(epochSecToLocalDate(partialSessions[1].scheduledEndSec, 'Asia/Karachi'), '2026-12-17');
+  });
 });
