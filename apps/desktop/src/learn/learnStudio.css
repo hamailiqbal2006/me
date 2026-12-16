@@ -1166,3 +1166,9 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar, #roo
 .me-daily-goal-days button { padding:8px; border:1px solid var(--border-hairline); border-radius:8px; background:var(--surface-sunken); color:var(--ink-primary); font:inherit; }
 .me-daily-goal-days button[aria-pressed="true"] { border-color:var(--accent-learn); color:var(--accent-learn); }
 .me-daily-goal-form :is(button,input):focus-visible { outline:2px solid var(--accent-learn); outline-offset:2px; }
+
+.me-daily-goal-history { display:grid; gap:12px; }
+.me-daily-goal-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; }
+.me-daily-goal-week > div { min-width:0; display:grid; gap:6px; text-align:center; padding:10px 2px; border-radius:8px; background:var(--surface-sunken); }
+.me-daily-goal-week span { font-size:.75rem; color:var(--ink-secondary); }
+.me-daily-goal-week strong { font-size:.85rem; font-variant-numeric:tabular-nums; }
