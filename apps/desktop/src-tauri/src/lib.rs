@@ -1,4 +1,5 @@
 mod coursera_browser;
+mod coursera_daily_goals;
 mod coursera_store;
 mod coursera_timer;
 mod cs50_provider;
@@ -624,6 +625,11 @@ fn open_external_link(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn coursera_daily_goal(state: State<'_, AppLearningState>, course_id: String, date_local: String, reported_seconds: Option<i64>) -> Result<coursera_daily_goals::DailyGoal, String> {
+    coursera_daily_goals::get_goal(&state.store, &course_id, &date_local, reported_seconds)
+}
+
+#[tauri::command]
 fn list_coursera_courses(state: State<'_, AppLearningState>) -> Result<Vec<coursera_store::CourseraCourseAggregateDto>, String> {
     coursera_store::list_coursera_courses(&state.store)
 }
@@ -979,6 +985,7 @@ pub fn run() {
             delete_saved_link,
             refresh_link_icon,
             open_external_link,
+            coursera_daily_goal,
             list_coursera_courses,
             get_coursera_course,
             create_coursera_course,
