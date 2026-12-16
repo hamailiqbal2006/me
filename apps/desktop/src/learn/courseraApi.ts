@@ -297,6 +297,8 @@ export interface CourseraDailyGoal {
   reportedSeconds: number;
   estimatedSeconds: number;
   studiedSeconds: number;
+  hasSnapshot: boolean;
+  hasManualReport: boolean;
 }
 export const getCourseraDailyGoal = (courseId: string, dateLocal: string, timezoneId: string, reportedSeconds?: number) => {
   const next = new Date(dateLocal+'T00:00:00Z');
@@ -307,3 +309,12 @@ export const getCourseraDailyGoal = (courseId: string, dateLocal: string, timezo
   });
 };
 export const syncCourseraCompanion = () => invoke<{connected:boolean;imported:number}>('sync_coursera_companion');
+
+export const courseraDayBounds = (dateLocal: string, timezoneId: string) => {
+  const next = new Date(dateLocal+'T00:00:00Z');
+  next.setUTCDate(next.getUTCDate()+1);
+  return {dateLocal,dayStartSec:localDateTimeToEpochSec(dateLocal,'00:00',timezoneId),
+    dayEndSec:localDateTimeToEpochSec(next.toISOString().slice(0,10),'00:00',timezoneId)};
+};
+export const getCourseraGoalWindow = (courseId:string, dates:readonly string[], timezoneId:string) =>
+  invoke<CourseraDailyGoal[]>('coursera_goal_window',{courseId,days:dates.map(date=>courseraDayBounds(date,timezoneId))});
