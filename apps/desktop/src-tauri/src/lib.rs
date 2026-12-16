@@ -937,7 +937,12 @@ pub fn run() {
                 coursera_profile_dir,
             ));
             let local_ai = Arc::new(LocalAiManager::default());
-            let companion_dir = base_dir.join("coursera_companion");
+            // Keep custom development vaults isolated from the installed app's activity queue.
+            let companion_dir = if me_data_dir == base_dir.join("learning_vault") {
+                base_dir.join("coursera_companion")
+            } else {
+                me_data_dir.join("coursera_companion")
+            };
             app.manage(AppLearningState { store, local_ai, coursera_timer, coursera_browser, companion_dir });
             Ok(())
         })
