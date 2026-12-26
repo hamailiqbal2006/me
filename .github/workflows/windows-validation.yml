@@ -1,0 +1,46 @@
+name: Windows validation
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install JavaScript dependencies
+        run: npm ci
+      - name: Typecheck monorepo
+        run: npm run typecheck
+      - name: Frontend regression tests
+        run: |
+          npm run test:progression
+          npm run test:characters
+          npm run test:learn
+          npm run test:desktop
+      - name: Build desktop frontend
+        run: npm run desktop:build
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - name: Windows native and SQLCipher regression tests
+        run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
