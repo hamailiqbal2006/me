@@ -1,4 +1,5 @@
 mod cs50_provider;
+mod coursera_store;
 mod exam_store;
 mod learn_store;
 mod local_ai;
@@ -47,6 +48,31 @@ pub struct LearningStorageStatus {
     pub encrypted_cipher: String,
     pub api_key_configured: bool,
     pub db_initialized: bool,
+}
+
+#[tauri::command]
+fn list_coursera_plan(state: State<'_, AppLearningState>) -> Result<coursera_store::CourseraPlan,String> {
+    state.store.list_coursera_plan()
+}
+#[tauri::command]
+fn add_coursera_course(state: State<'_, AppLearningState>, url: String, title: String) -> Result<(),String> {
+    state.store.add_coursera_course(&url,&title)
+}
+#[tauri::command]
+fn save_coursera_block(state: State<'_, AppLearningState>, input: coursera_store::SaveCourseraBlockInput) -> Result<(),String> {
+    state.store.save_coursera_block(input)
+}
+#[tauri::command]
+fn complete_coursera_block(state: State<'_, AppLearningState>, id: i64, completed: bool) -> Result<(),String> {
+    state.store.complete_coursera_block(id, completed)
+}
+#[tauri::command]
+fn remove_coursera_block(state: State<'_, AppLearningState>, id: i64) -> Result<(),String> {
+    state.store.remove_coursera_block(id)
+}
+#[tauri::command]
+fn open_coursera_link(state: State<'_, AppLearningState>, url: String) -> Result<(),String> {
+    state.store.open_coursera_link(&url)
 }
 
 #[tauri::command]
@@ -571,6 +597,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            list_coursera_plan,
+            add_coursera_course,
+            save_coursera_block,
+            complete_coursera_block,
+            remove_coursera_block,
+            open_coursera_link,
             get_phase01_runtime_info,
             get_learning_storage_status,
             set_youtube_api_key,

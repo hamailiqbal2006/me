@@ -4802,7 +4802,7 @@ pub(crate) mod tests {
         let max_ver: i64 = verify_conn
             .query_row("SELECT MAX(version) FROM schema_migrations;", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(max_ver, 4);
+        assert_eq!(max_ver, 5);
         drop(verify_conn);
 
         let _ = fs::remove_dir_all(&dir);

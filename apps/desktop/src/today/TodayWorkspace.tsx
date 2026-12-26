@@ -15,6 +15,8 @@ import {
   toUserFriendlyError,
   type CompleteSessionOutcome,
 } from '../learn/learningApi';
+import { listCourseraPlan, openCourseraLink } from '../learn/courseraApi';
+import { isBlockToday, type CourseraBlock } from '../learn/courseraPlanner';
 import { MeIcon } from '../icons/MeIcon';
 import {
   AnimatedNumber,
@@ -151,6 +153,18 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const [ytApiKeyFeedback, setYtApiKeyFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const inTauri = isTauriRuntime();
+  const [courseraBlocks, setCourseraBlocks] = useState<CourseraBlock[]>([]);
+  const [courseraLoadError, setCourseraLoadError] = useState('');
+  useEffect(() => {
+    if (!inTauri || activeRoute !== 'today') return;
+    let cancelled = false;
+    const refresh = () => { void listCourseraPlan().then(plan => {
+      if (!cancelled) { setCourseraBlocks(plan.blocks); setCourseraLoadError(''); }
+    }).catch(error => { if (!cancelled) setCourseraLoadError(toUserFriendlyError(error)); }); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { cancelled = true; window.removeEventListener('focus', refresh); };
+  }, [inTauri, activeRoute]);
   const demoFeatured = mockTodayService.getFeaturedLearningSession();
   const featured = useMemo(() => {
     if (!inTauri) {
@@ -415,9 +429,11 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
   const todayLearningCompletedCount = (learningOverview?.todaySessions ?? []).filter(
     (s) => s.state === 'completed'
   ).length;
-  const totalCount = visibleTasks.length + todayLearningTotalCount;
+  const todayCourseraBlocks = courseraBlocks.filter(b => isBlockToday(b.startSec));
+  const totalCount = visibleTasks.length + todayLearningTotalCount + todayCourseraBlocks.length;
   const completedCount =
-    visibleTasks.filter((t) => t.status === 'completed').length + todayLearningCompletedCount;
+    visibleTasks.filter((t) => t.status === 'completed').length + todayLearningCompletedCount +
+    todayCourseraBlocks.filter(b => b.completedAtSec !== null).length;
   const completionRatio = totalCount > 0 ? completedCount / totalCount : 0;
   const allCompleted = totalCount > 0 && completedCount === totalCount;
 
@@ -1150,6 +1166,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                   </CollapsibleSurface>
 
                   {/* Unboxed Chronological Schedule List (Unified Local Time Sort) */}
+                  {courseraLoadError && <p role="alert" className="type-caption">Coursera schedule unavailable: {courseraLoadError}</p>}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     {(() => {
                       const parseClockMinutes = (hhmm: string): number => {
@@ -1158,6 +1175,7 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                         return h * 60 + m;
                       };
                       type MergedItem =
+                        | { kind: 'coursera'; sortMin: number; key: string; block: CourseraBlock }
                         | {
                             kind: 'learn';
                             sortMin: number;
@@ -1182,6 +1200,9 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                           ls,
                         });
                       }
+                      for (const block of todayCourseraBlocks) {
+                        combined.push({kind:'coursera',sortMin:parseClockMinutes(formatClock(new Date(block.startSec*1000).toISOString())),key:`coursera_${block.id}`,block});
+                      }
                       visibleTasks.forEach((task, idx) => {
                         const ev = events[idx];
                         const timeLabel = ev ? formatClock(ev.startUtc) : 'Today';
@@ -1196,6 +1217,16 @@ export const TodayWorkspace: React.FC<TodayWorkspaceProps> = ({
                       combined.sort((a, b) => a.sortMin - b.sortMin);
 
                       return combined.map((entry) => {
+                        if (entry.kind === 'coursera') {
+                          const b = entry.block;
+                          return <button key={entry.key} type="button"
+                            onClick={() => { void openCourseraLink(b.lessonUrl).catch(error => pushNotification('error', 'Could not open Coursera.', toUserFriendlyError(error), {durationMs:5000})); }}
+                            style={{display:'grid',gridTemplateColumns:'54px minmax(0, 1fr) auto',alignItems:'center',gap:12,padding:'11px 12px',borderRadius:'var(--radius-secondary)',background:'var(--notif-tint-cobalt)',border:'1px solid rgba(66, 99, 235, 0.28)',textAlign:'left',color:'var(--ink-primary)',cursor:'pointer'}}>
+                            <span className="type-timer" style={{fontSize:'0.8rem',color:'var(--accent-learn)'}}>{formatClock(new Date(b.startSec*1000).toISOString())}</span>
+                            <span style={{minWidth:0,overflowWrap:'anywhere'}}><strong>{b.title}</strong><span className="type-caption" style={{display:'block',color:'var(--ink-secondary)'}}>Coursera · {b.courseTitle} · {b.minutes} min · {b.completedAtSec !== null ? 'Self-reported complete' : 'Planned'}</span></span>
+                            <span className="type-caption">Open lesson</span>
+                          </button>;
+                        }
                         if (entry.kind === 'learn') {
                           const { ls } = entry;
                           const examMin = ls.examDurationMinutes ?? 15;
