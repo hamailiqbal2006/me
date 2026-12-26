@@ -15,6 +15,7 @@ import {
 import { MeButton } from '../components/primitives/BrandAndButtons';
 import { MeIcon } from '../icons/MeIcon';
 import { AddCourseModal } from './AddCourseModal';
+import { CourseraPlannerView } from './CourseraPlannerView';
 import { CourseDetailView } from './CourseDetailView';
 import { CourseRepairModal } from './CourseRepairModal';
 import {
@@ -92,6 +93,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
 
   const [filterTab, setFilterTab] = useState<LearnFilterTab>('active');
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [courseraOpen, setCourseraOpen] = useState(false);
   const [repairTarget, setRepairTarget] = useState<LearningCourseAggregate | null>(null);
 
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
@@ -151,6 +153,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     consumedRequestIdRef.current = reqId;
     setDeepLinkNotice(null);
 
+    setCourseraOpen(false);
     if (res.action === 'REPAIR_COURSE') {
       setRepairTarget(targetCourse);
       setSelectedCourseId(targetCourse.id);
@@ -188,6 +191,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
   useEffect(() => {
     if (resetHomeNonce > 0 && prevResetNonceRef.current !== resetHomeNonce) {
       prevResetNonceRef.current = resetHomeNonce;
+      setCourseraOpen(false);
       setActiveSessionId(null);
       setSelectedCourseId(null);
       setActiveViewPhase(undefined);
@@ -366,6 +370,8 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
     );
   }
 
+  if (courseraOpen) return <CourseraPlannerView onBack={() => { setCourseraOpen(false); void refreshData(); }} />;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '26px', maxWidth: '1080px' }}>
       {/* Region 1: Clean Masthead */}
@@ -386,10 +392,12 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
             LEARN.
           </h1>
           <p className="type-caption" style={{ margin: '6px 0 0', color: 'var(--ink-secondary)' }}>
-            Daily YouTube learning blocks and grounded recall exams.
+            Structured YouTube study and grounded recall exams. Plan external Coursera study separately.
           </p>
         </div>
 
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <MeButton variant="secondary" onClick={() => setCourseraOpen(true)}>Coursera</MeButton>
         <MeButton
           variant="learn"
           icon="add"
@@ -398,6 +406,7 @@ export const LearnWorkspace: React.FC<LearnWorkspaceProps> = ({
         >
           Add Course
         </MeButton>
+        </div>
       </header>
 
       {deepLinkNotice && (
