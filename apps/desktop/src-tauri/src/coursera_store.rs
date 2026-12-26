@@ -173,4 +173,88 @@ mod tests {
             assert!(course_slug(url).is_err(), "{url}");
         }
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn encrypted_v4_upgrade_and_coursera_lifecycle() {
+        use std::{fs,path::PathBuf};
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        let dir = Scratch(std::env::temp_dir().join(format!(
+            "me_coursera_{}_{}", std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        )));
+        let store = LearningStore::new(&dir.0);
+        store.create_course_with_plan_inner(crate::learn_store::tests::sample_course_input(),false).unwrap();
+        let start = now_sec().unwrap()+3600;
+        let legacy_end = start+1800;
+        {
+            let conn = store.open_conn().unwrap();
+            // Simulate v4 by removing only the empty v5 structures in this private fixture.
+            conn.execute_batch("DROP TABLE coursera_blocks; DROP TABLE coursera_courses;
+                DELETE FROM schema_migrations WHERE version=5;").unwrap();
+            conn.execute("UPDATE learning_sessions SET
+                scheduled_start_utc=strftime('%Y-%m-%dT%H:%M:%SZ',?1,'unixepoch'),
+                scheduled_end_utc=strftime('%Y-%m-%dT%H:%M:%SZ',?2,'unixepoch'),
+                reserved_end_utc=strftime('%Y-%m-%dT%H:%M:%SZ',?3,'unixepoch'),
+                state='ready' WHERE id='sess_1'",params![start,start+120,legacy_end]).unwrap();
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+        }
+        drop(store);
+        let store = LearningStore::new(&dir.0);
+        assert!(store.list_coursera_plan().unwrap().courses.is_empty());
+        assert!(fs::read_dir(dir.0.join("backups")).unwrap().any(|e|
+            e.unwrap().file_name().to_string_lossy().starts_with("pre_v5_")));
+        {
+            let conn = store.open_conn().unwrap();
+            let existing: String = conn.query_row("SELECT title FROM courses WHERE id='course_rust_1'",
+                [], |r| r.get(0)).unwrap();
+            assert_eq!(existing,"Rust Async Internals");
+            let v: i64 = conn.query_row("SELECT MAX(version) FROM schema_migrations",[],|r|r.get(0)).unwrap();
+            assert_eq!(v,5);
+            let cipher: String = conn.query_row("PRAGMA cipher_version",[],|r|r.get(0)).unwrap();
+            assert!(!cipher.is_empty());
+        }
+        assert_ne!(&fs::read(&store.db_path).unwrap()[..16], b"SQLite format 3\0");
+        let root = "https://www.coursera.org/learn/python";
+        let lesson = "https://www.coursera.org/learn/python/lecture/abc/intro";
+        store.add_coursera_course(root,"Python").unwrap();
+        assert!(store.add_coursera_course(root,"Duplicate").is_err());
+        assert!(store.add_coursera_course("https://evil.test/learn/python","Invalid").is_err());
+        let input = |id,start_sec,url:&str| SaveCourseraBlockInput {
+            id,course_slug:"python".into(),title:"Study Python".into(),
+            lesson_url:url.into(),start_sec,minutes:30,
+        };
+        assert!(store.save_coursera_block(input(None,start+300,lesson)).unwrap_err().contains("existing ME. learning reservation"));
+        assert!(store.save_coursera_block(input(None,legacy_end,"https://www.coursera.org/learn/other")).is_err());
+        store.save_coursera_block(input(None,legacy_end,lesson)).unwrap();
+        assert!(store.save_coursera_block(input(None,legacy_end+60,lesson)).unwrap_err().contains("another Coursera"));
+        store.save_coursera_block(input(None,legacy_end+1800,lesson)).unwrap();
+        let blocks = store.list_coursera_plan().unwrap().blocks;
+        let id = blocks[0].id;
+        assert_eq!(blocks.len(),2);
+        assert!(store.complete_coursera_block(id,true).is_err());
+        assert!(store.open_coursera_link("https://www.coursera.org/learn/python/lecture/unsaved").is_err());
+        store.save_coursera_block(input(Some(id),legacy_end+3600,lesson)).unwrap();
+        let count_before = store.list_progression_outbox().unwrap().len();
+        {
+            let conn = store.open_conn().unwrap();
+            conn.execute("UPDATE coursera_blocks SET start_sec=?1 WHERE id=?2",params![now_sec().unwrap()-1800,id]).unwrap();
+        }
+        store.complete_coursera_block(id,true).unwrap();
+        assert!(store.remove_coursera_block(id).is_err());
+        assert_eq!(store.list_progression_outbox().unwrap().len(),count_before);
+        drop(store);
+        let store = LearningStore::new(&dir.0);
+        let plan = store.list_coursera_plan().unwrap();
+        assert_eq!(plan.courses.len(),1);
+        assert_eq!(plan.blocks.len(),2);
+        assert!(plan.blocks.iter().find(|b| b.id==id).unwrap().completed_at_sec.is_some());
+        store.complete_coursera_block(id,false).unwrap();
+        store.remove_coursera_block(id).unwrap();
+        assert_eq!(store.list_coursera_plan().unwrap().blocks.len(),1);
+    }
+
 }
