@@ -1,9 +1,13 @@
 # ME. — Development Roadmap
 
 **Methodology:** Contract-First Functional Vertical Slices  
-**Current Phase:** Phase 03.1.2 — Intelligent Learning, Adaptive Sessions, Grounded Examinations & Complete UX Simplification *(Implemented & E2E verified; character progression art deferred cleanly)*  
+**Current baseline:** Phase 03.1.3 — Critical Learning Stabilization, Real Assessment Integration & Complete Learn UX Reconstruction *(implemented; historical native E2E and Vulkan verification recorded; character art deferred)*  
 
 ---
+
+## Immediate priority
+
+Investigate the user-reported Coursera integration issue before continuing the planned PDF/document and Chronos slices. No Coursera provider or confirmed working integration exists in the published baseline. Reproduce on the user's actual branch/environment, establish permitted provider capabilities and preserve existing learning plans. This is an investigation priority, not an implemented feature or change to approved scope.
 
 ## Phase Overview
 
@@ -14,6 +18,7 @@
 | **02.1–02.1.2** | **Progression Engine, Canonical Rank Palette & `ME. — Formation`** *(Implemented)* | Authoritative `docs/PROGRESSION_SPEC.md`, pure `@me/progression` engine (`205,921`-point math + `10,500`-profile audit), canonical `rankIdentity.ts` palette, and `ME. — Formation` 2.60s startup overlay. | Conditionally accepted; visual approval alongside `02.2A`. |
 | **02.2A** | **Character Progression Universe & 3D Prototypes** *(Deferred cleanly)* | Authoritative `docs/CHARACTER_PROGRESSION_SPEC.md`, `@me/characters` 100-level pack, `iron_man_chibi.glb` Chibi benchmark (`CHARACTER LAB.`). Remaining art deferred until core functional modules land. | Frozen without modification until character exhibition slice. |
 | **03.1** | **YouTube Learning Workspace & Encrypted Engine** *(Completed)* | Authoritative `docs/LEARNING_SPEC.md`, `@me/learn` engine, default SQLCipher AES-256-CBC + DPAPI vault (`vault_key.rs`, `migrations.rs`, `learn_store.rs`, `youtube_meta.rs`), `LEARN.` studio UI (`AddCourseModal`, `CourseDetailView`, `LearningPlayerView`), live `TODAY.` integration & native WebView2 E2E QA (`docs/qa/phase-03.1/`). | Live encrypted persistence + E2E verified (`0` console errors). |
+| **03.1.2–03.1.3** | **Adaptive Learning & Stabilization** *(Implemented; historical QA recorded)* | Adaptive sessions, persisted grounded exams, schema v4, boundary recovery, local Vulkan inference, and official CS50 courseware. | See [Phase 03.1.3 QA](qa/phase-03.1.3/qa_report.json); revalidate on the target host before subsequent changes. |
 | **03.2+** | **Functional Vertical Sequence** *(Planned)* | 2. PDF/document learning -> 3. Full Chronos planning -> 4. Native tray/notifications -> 5. Focus enforcement -> 6. AI Assessments/SRS -> 7. Faith -> 8. Private Habits -> 9. Recovery -> 10. Growth -> 11. Personal AI -> 12. Hall of Fame & final character art -> 13. Android -> 14. Sync -> 15. Security/release. | Module-by-module real local verification. |
 | **03** | **Frontend Implementation with Mock Services (Desktop & Mobile)** | Full UI implementation of all 17 feature groups against typed **Mock Service Adapters** (Today workspace, Chronos, YouTube/PDF Learning Workspace, Assessments, Flashcards, Focus, Faith, Private Habits, Recovery, Intelligence, Analytics, Hall of Fame). | Complete interactive walkthrough with realistic seeded mock data. |
 | **04** | **Frontend Interaction & Visual Validation** | Kinetic Editorial design audit, animation smoothness & reduced-motion verification, responsive/asymmetric layout checks, and accessibility review. | User sign-off on UX, visual craft, and zero anti-patterns. |

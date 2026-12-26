@@ -26,3 +26,17 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Secrets, local study data and model weights
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.gguf
+__pycache__/
+.pytest_cache/

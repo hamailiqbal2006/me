@@ -1,16 +1,18 @@
 # ME. — Project State
 
-**Last Updated:** 2026-12-08  
-**Canonical Project Root:** `d:\ME`  
+**Last Updated:** 2026-12-26 (repository documentation; implementation baseline remains 2026-12-08)  
+**Canonical Project Root:** `d:\ME` (documented Windows checkout; GitHub repository: [hamailiqbal2006/me](https://github.com/hamailiqbal2006/me))  
 **Current Phase:** `Phase 03.1.3 — Critical Learning Stabilization, Real Assessment Integration & Complete Learn UX Reconstruction (Implemented, Native E2E + Vulkan LLM Verified)`  
-**Next Permitted Phase:** `PDF / Document Learning Workspace, Multi-Lecture Compilation Mapping UI & Full Chronos Planning Vertical Slice` *(or resumption of deferred character phases per priority roadmap)*  
+**Previously documented next phase:** `PDF / Document Learning Workspace, Multi-Lecture Compilation Mapping UI & Full Chronos Planning Vertical Slice` *(or resumption of deferred character phases per priority roadmap)*
+
+**Immediate user priority:** investigate reported Coursera integration problems. No Coursera provider is present in the published baseline; confirm the user's local branch and reproduce before proposing changes.  
 
 ---
 
 ## 1. Approved Product & Architectural Decisions
 
 - **Identity (LOCKED):** Wordmark `ME.` and tagline `Become who you intend to be.`
-- **Single Project Root Policy:** `d:\ME` is the sole canonical root and single local Git repository (no remote configured).
+- **Single Project Root Policy:** `d:\ME` is the documented canonical Windows checkout. The repository is now published on GitHub; the remote configuration of the user's local checkout has not been verified. Avoid creating duplicate project roots.
 - **Visual Direction (Kinetic Editorial — Refined):** Softly rounded editorial surfaces (`22px` major, `14px` secondary, `12px` buttons, `20px` floating rail), restrained colour hierarchy (Electric Cobalt dominant learning surface; neutral Daily Progress & Focus with Vermilion accents; subtle Mineral Green faith surface; Champagne prestige pill), custom **ME Glyphs** solid geometric SVG iconography, `Archivo` + `Inter` + `JetBrains Mono`.
 - **Developer Preview Access:** Internal Design System Preview & S01/S02 spike lab hidden from normal UI; accessible via `Ctrl+Shift+D` or `?view=ds`.
 - **Authorized Stack:** Tauri v2 (`2.13.0`), React (`19.3.1`), TypeScript (`7.0.2`), Rust (`1.95.0`), `motion` (`15.0.1`), SQLite + SQLCipher (`4.20.0` via `sqlcipher-src` + `libtomcrypt`), Native Android (deferred to later phase).
@@ -32,7 +34,7 @@
 
 ---
 
-## 3. Pending Work
+## 3. Historical pending work (Phase 01.2 snapshot — superseded by later phase entries)
 
 - **User Visual Approval of Phase 01.2 Refined Today Workspace & ME Glyphs.**
 - **Phase 02 (Next):** Progression Spec (XP formulas, daily deduction caps, 6 active tier names/thresholds, award balancing, original sculptural rank artwork concepts) — **do not start until explicitly approved**.
@@ -40,7 +42,7 @@
 
 ---
 
-## 4. Known Limitations & Unresolved Decisions
+## 4. Historical limitations & unresolved decisions (Phase 01.2 snapshot; see latest notes below)
 
 1. **YouTube Ad Detection:** YouTube IFrame Player API lacks `onAdStart`/`onAdEnd` events; ad exclusion relies on content playhead progression rather than ad-hook events.
 2. **YouTube Transcripts & Background Play:** Unchanged per YouTube ToS (user notes / imported transcripts only; visible player required).
@@ -156,3 +158,13 @@
 - **Root Causes Resolved (`LEARNING_POLICY_VERSION = '2026.03.1.3'`):** Enforced `MIN_ORDINARY_DAILY_MINUTES = 30` across UI, pure domain scheduler, and Rust backend while preserving non-destructive upgrade preview/apply (`preview_legacy_short_plan_upgrade` / `apply_legacy_short_plan_upgrade`) for legacy `< 30m` courses (`735`-session 2m->30m upgrade verified in Rust SQLCipher tests); separated `content_complete` watch completion from `exam_ready` verified persisted exams (`grounding_verified = 1 AND question_count >= 1`); eliminated the `115/120` segment boundary completion deadlock via `recover_session_boundary_gap`; added live future-session range/title reconciliation (`reconcile_future_sessions_after_adaptive_shift_tx`) on skip; fixed the infinite exam preparation loop via keyed lifecycle + live stage card with Cancel/Retry; aligned `1040px` `16:9` theatre controls and switched player display to session-relative `00:00 / 30:00`; and deduplicated same-day completed sessions + synchronized `Daily progress` rings on `Today.`.
 - **SQLCipher Schema v4, Local Vulkan LLM & Official CS50 Discovery (`0004_phase0313_stabilization.sql`, `local_ai.rs`, `cs50_provider.rs`, `exam_store.rs`):** Migrated encrypted vaults v1–v3 cleanly to schema v4 (`compilation_transcript_mappings`, `course_material_resources`, false `exam_ready` clearing); integrated loopback `llama-server.exe` Vulkan inference (`qwen2.5-1.5b-instruct-q4_k_m.gguf` — `3,634 ms` startup, `52.7 tok/s` avg, `1,068 / 4,096 MiB` VRAM, `79% GPU`) with JSON Schema decoding, Jaccard stem deduplication, XML untrusted delimiting, and honest `local_llm` vs `deterministic_grounded` attribution; and implemented pinned HTTPS (`cs50.harvard.edu` / `cdn.cs50.net`) official CS50x / CS50 AI lecture discovery & `.srt` compilation mapping.
 - **Verification & Native QA (`docs/qa/phase-03.1.3/`):** `@me/learn` (`35/35`, incl. `10,000` Phase `03.1.3` fuzz cases + `10,000` Phase `03.1.2` + `10,500` Phase `03.1.1`), `@me/desktop` (`5/5`), `@me/progression` (`22/22`), `@me/characters` (`6/6`), Rust SQLCipher (`11/11`, incl. `v2 -> v4` migration & `735`-session upgrade), `npm audit --omit=dev` (`0` vulnerabilities), and live CDP E2E walkthrough in `me-desktop.exe` verifying CS50 AI CDN `.srt` download, live 30Q Vulkan `local_llm` exam generation, `93%` (`28/30`) `+30 XP` toast-cleared Result screen, single deduplicated Today completed entry, tomorrow-scheduled Session `02`, and `0` horizontal overflow across `1920x1080` through `480x520` (`100%`/`125%`/`150%` DPI, Carbon & Warm Ivory). Honesty note: `1.5B` quantized LLM output can occasionally paraphrase outside narrow excerpts or truncate ~100-char options, and compilation courses beyond mapped CS50 lectures require manual `.srt`/`.vtt`/note import.
+
+
+## Current handover — 2026-12-26 (repository review)
+
+- Source baseline: `5459b385246ab600b0f1e75a9ae74989ca908d54` on the published `main` branch. Latest implementation phase remains 03.1.3; no runtime or schema change in this documentation update.
+- Current source inspection: only `today` and `learn` rail routes are implemented. General task/prayer state remains mock-backed; Today requests a hardcoded December 7 timeline. Learning data is retrieved through native APIs.
+- Progression durability requires review: Today applies learning outbox XP events to `MockTodayService` in memory before marking the persisted outbox items applied. Verify restart behavior and integrate the real persistent ledger before claiming permanent XP accounting.
+- The stored Phase 03.1.3 report contains local model question examples with unclear options and possible citation/answer alignment issues. Question quality needs a targeted evaluation, not merely schema-valid JSON or a perfect grounding score.
+- Coursera: user reports integration is not working properly. No Coursera-specific provider was found in the published baseline. Do not invent a working integration or bypass access restrictions; first verify the local source and actual failure.
+- Historical test and native QA results are retained above. No tests or native runtime were executed during this documentation-only review. Future testing must use isolated vault data.
