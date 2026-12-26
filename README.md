@@ -1,43 +1,190 @@
+<div align="center">
+
 # ME.
 
 **Become who you intend to be.**
 
-`ME.` is a local-first personal discipline and learning operating system spanning Windows Desktop and Android Mobile, designed around a **Kinetic Editorial** aesthetic and a **contract-first, frontend-led** architecture.
+A local-first personal discipline and learning operating system.<br>
+Plan deliberately. Study deeply. Build habits that last.
+
+![Status](https://img.shields.io/badge/status-active_development-FF5934?style=flat-square&labelColor=151515)
+![Desktop](https://img.shields.io/badge/platform-Windows-3044EE?style=flat-square&labelColor=151515)
+![Architecture](https://img.shields.io/badge/architecture-local--first-6F9D83?style=flat-square&labelColor=151515)
+![Phase](https://img.shields.io/badge/phase-03.1.3-F2EFE6?style=flat-square&labelColor=151515)
+
+[Overview](#overview) · [Learning](#learning) · [Architecture](#architecture) · [Getting started](#getting-started) · [Roadmap](#roadmap)
+
+</div>
 
 ---
 
-## Project Status
+## Overview
 
-- **Canonical Project Root:** `d:\ME` *(Single Project Root Policy — single local Git repository, no remote configured)*
-- **Current Phase:** `Phase 03.1.2 — Intelligent Learning, Adaptive Sessions, Grounded Examinations & Complete UX Simplification` *(WATCH -> EXAM -> RESULT -> CONTINUE/FINISH loop, 30m study + 15m exam 45m calendar reservations, 600s shared daily skip allowance with automatic session boundary extension & cursor cascade, grounded 30-question MCQ examination engine with persistent UTC+monotonic recovery & fail-closed transcript gating, DPAPI + SQLCipher schema v3 persistence, chronological `Today's schedule`, and non-overlapping top-centre floating notifications)*
-- **Next Permitted Phase:** `PDF / Document Learning Workspace, Local LLM Inference Weights Setup (Optional Ollama / llama.cpp), & Full Chronos Scheduling Vertical Slice`
+ME. brings learning, planning, focus and personal routines into one intentional workspace. It is designed for offline-capable personal use, with local encrypted learning records and no required cloud account, paid AI API or software subscription.
+
+The goal is not another to-do dashboard: it is a system that turns commitments into scheduled action, meaningful learning and measurable progress, while protecting rest, privacy and faith from punitive scoring.
+
+**Current baseline:** Phase 03.1.3 — Critical Learning Stabilization and Real Assessment Integration. Windows desktop is the active platform; Android is planned. This is a pre-release project, not a finished product.
+
+## The experience
+
+<table>
+<tr>
+<td width="50%"><img src="docs/qa/phase-03.1.3/04_learn_home_carbon.png" alt="ME. Learn workspace in Carbon theme" width="100%"></td>
+<td width="50%"><img src="docs/qa/phase-03.1.3/05_learn_home_ivory.png" alt="ME. Learn workspace in Warm Ivory theme" width="100%"></td>
+</tr>
+<tr><td>Carbon · Learning workspace</td><td>Warm Ivory · Learning workspace</td></tr>
+</table>
+
+<img src="docs/qa/phase-03.1.3/06_player_theatre_carbon.png" alt="Learning theatre from the Phase 03.1.3 native QA run" width="100%">
+
+*Screens from the repository's December 8, 2026 native QA run; not fresh screenshots or proof of every feature.*
+
+The **Kinetic Editorial** identity uses restrained colour, Archivo, Inter and JetBrains Mono typography, custom ME Glyphs, a frameless Windows shell, responsive layouts and optional motion. See the [design guidelines](docs/DESIGN_GUIDELINES.md).
+
+## Learning
+
+The active learning slice supports video-course planning with official YouTube metadata/player integration, study schedules, resume checkpoints, coverage tracking, notes and grounded examinations. CS50 courseware discovery and local model inference are available through documented, constrained paths.
+
+```mermaid
+flowchart LR
+    A[Import course] --> B[Verify metadata]
+    B --> C[Plan study sessions]
+    C --> D[Watch and track coverage]
+    D --> E{Grounded material available?}
+    E -->|Yes| F[Prepare exam]
+    E -->|No| G[Import permitted material]
+    G --> F
+    F --> H[Complete assessment]
+    H --> I[Review and continue]
+```
+
+- Ordinary commitments require at least 30 minutes of study; the default exam reservation adds 15 minutes.
+- A shared daily 600-second skip allowance extends the remaining study boundary, rather than awarding credit for skipped material.
+- Completion and verified exam readiness are separate states.
+- Questions are grounded in available study material; insufficient material produces an explicit refusal. Local GPU AI and deterministic fallback are distinguished.
+- Coursera integration is an upcoming investigation, **not a supported provider in this repository baseline**. Do not assume enrollment, content or playback can be imported automatically.
+
+See the [learning specification](docs/LEARNING_SPEC.md) for precise policies and provider limitations.
+
+## Feature status
+
+| Workspace / capability | Status |
+| --- | --- |
+| Windows desktop shell, themes, navigation and notification UI | Implemented |
+| Today timeline and native learning overview | Partial — general tasks, prayer records and XP integration still use mock services |
+| YouTube learning, adaptive scheduling, assessments and encrypted persistence | Implemented in Phase 03.1.3; native verification recorded |
+| Local GPU assessment generation and CS50 courseware | Implemented; runtime/model availability and question quality require verification |
+| Progression policies, XP math and character projection | Engine implemented; persistent end-to-end progression not complete |
+| PDF / book learning, full Chronos, flashcards and focus enforcement | Planned |
+| Faith, private habits, recovery, growth and personal AI | Planned |
+| Final character exhibition, Android, LAN sync and release | Deferred / planned |
+
+All 17 approved feature groups remain in the [product requirements](docs/PRODUCT_REQUIREMENTS.md).
+
+## Architecture
+
+A contract-first modular monolith separates presentation, pure domain rules and native platform services.
+
+```mermaid
+flowchart TD
+    UI["React + TypeScript · TODAY / LEARN"] --> API["Typed learning API"]
+    UI --> Domain["@me/contracts · @me/learn"]
+    UI --> Mock["Mock Today adapter · interim"]
+    API --> IPC["Tauri IPC"]
+    IPC --> Rust["Rust learning + exam stores"]
+    Rust --> Vault["SQLCipher · Windows DPAPI"]
+    IPC --> Provider["YouTube metadata / CS50 courseware"]
+    IPC --> AI["Loopback llama-server · optional"]
+    Progression["@me/progression · pure engine"] --> Characters["@me/characters · projection"]
+```
+
+| Layer | Technology |
+| --- | --- |
+| Desktop | Windows, Tauri v2, WebView2 |
+| Interface | React, TypeScript, Vite, Motion |
+| Domain logic | TypeScript workspace packages |
+| Native services | Rust, Tauri IPC |
+| Learning storage | SQLite / SQLCipher, Windows DPAPI |
+| Optional local inference | llama.cpp server, Vulkan, Qwen2.5-1.5B-Instruct GGUF |
+| Prototype 3D collectibles | Three.js, local GLB assets |
+
+## Getting started
+
+The supported development target is Windows. Install Git, Node.js/npm, Rust with the MSVC toolchain, Visual Studio C++ build tools and WebView2. Use the versions recorded in the project specifications or check compatibility with the locked dependencies before upgrading.
+
+```powershell
+git clone https://github.com/hamailiqbal2006/me.git
+cd me
+npm ci
+npm run desktop:dev
+```
+
+The Tauri app is required for the native encrypted learning flow. For a browser-only UI preview:
+
+```powershell
+npm --workspace @me/desktop run dev
+```
+
+A browser preview is not a substitute for native persistence, playback or Windows QA. Optional YouTube Data API configuration is available through Preferences; do not commit API keys. Local AI requires a compatible local server and model; see [learning specification](docs/LEARNING_SPEC.md) and [platform feasibility](docs/FEASIBILITY.md).
+
+## Verification
+
+```powershell
+npm run typecheck
+npm run test:learn
+npm run test:desktop
+npm run test:progression
+npm run test:characters
+npm run desktop:build
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+`desktop:build` checks and builds the web frontend; native bundling is a separate Tauri operation.
+
+The [Phase 03.1.3 historical QA report](docs/qa/phase-03.1.3/qa_report.json) and [project state](docs/PROJECT_STATE.md) record native playback, assessment, boundary recovery, encrypted storage and viewport checks. The project state reports 35 learning, 5 desktop, 22 progression, 6 character and 11 Rust SQLCipher tests passing in that phase. These are historical results, not a current CI badge or newly executed tests.
+
+## Repository structure
+
+```text
+me/
+├── apps/desktop/        # Tauri + React desktop UI, Rust IPC, encrypted migrations
+├── packages/
+│   ├── contracts/       # Canonical domain models and service interfaces
+│   ├── learn/           # Scheduling, playback coverage, assessments
+│   ├── progression/     # Deterministic XP ledger and policy engine
+│   └── characters/      # Downstream character projection and asset provenance
+├── docs/                # Authoritative specifications and QA evidence
+└── tools/               # Offline asset tooling
+```
+
+## Roadmap
+
+The immediate next work is to inspect the reported Coursera integration problem and define a compliant, practical provider path. The existing functional sequence remains: PDF/document learning and multi-lecture mapping, full Chronos planning, notifications, focus, assessment and retention, faith, private habits, recovery, analytics, personal AI, character exhibition, Android, sync and release.
+
+See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md) and [current project state](docs/PROJECT_STATE.md) for approval gates. Core UI and personalization decisions must not be silently replaced.
+
+## Documentation
+
+| Product and design | Engineering and delivery |
+| --- | --- |
+| [Product requirements](docs/PRODUCT_REQUIREMENTS.md) | [Architecture](docs/ARCHITECTURE.md) |
+| [Design guidelines](docs/DESIGN_GUIDELINES.md) | [Data contracts](docs/DATA_CONTRACTS.md) |
+| [Learning specification](docs/LEARNING_SPEC.md) | [Security and privacy](docs/SECURITY.md) |
+| [Progression specification](docs/PROGRESSION_SPEC.md) | [Platform feasibility](docs/FEASIBILITY.md) |
+| [Character progression](docs/CHARACTER_PROGRESSION_SPEC.md) | [Decision log (ADR-001–027)](docs/DECISION_LOG.md) |
+| [Development roadmap](docs/DEVELOPMENT_ROADMAP.md) | [Project state](docs/PROJECT_STATE.md) |
+
+ME. follows the [DevDNA development knowledge base](https://github.com/hamailiqbal2006/DevDNA); see [AGENTS.md](AGENTS.md) for project-specific guidance. Contributions and security reports should follow [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+## Maintainer and distribution
+
+Maintained by [@hamailiqbal2006](https://github.com/hamailiqbal2006). The repository is publicly viewable; no open-source license is asserted here. Existing Marvel-related character prototypes are unlicensed for commercial distribution; see the [asset provenance specification](docs/CHARACTER_PROGRESSION_SPEC.md).
 
 ---
 
-## Workspace Structure
+<div align="center">
 
-- `packages/contracts/` — Canonical TypeScript domain models (22 entities + Phase 02.1 progression + Phase 02.2A character contracts) & typed service interfaces (`@me/contracts`).
-- `packages/progression/` — Pure isolated deterministic progression engine (`@me/progression`): XP math curve, reward/penalty policy evaluators, append-only ledger, exhaustive validator, and 10,500-profile synthetic simulator.
-- `packages/characters/` — Modular 100-level Marvel progression character pack (`@me/characters`): catalogue definitions (`1–100`), pure projection state resolvers, offline budget metrics, and 100-entry asset provenance registry *(deferred until final character exhibition slice)*.
-- `packages/learn/` — Pure YouTube URL validator, integer-second video/playlist segmentation, DST/leap-safe scheduler, and seek-resistant watched-interval progress engine (`@me/learn`).
-- `apps/desktop/` — Tauri v2 + React + TypeScript + Rust desktop shell featuring `TODAY.`, `LEARN.` (`src/learn/` backed by default SQLCipher AES-256-CBC + Windows DPAPI vault in `src-tauri/src/`), isolated Vibrant Rank Identity tokens, and developer-only Design System Preview (`Ctrl+Shift+D` or `?view=ds`).
-- `docs/` — Authoritative project specifications.
+**ME. — Build the person you intend to become.**
 
----
-
-## Authoritative Documentation
-
-All Phase 00 specifications live in [`docs/`](./docs/):
-
-1. [Product Requirements](./docs/PRODUCT_REQUIREMENTS.md) — Vision, 17 approved feature groups, progression rules, non-goals.
-2. [System Architecture](./docs/ARCHITECTURE.md) — Contract-first modular monolith, stack evaluation, 13 logical modules, YouTube & progression architecture.
-3. [Design Guidelines](./docs/DESIGN_GUIDELINES.md) — Kinetic Editorial visual direction, colour semantics, typography, motion, anti-patterns.
-4. [Data Contracts](./docs/DATA_CONTRACTS.md) — 22 domain models, lifecycle rules, sync conflict policies, typed service interfaces.
-5. [Security & Privacy](./docs/SECURITY.md) — Threat model, SQLCipher/Privacy Vault, pairing, prompt-injection & blocker safety, migrations.
-6. [Platform Feasibility](./docs/FEASIBILITY.md) — Windows, Android, YouTube, Local AI & LAN sync capability matrix + validation spikes.
-7. [Development Roadmap](./docs/DEVELOPMENT_ROADMAP.md) — Phases 00–09 and explicit approval gates.
-8. [Project State](./docs/PROJECT_STATE.md) — Current phase, completed/pending work, known limitations, unresolved decisions.
-9. [Decision Log](./docs/DECISION_LOG.md) — Architectural Decision Records (`ADR-001` through `ADR-022`).
-10. [Progression Specification](./docs/PROGRESSION_SPEC.md) — Authoritative Phase 02.1 XP curve (`T(L) = 100(L-1) + 20(L-1)^2`), 6-tier rank identity, 100-level table, reward/penalty policies, anti-farming rules, and 10,500-profile simulation calibration.
-11. [Character Progression Specification](./docs/CHARACTER_PROGRESSION_SPEC.md) — Authoritative Phase 02.2A 100-level Marvel character universe, pure unlock/reclaim/demotion projection rules, empirical WebGL2 architecture spike, 6 stylized animated 3D collectible prototypes, and asset provenance/licensing registry.
-12. [Functional Learning Engine Specification](./docs/LEARNING_SPEC.md) — Authoritative Phase 03.1–03.1.3 YouTube course import (`>= 30m/day` floor), adaptive skip reconciliation, boundary gap recovery, CS50 official courseware mapping, local Vulkan `llama-server.exe` grounded MCQ synthesis, Windows DPAPI + SQLCipher v4 encrypted storage, and `LEARN.` studio specification.
+</div>
